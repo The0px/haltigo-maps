@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
-  CalendarDays,
-  ChevronDown,
   ChevronRight,
   CircleAlert,
   LocateFixed,
@@ -15,6 +13,8 @@ import { clock, dayLabel, today } from '../../shared/time'
 import { headsign, type Timetable, type Departure } from '../../shared/metro'
 import type { Line, Station } from '../../shared/types'
 import { Badge, DepartureRow, Favorite, Header, Lines, StationPicker } from './Common'
+import { DateField } from './Calendar'
+import { ChoiceField } from './ChoiceField'
 import { stationOptions } from './Planner'
 
 export function Stations({
@@ -153,7 +153,6 @@ export function Schedule({
   const next = tt
     .nextAt(station.id, at, line, 2, direction)
     .find((d) => d.visit.board && !d.run.cancelled)
-  const [dateMin, dateMax] = [tt.days[0], tt.days.at(-1)]
   useEffect(() => {
     container.current?.scrollTo(0, 0)
   }, [line, day, direction, all])
@@ -194,38 +193,27 @@ export function Schedule({
           </button>
         </div>
         <div className="date-direction">
-          <label className="select-wrap">
-            <CalendarDays size={16} />
-            <input
-              type="date"
-              aria-label="Jour des horaires"
-              min={dateMin}
-              max={dateMax}
-              value={day}
-              onChange={(e) => {
-                if (e.target.value) {
-                  setDay(e.target.value)
-                  setDirection('')
-                  setAll(false)
-                }
-              }}
-            />
-          </label>
-          <label className="select-wrap">
-            <select
-              aria-label="Direction"
-              value={direction}
-              onChange={(e) => setDirection(e.target.value)}
-            >
-              <option value="">Tous les sens</option>
-              {[...directions].map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={16} />
-          </label>
+          <DateField
+            label="Jour des horaires"
+            day={day}
+            min={tt.days[0]}
+            max={tt.days.at(-1)!}
+            now={now}
+            onChange={(date) => {
+              setDay(date)
+              setDirection('')
+              setAll(false)
+            }}
+          />
+          <ChoiceField
+            label="Direction"
+            value={direction}
+            onChange={setDirection}
+            options={[
+              { value: '', label: 'Tous les sens' },
+              ...[...directions].map(([value, label]) => ({ value, label })),
+            ]}
+          />
         </div>
       </div>
       <div className="sub-heading">

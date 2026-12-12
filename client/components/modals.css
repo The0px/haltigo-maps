@@ -1,0 +1,527 @@
+.modal-layer {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 20;
+  background: rgb(20 30 43 / 28%);
+  backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
+  padding: 18px;
+}
+.modal-layer + .modal-layer {
+  backdrop-filter: blur(2px);
+  background: rgb(20 30 43 / 18%);
+}
+.modal {
+  --inset: 24px;
+  min-width: 0;
+  width: min(100%, 418px);
+  max-height: calc(100dvh - 36px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 26px;
+  color: var(--ink);
+  background: #fff;
+  overflow: hidden;
+  outline: none;
+  box-shadow:
+    0 16px 70px #11203226,
+    0 2px 6px #1821280e;
+}
+.modal-header,
+.modal-footer,
+.modal-emblem,
+.picker-field,
+.choice-option,
+.calendar-nav,
+.date-shortcuts,
+.time-editor,
+.time-digits,
+.time-part button {
+  display: flex;
+  align-items: center;
+}
+.modal-header {
+  padding: 20px var(--inset) 17px;
+  gap: 12px;
+}
+.modal-header h2 {
+  font-size: 22px;
+  flex: 1;
+}
+.modal-emblem {
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+  justify-content: center;
+  background: var(--yellow);
+  color: var(--ink);
+  flex: none;
+}
+.modal-header .icon-btn {
+  background: var(--soft);
+  border-radius: 50%;
+  height: 32px;
+  width: 32px;
+}
+.modal-header .icon-btn:hover {
+  background: #e8ebee;
+}
+.modal-header .icon-btn svg {
+  width: 17px;
+}
+.modal-content {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #d3d8df transparent;
+  padding: 1px var(--inset) 18px;
+}
+.modal-footer {
+  border-top: 1px solid var(--rule);
+  padding: 15px var(--inset) 20px;
+  gap: 10px;
+}
+.modal-footer .primary,
+.modal-footer .soft-btn {
+  height: 46px;
+  min-height: 46px;
+  border-radius: 13px;
+  white-space: nowrap;
+}
+.modal-footer .soft-btn {
+  flex: none;
+}
+.modal-footer .primary {
+  flex: 1;
+}
+.modal :focus-visible,
+.picker-field:focus-visible {
+  outline: 2px solid #2762b7;
+  outline-offset: 1px;
+}
+.picker-field {
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--soft);
+  font-weight: 550;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.picker-field:hover:not(:disabled),
+.picker-field[aria-expanded='true'] {
+  background: #ebeef2;
+}
+.picker-field > span {
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.picker-field svg:last-child {
+  color: #666d78;
+}
+.date-direction .picker-field {
+  font-size: 12.5px;
+  padding: 0 10px;
+  gap: 6px;
+}
+.picker-field.compact-field {
+  min-height: 35px;
+  padding: 5px 10px;
+  width: auto;
+  max-width: 65%;
+  font-size: 12.5px;
+  gap: 6px;
+  border-radius: 10px;
+}
+.choice-modal {
+  width: min(100%, 386px);
+}
+/* Keep the search box in place as results are filtered. */
+@media (min-width: 521px) {
+  .choice-modal:has(.choice-filter) {
+    align-self: start;
+    margin-top: max(0px, calc(50dvh - 300px));
+  }
+}
+.choice-modal .modal-content {
+  padding: 1px 14px 14px;
+  display: flex;
+  flex-direction: column;
+}
+.choice-filter {
+  margin: 2px 8px 10px;
+  flex-shrink: 0;
+}
+.modal .choice-filter input:focus-visible {
+  outline: none;
+}
+.modal .choice-filter:focus-within {
+  box-shadow: 0 0 0 2px #7797c3;
+}
+.choice-filter .icon-btn {
+  height: 28px;
+  width: 28px;
+}
+.choice-body {
+  --option-height: 46px;
+  min-height: 0;
+  max-height: min(56dvh, 418px);
+  display: flex;
+  flex-direction: column;
+}
+.choice-body .empty {
+  margin-block: auto;
+  padding: 10px 12px;
+}
+.choice-list {
+  border-radius: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  scrollbar-width: thin;
+}
+.choice-modal .choice-list:focus-visible {
+  outline: none;
+}
+.choice-group {
+  font-weight: 630;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 13px 10px 6px;
+}
+.choice-option {
+  width: 100%;
+  gap: 12px;
+  font-size: 14px;
+  text-align: left;
+  font-weight: 560;
+  min-height: var(--option-height);
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+.choice-option > span {
+  flex: 1;
+}
+.choice-option small {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.choice-option:hover {
+  background: var(--soft);
+}
+.choice-option[aria-selected='true'] {
+  background: #fff3ca;
+  color: var(--ink);
+  font-weight: 660;
+}
+.choice-option[aria-selected='true'] small {
+  color: #615639;
+}
+.choice-list:focus-visible .highlighted,
+.choice-modal:has(.choice-filter :focus-visible) .highlighted {
+  box-shadow: inset 0 0 0 2px #8e9bb0;
+}
+.time-modal .time-modes {
+  margin-bottom: 15px;
+}
+.calendar {
+  font-variant-numeric: tabular-nums;
+}
+.calendar-nav {
+  gap: 4px;
+  margin-bottom: 5px;
+}
+.calendar-nav h3 {
+  flex: 1;
+  font-size: 17px;
+}
+.calendar-nav .icon-btn {
+  height: 32px;
+  width: 32px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.calendar-nav .icon-btn:disabled {
+  opacity: 0.33;
+}
+.calendar-nav .icon-btn:not(:disabled):hover {
+  background: #e6e9ed;
+}
+.calendar-grid {
+  --weekdays: 28px;
+  --week: 37px;
+  --gap: 2px;
+  display: grid;
+  height: calc(var(--weekdays) + 5 * (var(--week) + var(--gap)));
+  grid-template-rows: var(--weekdays);
+  grid-auto-rows: minmax(0, 1fr);
+  row-gap: var(--gap);
+  margin: 0 -4px;
+}
+.calendar-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.day-names {
+  font-weight: 620;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: var(--weekdays);
+}
+.calendar-row [role='gridcell'] {
+  display: grid;
+  place-items: center;
+}
+.calendar-day,
+.outside-month {
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 530;
+  width: min(100%, 39px);
+  height: 100%;
+  max-height: 40px;
+  border-radius: 12px;
+  position: relative;
+}
+.calendar-day[aria-current='date']:after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  height: 4px;
+  width: 4px;
+  border-radius: 100%;
+  background: currentColor;
+}
+.calendar-day:hover:not(:disabled) {
+  background: #f0f2f4;
+}
+.calendar-day[aria-pressed='true']:not(:disabled) {
+  background: var(--yellow);
+  font-weight: 760;
+  box-shadow: inset 0 0 0 1px #e0ad201f;
+}
+.calendar-day:disabled,
+.outside-month {
+  color: #afb6c0;
+  opacity: 1;
+  font-weight: 450;
+}
+.outside-month {
+  color: #ccd0d5;
+}
+.date-shortcuts {
+  gap: 8px;
+  margin-top: 12px;
+}
+.date-shortcuts button {
+  border-radius: 11px;
+  flex: 1;
+  color: #525969;
+  background: var(--soft);
+  font-weight: 610;
+  min-height: 35px;
+  font-size: 12.5px;
+}
+.date-shortcuts button:hover:not(:disabled) {
+  background: #e9ebef;
+}
+.date-shortcuts button[aria-pressed='true'] {
+  background: #fff3ca;
+  color: #443509;
+}
+.time-editor {
+  justify-content: space-between;
+  margin-top: 16px;
+  padding: 10px 0 8px;
+  gap: 6px;
+  border-top: 1px solid var(--rule);
+}
+.time-editor h3 {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+.time-editor small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.time-digits {
+  gap: 6px;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.time-digits b {
+  padding-bottom: 3px;
+}
+.time-part {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+}
+.time-part button {
+  justify-content: center;
+  height: 24px;
+  width: 48px;
+  border-radius: 8px;
+  color: #626978;
+}
+.time-part button:hover {
+  background: #f3f4f6;
+  color: var(--ink);
+}
+.time-part input {
+  text-align: center;
+  font-size: 23px;
+  color: var(--ink);
+  font-weight: 690;
+  letter-spacing: -0.05em;
+  width: 57px;
+  height: 42px;
+  background: var(--soft);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 0;
+}
+.time-part input:focus {
+  border-color: #e4b412;
+  background: #fff8df;
+  outline: 2px solid #ffce2844;
+}
+.time-part input::selection {
+  background: #ffde72;
+  color: inherit;
+}
+.time-part input[aria-invalid='true'] {
+  border-color: #c45231;
+}
+.time-hint {
+  font-size: 12px;
+  color: #686e7a;
+  line-height: 1.55;
+  text-align: center;
+}
+.time-hint b {
+  color: #4d5564;
+  font-weight: 600;
+}
+.time-hint.has-error {
+  color: #a63b1b;
+}
+@media (max-width: 520px) {
+  .modal-layer {
+    padding: 0;
+    align-items: end;
+  }
+  .modal {
+    --inset: 20px;
+    width: 100%;
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top));
+    border-radius: 24px 24px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .choice-filter input {
+    font-size: 16px;
+  }
+  .choice-filter + .choice-body {
+    height: min(44dvh, calc(var(--rows) * var(--option-height) + 4px));
+  }
+  .modal-footer {
+    padding-top: 12px;
+    padding-bottom: 14px;
+  }
+  .modal-header {
+    padding-top: 17px;
+    padding-bottom: 14px;
+  }
+}
+@media (max-height: 730px) {
+  .calendar-grid {
+    --week: 32px;
+    --gap: 1px;
+  }
+  .time-modal .time-modes {
+    margin-bottom: 10px;
+  }
+  .time-editor {
+    margin-top: 12px;
+    padding: 6px 0;
+  }
+  .time-modal .modal-content {
+    padding-bottom: 12px;
+  }
+  .modal-footer {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+}
+@media (max-width: 355px) {
+  .modal {
+    --inset: 16px;
+  }
+  .modal-header h2 {
+    font-size: 20px;
+  }
+  .modal-header .modal-emblem {
+    width: 33px;
+    height: 33px;
+    border-radius: 11px;
+  }
+  .time-part input {
+    width: 48px;
+  }
+  .time-editor h3 {
+    font-size: 14px;
+  }
+  .modal-footer .soft-btn {
+    padding: 8px 10px;
+  }
+}
+@media (max-height: 635px) {
+  .modal-header {
+    padding-block: 10px 8px;
+  }
+  .modal-footer {
+    padding-block: 8px;
+  }
+  .modal-footer .primary,
+  .modal-footer .soft-btn {
+    height: 44px;
+    min-height: 44px;
+  }
+  .time-modal .time-modes {
+    margin-bottom: 5px;
+  }
+  .calendar-nav {
+    margin-bottom: 2px;
+  }
+  .calendar-grid {
+    --weekdays: 22px;
+    --week: 30px;
+  }
+  .date-shortcuts {
+    margin-top: 6px;
+  }
+  .time-editor {
+    margin-top: 7px;
+    padding: 2px 0;
+  }
+  .time-part input {
+    height: 39px;
+  }
+  .time-modal .modal-content {
+    padding-bottom: 8px;
+  }
+}

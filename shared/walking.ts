@@ -1,8 +1,13 @@
 import type { Fix } from './tracking'
 import { distance, track } from './geo'
 import { stepText } from './journey'
-import type { Coord, Walk } from './types'
+import type { Coord, Walk, WalkingPace } from './types'
 import { meters } from './time'
+
+export const paceAdjustment: Record<WalkingPace, number> = { relaxed: 25, normal: 0, brisk: -15 }
+export function isWalkingPace(value: unknown): value is WalkingPace {
+  return typeof value === 'string' && Object.hasOwn(paceAdjustment, value)
+}
 
 export function walkProgress(walk: Walk | undefined, now: number, fix?: Fix, station?: Coord) {
   if (!fix) return { source: 'waiting', message: 'Recherche de ta position…' } as const

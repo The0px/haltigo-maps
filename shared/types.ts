@@ -94,6 +94,7 @@ export interface Place {
   source: 'icar' | 'photon' | 'gps' | 'pin' | 'station'
   station?: string
 }
+export type WalkingPace = 'relaxed' | 'normal' | 'brisk'
 export interface WalkSummary {
   distance: number
   duration: number

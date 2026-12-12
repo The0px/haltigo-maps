@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { FootGraph, localWalk, type StreetData } from '../server/foot'
+import { FootGraph, localWalk, walkSeconds, type StreetData } from '../server/foot'
 import { walk } from '../server/places'
 import { distance, track } from '../shared/geo'
 import { connections } from '../shared/journey'
-import type { Coord, Walk, WalkSummary } from '../shared/types'
+import type { Coord, Walk, WalkSummary, WalkingPace } from '../shared/types'
 import { morning, tt, network, station } from './network'
 
 const place: Coord = [4.4446, 50.4116],
@@ -32,6 +32,32 @@ function table(result: Walk | (WalkSummary | null)[] | undefined) {
 }
 
 describe('Calcul local sur les chemins piétons', () => {
+  test('une même allure est appliquée à la recherche et aux instructions dans chaque sens', async () => {
+    const stop = station('Waterloo').coord
+    const durations = []
+    for (const pace of ['relaxed', 'normal', 'brisk'] as const) {
+      const path = detailed(await walk({ origin: place, points: [stop], mode: 'route', pace }))
+      const from = table(await walk({ origin: place, points: [stop], mode: 'from', pace }))[0]
+      const to = table(await walk({ origin: stop, points: [place], mode: 'to', pace }))[0]
+      expect(path.source).toBe('local')
+      expect(from?.duration).toBe(path.duration)
+      expect(to?.duration).toBe(path.duration)
+      expect(path.distance).toBeCloseTo(to!.distance, 3)
+      durations.push(path.duration)
+    }
+    expect(durations[0]).toBeGreaterThan(durations[1])
+    expect(durations[1]).toBeGreaterThan(durations[2])
+    const original = detailed(await walk({ origin: place, points: [stop], mode: 'route' }))
+    expect(original.duration).toBe(durations[1])
+  })
+  test('le temps est ajusté avant l’arrondi et une allure non reconnue est refusée', async () => {
+    expect(walkSeconds(240, 'relaxed')).toBe(300)
+    expect(walkSeconds(350, 'brisk')).toBe(300)
+    expect(walkSeconds(241, 'brisk')).toBe(240)
+    await expect(
+      walk({ origin: place, points: [square], mode: 'route', pace: 'invalid' as WalkingPace }),
+    ).rejects.toThrow('Allure')
+  })
   test('reproduction avec deux adresses et la ligne M2 imposée sans appel réseau', async () => {
     async function access(origin: Coord, mode: 'from' | 'to') {
       const list = tt.closest(origin, 'M2', mode === 'from').slice(0, 7)

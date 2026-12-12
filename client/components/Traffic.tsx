@@ -188,7 +188,7 @@ export function About({ tt, now, back, offline }: InfoProps) {
         </p>
         <p>
           Le suivi GPS à bord se fait dans ton navigateur. Aucune trace GPS n’est enregistrée par MyTEC.
-          Tes stations favorites restent sur cet appareil.
+          Tes stations favorites et tes paramètres restent dans ce navigateur.
         </p>
         <p>
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">

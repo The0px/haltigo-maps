@@ -1,27 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Bell,
-  BellRing,
   ChevronRight,
   Clock3,
   LocateFixed,
   MapPin,
-  MonitorSmartphone,
   Navigation,
   Pause,
   Play,
   Radio,
   Spline,
   TriangleAlert,
-  Volume2,
   X,
 } from 'lucide-react'
 import { destinationArrival, type ArrivalTarget, type Ride } from '../../shared/journey'
 import type { Progress } from '../../shared/tracking'
 import { journeyNotice } from '../../shared/tracking'
 import { arrivalMinute, clock, meters, minutes } from '../../shared/time'
-import { notificationPermission, notify, useWakeLock } from '../location'
+import { notify, useWakeLock } from '../location'
 import { Header } from './Common'
+import { RideControls, supportedRideSettings } from './Preferences'
+import type { RideSettings } from '../preferences'
 import { WalkLeg } from './JourneyPanel'
 import { ArrivalStatus } from './JourneyTime'
 import type { Walk } from '../../shared/types'
@@ -29,6 +27,7 @@ import { RunTitle, StopList } from './RunPanel'
 import { passage, type Visit } from '../../shared/metro'
 
 type Props = {
+  defaults: RideSettings
   ride: Ride
   progress: Progress
   now: number
@@ -51,6 +50,7 @@ type Props = {
   finish: (continueTrip?: boolean) => void
 }
 export function RidePanel({
+  defaults,
   ride,
   progress: p,
   now,
@@ -75,10 +75,8 @@ export function RidePanel({
   const { run, from, to } = ride
   const nextCurve = curves.find((t) => t > at)
   const time = clock(at) + ':' + String(Math.floor(at) % 60).padStart(2, '0')
-  const [notifications, setNotifications] = useState(false)
-  const [voice, setVoice] = useState(false)
-  const [keepAwake, setKeepAwake] = useState(true)
-  const [mode, setMode] = useState<'all' | 'arrival'>('all')
+  const [settings, setSettings] = useState(() => supportedRideSettings(defaults))
+  const { voice, notifications, keepAwake, alertMode: mode } = settings
   const [error, setError] = useState('')
   const sent = useRef(new Set<string>())
   const arrived = p.completed && p.observed && !run.cancelled && !to.skipped
@@ -88,6 +86,7 @@ export function RidePanel({
     p.source === 'outside' || p.source === 'lost' || p.source === 'conflict' || p.source === 'waiting'
   const approaching = p.remaining === 1 && !lost
   const atStop = p.current && !lost
+  const displayedStation = p.current?.station ?? p.next?.station ?? to.station
   const reason = preview
     ? 'Aperçu du trajet'
     : p.source === 'gps'
@@ -107,21 +106,6 @@ export function RidePanel({
   const warning = run.cancelled || to.skipped || from.skipped
   const forecast = target && destinationArrival(target, arrived ? p.measured : p.arrival, transfer)
   const stops = run.visits.slice(from.index, to.index + 1)
-  async function toggleNotifications() {
-    setError('')
-    if (notifications) {
-      setNotifications(false)
-      return
-    }
-    const status = await notificationPermission()
-    if (status === 'granted') setNotifications(true)
-    else
-      setError(
-        status === 'denied'
-          ? 'Notifications refusées dans ce navigateur. Les alertes à l’écran restent disponibles.'
-          : 'Les notifications ne sont pas disponibles ici. Le suivi à l’écran reste actif.',
-      )
-  }
   useEffect(() => {
     if (preview || warning || (!voice && !notifications)) return
     const notice = journeyNotice(ride, p, mode)
@@ -200,7 +184,7 @@ export function RidePanel({
                       : 'Arrêt actuel'
                   : 'Prochain arrêt'}
             </div>
-            <h2>{p.current?.station.name ?? p.next?.station.name ?? to.station.name}</h2>
+            <h2 key={displayedStation.id}>{displayedStation.name}</h2>
             <p>
               {p.completed
                 ? p.observed || preview
@@ -304,46 +288,15 @@ export function RidePanel({
                 Aucune position fiable. Les horaires seuls ne déclenchent pas de notifications.
               </p>
             )}
-            <div className="rider-tools">
-              <button className="toggle" aria-pressed={notifications} onClick={toggleNotifications}>
-                {notifications ? <BellRing size={17} /> : <Bell size={17} />}Notifications
-                <i />
-              </button>
-              {'speechSynthesis' in window && (
-                <button
-                  className="toggle"
-                  aria-pressed={voice}
-                  onClick={() => {
-                    if (voice) window.speechSynthesis.cancel()
-                    setVoice(!voice)
-                  }}
-                >
-                  <Volume2 size={17} />
-                  Annonces vocales
-                  <i />
-                </button>
-              )}
-              {(notifications || voice) && (
-                <label className="margin-picker">
-                  Alertes
-                  <select value={mode} onChange={(e) => setMode(e.target.value as 'arrival' | 'all')}>
-                    <option value="all">Chaque arrêt</option>
-                    <option value="arrival">Avant et à l’arrivée</option>
-                  </select>
-                </label>
-              )}
-              {'wakeLock' in navigator && (
-                <button
-                  className="toggle"
-                  aria-pressed={keepAwake}
-                  onClick={() => setKeepAwake(!keepAwake)}
-                >
-                  <MonitorSmartphone size={17} />
-                  {awake ? 'Écran maintenu allumé' : 'Garder l’écran allumé'}
-                  <i />
-                </button>
-              )}
-            </div>
+            <RideControls
+              settings={settings}
+              live
+              awake={awake}
+              change={(patch) => {
+                setSettings((old) => ({ ...old, ...patch }))
+                setError('')
+              }}
+            />
             {error && <p className="note warning">{error}</p>}
             <p className="hint">
               Garde la page visible. Le navigateur peut suspendre le GPS et les alertes en arrière-plan,

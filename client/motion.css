@@ -1,0 +1,181 @@
+:root {
+  --glide: cubic-bezier(0.2, 0.8, 0.25, 1);
+  --spring: cubic-bezier(0.28, 1.36, 0.42, 1);
+}
+
+/* The backdrop owns the closing transition and focus remains in the panel. */
+.modal-layer {
+  --lift: 14px;
+  --shrink: 0.968;
+  transition: opacity 180ms ease-out;
+}
+.modal {
+  transition:
+    translate 260ms var(--glide),
+    scale 260ms var(--glide);
+}
+.modal-layer[data-closing] {
+  opacity: 0;
+  transition-duration: 140ms;
+}
+.modal-layer[data-closing] .modal {
+  pointer-events: none;
+  translate: 0 var(--lift);
+  scale: var(--shrink);
+  transition:
+    translate 140ms ease-in,
+    scale 140ms ease-in;
+}
+@starting-style {
+  .modal-layer {
+    opacity: 0;
+  }
+  .modal {
+    translate: 0 var(--lift);
+    scale: var(--shrink);
+  }
+}
+@media (max-width: 520px) {
+  .modal-layer {
+    --lift: 48px;
+    --shrink: 1;
+  }
+}
+@media (max-width: 760px) {
+  .sidebar {
+    transition: height 290ms var(--glide);
+  }
+}
+
+@keyframes lift-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--rise, 10px);
+  }
+}
+@keyframes pop {
+  0% {
+    scale: 0.88;
+  }
+  52% {
+    scale: 1.1;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+.sidebar,
+.top-controls,
+.preview-toolbar,
+.toast,
+.suggestions,
+.instructions,
+.arrival-status,
+.time-summary,
+.current-stop h2 {
+  animation: lift-in 250ms var(--glide) backwards;
+}
+.top-controls {
+  --rise: -9px;
+}
+.preview-toolbar {
+  --rise: 15px;
+}
+.toast {
+  --rise: 18px;
+}
+.arrival-status,
+.time-summary,
+.current-stop h2 {
+  --rise: 5px;
+}
+.suggestions,
+.instructions {
+  --rise: -6px;
+  animation-duration: 180ms;
+}
+.board .dep-row {
+  --rise: 6px;
+  animation: lift-in 220ms var(--glide) backwards;
+}
+.board .dep-row:nth-of-type(2) {
+  animation-delay: 35ms;
+}
+.board .dep-row:nth-of-type(3) {
+  animation-delay: 70ms;
+}
+
+.time-modes::before {
+  transition: transform 230ms var(--glide);
+}
+.toggle i {
+  transition: background-color 200ms;
+}
+.toggle i::before {
+  transition: transform 230ms var(--spring);
+}
+.picker-field svg:last-child,
+.time-value svg:last-child,
+.row-chevron,
+.settings-trigger svg,
+.modal-header .icon-btn svg,
+.swap svg {
+  transition: transform 230ms var(--glide);
+}
+.picker-field[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.stop-row,
+.stop-row i,
+.current-stop,
+.view-options button,
+.choice-option,
+.time-modes button,
+.calendar-day,
+.date-shortcuts button {
+  transition:
+    background-color 170ms,
+    color 150ms,
+    box-shadow 180ms var(--glide);
+}
+.stop-row.active i,
+.star[aria-pressed='true'] svg,
+.calendar-day[aria-pressed='true'] {
+  animation: pop 250ms var(--glide);
+}
+:is(.sidebar, .top-controls, .preview-toolbar, .modal) button:not(:disabled) {
+  transition-property: background-color, box-shadow, color, scale;
+  transition-duration: 160ms, 170ms, 130ms, 180ms;
+  transition-timing-function: ease, ease, ease, var(--spring);
+}
+:is(.sidebar, .top-controls, .preview-toolbar, .modal) button:not(:disabled):active {
+  scale: 0.975;
+  transition-duration: 70ms;
+}
+@media (hover: hover) and (pointer: fine) {
+  .settings-trigger:hover svg {
+    transform: rotate(45deg);
+  }
+  .modal-header .icon-btn:hover svg {
+    transform: rotate(90deg);
+  }
+  .swap:hover svg {
+    transform: rotate(180deg);
+  }
+  .dep-row:hover .row-chevron {
+    transform: translateX(3px);
+  }
+  .primary:not(:disabled):hover {
+    box-shadow: 0 4px 12px #82560019;
+  }
+}
+
+html[data-reduced-motion] :is(#root, .modal-layer),
+html[data-reduced-motion] :is(#root, .modal-layer) *,
+html[data-reduced-motion] :is(#root, .modal-layer) *::before,
+html[data-reduced-motion] :is(#root, .modal-layer) *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}

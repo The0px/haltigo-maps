@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { distance } from '../shared/geo'
 import { connections, type Access, type Journey } from '../shared/journey'
 import type { Timetable } from '../shared/metro'
-import type { Coord, Line, Place, Walk, WalkSummary } from '../shared/types'
+import type { Coord, Line, Place, Walk, WalkSummary, WalkingPace } from '../shared/types'
 import { api } from './data'
 import type { Fix } from '../shared/tracking'
 import { walkProgress } from '../shared/walking'
@@ -20,6 +20,7 @@ export async function access(
   line: Line | undefined,
   signal: AbortSignal,
   fixedId?: string,
+  pace: WalkingPace = 'normal',
 ) {
   const exact = place.station ? tt.data.stations[place.station] : undefined
   const fixed = fixedId && tt.data.stations[fixedId]
@@ -34,7 +35,7 @@ export async function access(
   const stops = all.filter((s) => distance(place.coord, s.coord) < nearest + 1600).slice(0, 7)
   const result = await api<(WalkSummary | null)[]>(
     'walk',
-    { origin: place.coord, points: stops.map((s) => s.coord), mode },
+    { origin: place.coord, points: stops.map((s) => s.coord), mode, pace },
     signal,
   )
   const candidates = result
@@ -43,8 +44,8 @@ export async function access(
   if (!candidates.length) throw new Error('Aucune station accessible à pied depuis ce point.')
   return candidates.filter((c) => c.duration <= candidates[0].duration + 1200)
 }
-export const route = (origin: Coord, end: Coord, signal: AbortSignal) =>
-  api<Walk>('walk', { origin, points: [end], mode: 'route' }, signal)
+export const route = (origin: Coord, end: Coord, signal: AbortSignal, pace: WalkingPace = 'normal') =>
+  api<Walk>('walk', { origin, points: [end], mode: 'route', pace }, signal)
 
 export function useRoutes(
   tt: Timetable,
@@ -56,6 +57,7 @@ export function useRoutes(
   walking: boolean,
   fix?: Fix,
   arriveBy?: number,
+  pace: WalkingPace = 'normal',
 ) {
   const { origin, destination } = fields
   const [pair, setPair] = useState<AccessPair>()
@@ -102,8 +104,10 @@ export function useRoutes(
       return
     }
     Promise.all([
-      access(index.current, origin, 'from', line, signal.signal, fixedId),
-      destination ? access(index.current, destination, 'to', line, signal.signal) : Promise.resolve([]),
+      access(index.current, origin, 'from', line, signal.signal, fixedId, pace),
+      destination
+        ? access(index.current, destination, 'to', line, signal.signal, undefined, pace)
+        : Promise.resolve([]),
     ])
       .then(([start, end]) => {
         if (!signal.signal.aborted) setPair({ start, end })
@@ -115,7 +119,7 @@ export function useRoutes(
         }
       })
     return () => signal.abort()
-  }, [enabled, origin, destination, line, version, fixedId])
+  }, [enabled, origin, destination, line, version, fixedId, pace])
   const walkState = useMemo(
     () =>
       walking
@@ -149,15 +153,15 @@ export function useRoutes(
   const arriveCoord = selected?.end.station.coord
   const startWalk = !!pair?.start.find((a) => a.station.id === accessPoint?.station.id)?.duration
   const endWalk = !!selected?.end.duration
-  const key = JSON.stringify([origin?.coord, departCoord, arriveCoord, destination?.coord])
+  const key = JSON.stringify([origin?.coord, departCoord, arriveCoord, destination?.coord, pace])
   useEffect(() => {
     if (!enabled || !origin || !departCoord) return
     const c = new AbortController()
     setDetailError('')
     Promise.allSettled([
-      startWalk ? route(origin.coord, departCoord, c.signal) : undefined,
+      startWalk ? route(origin.coord, departCoord, c.signal, pace) : undefined,
       destination && arriveCoord && endWalk
-        ? route(arriveCoord, destination.coord, c.signal)
+        ? route(arriveCoord, destination.coord, c.signal, pace)
         : undefined,
     ]).then(([toStation, fromStation]) => {
       if (c.signal.aborted) return

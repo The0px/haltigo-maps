@@ -1,7 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { CalendarDays, ChevronDown, CircleCheck, Clock3, Radio, TriangleAlert } from 'lucide-react'
-import { arrivalMinute, clock, dayLabel, duration, localTime, plusDay, today } from '../../shared/time'
-import { Close } from './Common'
+import { useState } from 'react'
+import { CalendarClock, ChevronDown, CircleCheck, Clock3, Radio, TriangleAlert } from 'lucide-react'
+import { arrivalMinute, clock, dayLabel, duration, today } from '../../shared/time'
+import { journeyMoment } from '../calendar'
+import { Calendar } from './Calendar'
+import { Modal, useModal } from './Modal'
+import { TimeEditor } from './TimeEditor'
 
 export function arrivalMargin(seconds: number) {
   if (seconds === 0) return 'Aucune marge à l’arrivée'
@@ -105,8 +108,6 @@ export function JourneyTime({ choice }: { choice: TimeChoice }) {
   )
 }
 
-export type TimeDialog = { mode: TimeMode; panel: boolean }
-
 export function TimeMenu({
   days,
   choice,
@@ -117,19 +118,14 @@ export function TimeMenu({
 }: {
   days: string[]
   choice: TimeChoice
-  initial: TimeDialog
+  initial: TimeMode
   suggestedArrival?: number
   close: () => void
   select: (v: number | null, mode?: TimeMode) => void
 }) {
   const { now, departure, arriveBy } = choice
-  const dialog = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const element = dialog.current!
-    element.showModal()
-    return () => element.close()
-  }, [])
-  const [mode, setMode] = useState(initial.mode)
+  const modal = useModal(close)
+  const [mode, setMode] = useState(initial)
   const arriving = mode === 'arrive'
   const suggested =
     arriveBy ??
@@ -137,23 +133,13 @@ export function TimeMenu({
       [suggestedArrival, departure].find((t) => t != null && t > now) ??
         Math.ceil((now + 1800) / 300) * 300,
     )
-  const value = initial.mode === 'arrive' ? suggested : (departure ?? now)
+  const value = initial === 'arrive' ? suggested : (departure ?? now)
   const [day, setDay] = useState(today(value))
   const [time, setTime] = useState(clock(value))
   const [edited, setEdited] = useState(false)
   const min = arriving && today(now) > days[0] ? today(now) : days[0]
   const max = days.at(-1)!
-  const valid = !!time && !!day && day >= min && day <= max
-  const timestamp = valid ? localTime(day, time) : undefined
-  const invalidTime = timestamp != null && (today(timestamp) !== day || clock(timestamp) !== time)
-  const past = arriving && !!day && (day < today(now) || (timestamp != null && timestamp <= now))
-  const issue = invalidTime
-    ? 'Cette heure n’existe pas à Bruxelles ce jour-là.'
-    : past
-      ? 'Choisis une heure d’arrivée à venir.'
-      : !valid
-        ? 'Choisis une date et une heure couvertes par les horaires.'
-        : ''
+  const { complete, timestamp, issue } = journeyMoment(day, time, { min, max, now, arriving })
   function changeMode(next: TimeMode) {
     if (!edited) {
       const target = next === 'arrive' ? suggested : (departure ?? now)
@@ -162,89 +148,66 @@ export function TimeMenu({
     }
     setMode(next)
   }
+  function apply() {
+    if (!issue && timestamp != null) void modal.finish(() => select(timestamp, mode))
+  }
   return (
-    <dialog ref={dialog} className="time-dialog" onCancel={close} aria-label="Date et heure du trajet">
-      <button
-        type="button"
-        className="curtain"
-        tabIndex={-1}
-        aria-label="Fermer le choix de l’heure"
-        onClick={close}
-      />
-      <section className={'time-menu card' + (initial.panel ? ' panel-time' : '')}>
-        <header className="sub-heading">
-          <h3>Date et heure</h3>
-          <Close onClick={close} />
-        </header>
-        <TimeModes mode={mode} select={changeMode} />
-        <div className="quick-days">
-          {[today(now), plusDay(today(now))].map((d) => (
-            <button
-              type="button"
-              key={d}
-              disabled={d < min || d > max}
-              aria-pressed={d === day}
-              onClick={() => {
-                setDay(d)
-                setEdited(true)
-              }}
-            >
-              {dayLabel(d, now)}
-            </button>
-          ))}
-          <small>Heure de Bruxelles</small>
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!issue && timestamp != null) select(timestamp, mode)
-          }}
-        >
-          <div className="date-direction">
-            <label className="select-wrap">
-              <CalendarDays size={16} />
-              <input
-                type="date"
-                aria-label={arriving ? 'Date d’arrivée' : 'Date de départ'}
-                value={day}
-                min={min}
-                max={max}
-                required
-                onChange={(e) => {
-                  setEdited(true)
-                  setDay(e.target.value)
-                }}
-              />
-            </label>
-            <label className="select-wrap">
-              <Clock3 size={16} />
-              <input
-                type="time"
-                aria-label={arriving ? 'Heure d’arrivée' : 'Heure de départ'}
-                value={time}
-                required
-                onChange={(e) => {
-                  setEdited(true)
-                  setTime(e.target.value)
-                }}
-              />
-            </label>
-          </div>
-          <p className={'hint' + (issue ? ' time-problem' : '')} role="status">
-            {issue ||
-              (arriving
-                ? 'MyTEC cherche le dernier départ qui te permet d’arriver à temps, marche comprise.'
-                : 'Les rames de l’aperçu sont positionnées d’après les horaires.')}
-          </p>
-          <button className="primary" type="submit" disabled={!!issue}>
+    <Modal
+      title="Date et heure"
+      icon={CalendarClock}
+      className="time-modal"
+      control={modal}
+      footer={
+        <>
+          <button className="soft-btn" type="button" onClick={() => modal.finish(() => select(null))}>
+            <Radio size={17} /> En direct
+          </button>
+          <button className="primary" type="button" disabled={!!issue} onClick={apply}>
             {arriving ? 'Valider l’arrivée' : 'Voir les horaires'}
           </button>
-        </form>
-        <button className="soft-btn full-width" type="button" onClick={() => select(null)}>
-          <Radio size={17} />
-          En direct · {clock(now)}
+        </>
+      }
+    >
+      <TimeModes mode={mode} select={changeMode} />
+      <Calendar
+        day={day}
+        now={now}
+        min={min}
+        max={max}
+        onChange={(date) => {
+          setDay(date)
+          setEdited(true)
+        }}
+      />
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          apply()
+        }}
+      >
+        <TimeEditor
+          label={arriving ? 'Heure d’arrivée' : 'Heure de départ'}
+          value={time}
+          onChange={(value) => {
+            setTime(value)
+            setEdited(true)
+          }}
+        />
+        <button type="submit" hidden>
+          Valider
         </button>
-      </section>
-    </dialog>
+      </form>
+      <p className={'time-hint' + (issue ? ' has-error' : '')} role="status">
+        {issue || (
+          <>
+            <b>
+              {dayLabel(day, now, true)} à {complete}
+            </b>
+            {arriving ? ' · Marche finale comprise' : ' · Aperçu des horaires'}
+          </>
+        )}
+      </p>
+    </Modal>
   )
 }

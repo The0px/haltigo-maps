@@ -21,6 +21,8 @@ import { color, headsign, type Departure, type Timetable } from '../../shared/me
 import { concernsRide } from '../../shared/alerts'
 import type { RouteState } from '../routing'
 import { recentRides, requiresPreview, type Ride, stepText } from '../../shared/journey'
+import { ChoiceField } from './ChoiceField'
+import { MarginPicker } from './Preferences'
 import { Badge, DepartureRow, Header } from './Common'
 import type { Fields } from './Planner'
 import { arrivalMargin, ArrivalStatus, JourneyTime, type TimeChoice } from './JourneyTime'
@@ -187,40 +189,40 @@ function StationChoice({
           .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
   const id = state.stationId || (!optional ? state.accessPoint?.station.id : '')
   return (
-    <label className="pick-stop">
+    <div className="pick-stop">
       <small>Station {line ? 'du ' + line : 'de départ'}</small>
-      <div className="select-wrap">
-        <MapPin size={16} />
-        <select
-          aria-label="Station à rejoindre"
-          value={id}
-          disabled={walking}
-          onChange={(e) => state.selectStation(e.target.value)}
-        >
-          {(optional || state.stationId) && (
-            <option value="">
-              Automatique{state.accessPoint && !id ? ' · ' + state.accessPoint.station.name : ''}
-            </option>
-          )}
-          {known.map((v) => (
-            <option key={v.station.id} value={v.station.id}>
-              {v.station.name}
-              {v.duration ? ' · ' + duration(v.duration) + ' à pied' : ''}
-            </option>
-          ))}
-          {others.length > 0 && (
-            <optgroup label="Autres stations">
-              {others.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-        <ChevronDown size={17} />
-      </div>
-    </label>
+      <ChoiceField
+        label="Station à rejoindre"
+        icon={MapPin}
+        value={id ?? ''}
+        disabled={walking}
+        onChange={state.selectStation}
+        search="Rechercher une station"
+        options={[
+          ...(optional || state.stationId
+            ? [
+                {
+                  value: '',
+                  label: 'Automatique',
+                  detail: !id ? state.accessPoint?.station.name : undefined,
+                },
+              ]
+            : []),
+          ...known.map((v) => ({
+            value: v.station.id,
+            label: v.station.name,
+            detail: v.duration ? duration(v.duration) + ' à pied' : undefined,
+            group: others.length ? 'À proximité' : undefined,
+          })),
+          ...others.map((s) => ({
+            value: s.id,
+            label: s.name,
+            group: 'Autres stations',
+            detail: s.city,
+          })),
+        ]}
+      />
+    </div>
   )
 }
 function WalkingGuide({ state, now, gpsError }: { state: RouteState; now: number; gpsError: string }) {
@@ -305,24 +307,6 @@ function DirectionRow({ a, b }: { a: Place; b: Place }) {
       <ArrowRight size={15} />
       <strong>{b.name}</strong>
     </div>
-  )
-}
-function MarginPicker({ margin, setMargin }: Pick<Props, 'margin' | 'setMargin'>) {
-  return (
-    <label className="margin-picker">
-      Marge avant le métro
-      <select
-        aria-label="Marge avant le métro"
-        value={margin}
-        onChange={(e) => setMargin(Number(e.target.value))}
-      >
-        {[0, 60, 120, 180, 300].map((sec) => (
-          <option key={sec} value={sec}>
-            {sec ? duration(sec) : 'Aucune'}
-          </option>
-        ))}
-      </select>
-    </label>
   )
 }
 export function JourneyPanel(props: Props) {

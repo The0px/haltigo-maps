@@ -84,18 +84,23 @@ export function useNetwork(now: number) {
   const timetable = useMemo(() => (net ? new Timetable(net, live, now) : undefined), [net, live, minute])
   return { timetable, offline, error, retry: () => retry((a) => a + 1) }
 }
+export function readStored<T>(key: string, initial: T): T {
+  try {
+    return JSON.parse(localStorage.getItem('mytec-' + key) ?? 'null') ?? initial
+  } catch {
+    return initial
+  }
+}
 export function useStored<T>(key: string, initial: T) {
-  const [state, set] = useState<T>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('mytec-' + key) ?? 'null') ?? initial
-    } catch {
-      return initial
-    }
-  })
+  const [state, set] = useState<T>(() => readStored(key, initial))
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     try {
       localStorage.setItem('mytec-' + key, JSON.stringify(state))
-    } catch {}
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    }
   }, [key, state])
-  return [state, set] as const
+  return [state, set, failed] as const
 }

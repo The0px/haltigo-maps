@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, ChevronUp, Info, MapPin, Pause, Play, Radio, Star, X } from 'lucide-react'
-import { useNetwork, useClock, useStored } from './data'
+import { Bell, ChevronUp, Info, MapPin, Pause, Play, Radio, Settings, Star, X } from 'lucide-react'
+import { readStored, useNetwork, useClock, useStored } from './data'
+import { preferencesFor, type Preferences } from './preferences'
+import { useReducedMotion, useSlide } from './motion'
+import { PreferencesModal } from './components/Preferences'
 import { fresh, passage, type Timetable, type Departure, type Train, type Visit } from '../shared/metro'
 import type { Line, Station, Place, Walk } from '../shared/types'
 import {
@@ -22,7 +25,7 @@ import { TimeChip } from './components/Common'
 import { Planner, stationPlace, type Field, type Fields } from './components/Planner'
 import { Stations, Schedule } from './components/Schedule'
 import { Traffic, About } from './components/Traffic'
-import { TimeMenu, type TimeChoice, type TimeDialog, type TimeMode } from './components/JourneyTime'
+import { TimeMenu, type TimeChoice, type TimeMode } from './components/JourneyTime'
 import { concerns } from '../shared/alerts'
 import { JourneyPanel } from './components/JourneyPanel'
 import { RunPanel } from './components/RunPanel'
@@ -34,30 +37,41 @@ import './panels.css'
 const MetroMap = lazy(() => import('./map/MetroMap').then((m) => ({ default: m.MetroMap })))
 type Page = 'home' | 'timetable' | 'stations' | 'saved' | 'run' | 'routes' | 'ride' | 'traffic' | 'about'
 const isMobile = () => window.matchMedia('(max-width:760px)').matches
-const homeFocus: Focus = { points: [], home: true }
 const previewTick = 500
 const reduce = (a: string[], id: string) => (a.includes(id) ? a.filter((s) => s !== id) : [id, ...a])
 
 function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boolean }) {
   const rails = useMemo(() => buildRails(tt), [tt.data])
   const stationFocus = (s: Station): Focus => ({ points: [rails.station(s)], zoom: 15.8 })
-  const [line, setLine] = useState<Line>()
-  const preferredStation =
-    Object.values(tt.data.stations).find((s) => s.name === 'Palais') ??
-    Object.values(tt.data.stations)[0]
-  const [stationId, setStationId] = useState(preferredStation.id)
+  const [saved, storeSettings, storageError] = useStored<Partial<Preferences>>('preferences', {})
+  const settings = useMemo(
+    () => preferencesFor(tt, { margin: readStored('margin', 60), ...saved }),
+    [tt.data, saved],
+  )
+  const [showSettings, setShowSettings] = useState(false)
+  const defaultStation = useMemo(() => preferencesFor(tt).homeStation, [tt.data])
+  const homeFocus = (id: string): Focus =>
+    id === defaultStation ? { points: [], home: true } : stationFocus(tt.data.stations[id])
+  const [line, setLine] = useState<Line | undefined>(settings.homeLine || undefined)
+  const [stationId, setStationId] = useState(settings.homeStation)
   const [favorites, setFavorites] = useStored<string[]>('favorites', [])
-  const [margin, setMargin] = useStored('margin', 60)
+  const { margin } = settings
   const [active, setActive] = useState<Field>()
   const [picking, setPicking] = useState<Field>()
   const [fields, setFields] = useState<Fields>({})
   const [compact, setCompact] = useState(false)
-  const [focus, setFocus] = useState<Focus>()
-  const [preview, setPreview] = useState<number | null>(() => tt.servicePreview(now))
+  const [focus, setFocus] = useState<Focus | undefined>(() =>
+    settings.homeStation === defaultStation
+      ? undefined
+      : { ...homeFocus(settings.homeStation), instant: true },
+  )
+  const [preview, setPreview] = useState<number | null>(() =>
+    settings.autoPreview ? tt.servicePreview(now) : null,
+  )
   const [auto, setAuto] = useState(preview !== null)
   const [playing, setPlaying] = useState(false)
   const [arriveBy, setArriveBy] = useState<number>()
-  const [showTime, setShowTime] = useState<TimeDialog>()
+  const [showTime, setShowTime] = useState<TimeMode>()
   const [history, pages] = useState<Page[]>(['home'])
   const [recent, setRecent] = useState<Place[]>([])
   const [selected, setSelected] = useState<Ride>()
@@ -71,7 +85,8 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   const [following, follow] = useState(false)
   const [located, setLocated] = useState<Place>()
   const [pinBackup, setPinBackup] = useState<Focus>()
-  const sidebar = useRef<HTMLElement>(null)
+  const reduced = useReducedMotion(settings.reduceMotion)
+  const sidebar = useSlide<HTMLElement>(history.length)
   const current = history.at(-1)!
   const onboard = current === 'ride'
   const sim = onboard && simulation !== undefined
@@ -81,7 +96,18 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   const { fix, error: gpsError, retry } = useLocation(walking || (onboard && !sim && !arrival))
   const routeFields = walking && walkOrigin ? { ...fields, origin: walkOrigin } : fields
   const earliest = arriveBy == null ? (preview ?? now) : now
-  const state = useRoutes(tt, earliest, routeFields, line, inRoutes, margin, walking, fix, arriveBy)
+  const state = useRoutes(
+    tt,
+    earliest,
+    routeFields,
+    line,
+    inRoutes,
+    margin,
+    walking,
+    fix,
+    arriveBy,
+    settings.pace,
+  )
   // An arrival deadline is not the time at which the tram is boarded. Preview
   // the planned ride at its departure while keeping nearby departures live.
   const boarding = state.selected?.board
@@ -184,21 +210,39 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     follow(false)
     if (clear) {
       setArriveBy(undefined)
-      setFocus({ ...homeFocus })
-      setLine(undefined)
-      setStationId(preferredStation.id)
+      setFocus(homeFocus(settings.homeStation))
+      setLine(settings.homeLine || undefined)
+      setStationId(settings.homeStation)
       setFields({})
       setLocated(undefined)
     }
   }
+  function applySettings(value: Preferences) {
+    const next = preferencesFor(tt, value)
+    storeSettings(next)
+    if (next.homeStation !== settings.homeStation || next.homeLine !== settings.homeLine) {
+      setLine(next.homeLine || undefined)
+      setStationId(next.homeStation)
+      setFocus(homeFocus(next.homeStation))
+    }
+    if (next.autoPreview !== settings.autoPreview && (auto || preview === null)) {
+      const sample = next.autoPreview ? tt.servicePreview(now) : null
+      setAuto(sample !== null)
+      setPreview(sample)
+    }
+    if (!storageError) setNotice('Paramètres enregistrés')
+  }
+  useEffect(() => {
+    if (storageError)
+      setNotice('Stockage indisponible. Tes réglages restent actifs pendant cette session.')
+  }, [storageError])
   function setWhen(t: number | null, mode: TimeMode = 'depart') {
     const by = mode === 'arrive' && t != null
-    const mapTime = by ? (walking ? null : tt.servicePreview(now)) : t
+    const mapTime = by ? (walking || !settings.autoPreview ? null : tt.servicePreview(now)) : t
     setArriveBy(by ? t : undefined)
     setAuto(by && mapTime !== null)
     setPreview(mapTime)
     setPlaying(false)
-    setShowTime(undefined)
     state.selectJourney('')
     if (current === 'run' || current === 'timetable') {
       if (inRoutes && fields.destination) pages((h) => h.slice(0, h.lastIndexOf('routes') + 1))
@@ -477,7 +521,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   }, [notice])
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || showTime) return
+      if (e.key !== 'Escape' || e.defaultPrevented || showTime || showSettings) return
       if (picking) setPicking(undefined)
       else if (active) setActive(undefined)
       else if (current !== 'home') back()
@@ -495,12 +539,12 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     }
     if (!playing || proposed === null) setPreview(proposed)
   }, [tt, auto, onboard, current])
-  const openTime = (mode: TimeMode, panel = true) => {
-    setShowTime({ mode, panel })
+  const openTime = (mode: TimeMode) => {
+    setShowTime(mode)
     setPlaying(false)
     setActive(undefined)
   }
-  const timeButton = () => openTime(arriveBy == null ? 'depart' : 'arrive', false)
+  const timeButton = () => openTime(arriveBy == null ? 'depart' : 'arrive')
   const timing: TimeChoice = {
     now,
     departure: arriveBy == null ? preview : (state.selected?.leave ?? arriveBy),
@@ -549,6 +593,8 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
       <Suspense fallback={<div className="map-pending" />}>
         <MetroMap
           tt={tt}
+          settings={{ ...settings, reduceMotion: reduced }}
+          setView={(threeD) => storeSettings({ ...settings, threeD })}
           line={visibleLine}
           trains={trains}
           station={currentStop}
@@ -609,6 +655,21 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
                       onClick={() => push('saved')}
                     >
                       <Star fill={favorites.length ? 'var(--yellow)' : 'none'} size={21} />
+                    </button>
+                    <button
+                      className="icon-btn settings-trigger"
+                      type="button"
+                      aria-label="Paramètres"
+                      title="Paramètres"
+                      aria-haspopup="dialog"
+                      aria-expanded={showSettings}
+                      onClick={() => {
+                        setActive(undefined)
+                        setPlaying(false)
+                        setShowSettings(true)
+                      }}
+                    >
+                      <Settings size={20} />
                     </button>
                     <button
                       className="icon-btn mobile-chevron"
@@ -709,7 +770,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
                     margin={margin}
                     setMargin={(value) => {
                       state.selectJourney('')
-                      setMargin(value)
+                      storeSettings({ ...settings, margin: value })
                     }}
                     focusWalk={focusWalk}
                     timing={timing}
@@ -730,6 +791,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
                 )}
                 {onboard && ride && progress && (
                   <RidePanel
+                    defaults={settings}
                     key={ride.run.key}
                     now={now}
                     at={at}
@@ -788,6 +850,15 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
                 {hasAlerts && <i />}
               </button>
             </div>
+          )}
+          {showSettings && (
+            <PreferencesModal
+              tt={tt}
+              initial={settings}
+              save={applySettings}
+              storageError={storageError}
+              close={() => setShowSettings(false)}
+            />
           )}
           {showTime && (
             <TimeMenu

@@ -1,6 +1,7 @@
 import type { Coord, Place, Walk, WalkSummary } from '../shared/types'
 import { distance, inBelgium, normalize } from '../shared/geo'
 import { localWalk, walkSeconds, type FootQuery } from './foot'
+import { isWalkingPace } from '../shared/walking'
 export { walkSeconds, type FootQuery } from './foot'
 
 export class PublicError extends Error {
@@ -160,7 +161,7 @@ const urlCoords = (points: Coord[]) =>
   points.map((pair) => pair.map((v) => v.toFixed(6)).join(',')).join(';')
 const root = 'https://routing.openstreetmap.de/routed-foot/'
 export const walk = cached(
-  async ({ origin, points, mode }: FootQuery): Promise<Walk | (WalkSummary | null)[]> => {
+  async ({ origin, points, mode, pace }: FootQuery): Promise<Walk | (WalkSummary | null)[]> => {
     if (
       !inBelgium(origin) ||
       !Array.isArray(points) ||
@@ -175,7 +176,8 @@ export const walk = cached(
       throw new PublicError(
         'Ce point se trouve à plus de 60 km de la station. Choisis un point de départ plus proche.',
       )
-    const request = { origin, points, mode }
+    if (pace !== undefined && !isWalkingPace(pace)) throw new PublicError('Allure de marche invalide.')
+    const request = { origin, points, mode, pace }
     const result = await localWalk(request)
     if (result) return result
     try {
@@ -192,7 +194,12 @@ export const walk = cached(
   10 * 60000,
 )
 
-async function remoteWalk({ origin, points, mode }: FootQuery): Promise<Walk | (WalkSummary | null)[]> {
+async function remoteWalk({
+  origin,
+  points,
+  mode,
+  pace,
+}: FootQuery): Promise<Walk | (WalkSummary | null)[]> {
   const coords = urlCoords([origin, ...points])
   await waitSlot()
   if (mode === 'route') {
@@ -208,7 +215,7 @@ async function remoteWalk({ origin, points, mode }: FootQuery): Promise<Walk | (
       throw new PublicError('Itinéraire piéton non disponible.', 422)
     return {
       distance: route.distance,
-      duration: walkSeconds(route.duration),
+      duration: walkSeconds(route.duration, pace),
       source: 'osrm',
       startGap: d.waypoints?.[0]?.distance,
       endGap: d.waypoints?.[1]?.distance,
@@ -238,6 +245,8 @@ async function remoteWalk({ origin, points, mode }: FootQuery): Promise<Walk | (
     const [a, b] = mode === 'from' ? [0, i] : [i, 0]
     const duration = d.durations[a]?.[b],
       dist = d.distances[a]?.[b]
-    return duration == null || dist == null ? null : { duration: walkSeconds(duration), distance: dist }
+    return duration == null || dist == null
+      ? null
+      : { duration: walkSeconds(duration, pace), distance: dist }
   })
 }

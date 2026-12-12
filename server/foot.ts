@@ -1,9 +1,15 @@
 import { gunzipSync } from 'node:zlib'
 import { resolve } from 'node:path'
 import { bearing, clamp, distance, mix, turnAngle } from '../shared/geo'
-import type { Coord, Step, Walk, WalkSummary } from '../shared/types'
+import { paceAdjustment } from '../shared/walking'
+import type { Coord, Step, Walk, WalkSummary, WalkingPace } from '../shared/types'
 
-export type FootQuery = { origin: Coord; points: Coord[]; mode: 'route' | 'from' | 'to' }
+export type FootQuery = {
+  origin: Coord
+  points: Coord[]
+  mode: 'route' | 'from' | 'to'
+  pace?: WalkingPace
+}
 const speeds = { foot: 1.32, road: 1.26, path: 1.15, main: 1.14, steps: 0.67 }
 type Kind = keyof typeof speeds
 export type StreetData = {
@@ -15,7 +21,8 @@ type Road = { name: string; kind: Kind; oneWay: boolean }
 type Edge = { a: number; b: number; length: number; road: Road }
 type Snap = { edge: Edge; point: Coord; t: number; gap: number }
 type Hop = { point: Coord; road: Road }
-export const walkSeconds = (s: number) => Math.ceil(s / 60) * 60
+export const walkSeconds = (s: number, pace: WalkingPace = 'normal') =>
+  Math.ceil((s * (100 + paceAdjustment[pace])) / 6000) * 60
 
 // A binary min-heap lets one Dijkstra search serve all candidate stations, in either direction.
 class Queue {
@@ -162,7 +169,7 @@ export class FootGraph {
     return result
   }
 
-  search({ origin, points, mode }: FootQuery): Walk | (WalkSummary | null)[] | undefined {
+  search({ origin, points, mode, pace }: FootQuery): Walk | (WalkSummary | null)[] | undefined {
     const start = this.snap(origin)
     const targets = points.map((p) => this.snap(p))
     if (!start || targets.some((t) => !t)) return
@@ -214,7 +221,7 @@ export class FootGraph {
         }
       }
       if (!Number.isFinite(time)) return
-      const summary = { distance: length, duration: walkSeconds(time) }
+      const summary = { distance: length, duration: walkSeconds(time, pace) }
       return { summary, last }
     }
     if (!via) return targets.map((t) => finish(t!)?.summary ?? null)

@@ -62,7 +62,12 @@ export function collectMarkers(root: HTMLElement, train?: string, station?: stri
   }
   return refs.sort((a, b) => b.priority - a.priority)
 }
-export function layoutMarkers(map: GlMap, trams: Trams | undefined, marks: MarkerRef[]) {
+export function layoutMarkers(
+  map: GlMap,
+  trams: Trams | undefined,
+  marks: MarkerRef[],
+  stationLabelsEnabled = true,
+) {
   const { clientWidth: w, clientHeight: h } = map.getContainer()
   const zoom = map.getZoom(),
     phone = w <= 760
@@ -155,6 +160,10 @@ export function layoutMarkers(map: GlMap, trams: Trams | undefined, marks: Marke
   for (const { m, x, y, main, occupied } of stationLabels) {
     const width = m.width
     const label = m.label!
+    if (!main && !stationLabelsEnabled) {
+      label.hidden = true
+      continue
+    }
     const offset = main ? 21 : zoom > 13.3 ? 14 : 11
     const sign = m.el.dataset.side === 'left' ? -1 : 1
     const boxes = [

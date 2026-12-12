@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, LocateFixed, Radio, TramFront, TriangleAlert } from 'lucide-react'
+import { MapPin, LocateFixed, Radio, TramFront, TriangleAlert } from 'lucide-react'
 import { requiresPreview, type Ride } from '../../shared/journey'
 import { color, headsign, type Run, type Timetable, type Train, type Visit } from '../../shared/metro'
 import { clock, dayLabel, duration } from '../../shared/time'
+import { motionReduced } from '../motion'
+import { ChoiceField } from './ChoiceField'
 import { Badge, Header } from './Common'
 
 export function StopList({
@@ -21,7 +23,10 @@ export function StopList({
   autoScroll?: boolean
 }) {
   const active = useRef<HTMLButtonElement>(null)
+  const previous = useRef(highlight)
   useEffect(() => {
+    const changed = previous.current != null && previous.current !== highlight
+    previous.current = highlight
     if (!active.current) return
     const root = active.current.closest('.content-scroll')
     if (!root) return
@@ -32,7 +37,10 @@ export function StopList({
     const node = active.current.getBoundingClientRect(),
       display = root.getBoundingClientRect()
     if (node.bottom > display.bottom || node.top < display.top)
-      root.scrollTop += node.top - display.top - 65
+      root.scrollTo({
+        top: root.scrollTop + node.top - display.top - 65,
+        behavior: changed && !motionReduced() ? 'smooth' : 'instant',
+      })
   }, [highlight, autoScroll])
   return (
     <div className="stops" style={{ '--route': color(line) } as React.CSSProperties}>
@@ -154,25 +162,19 @@ export function RunPanel({
         </p>
       )}
       {!cancelled && (
-        <label className="pick-stop">
+        <div className="pick-stop">
           <small>Descendre à</small>
-          <div className="select-wrap">
-            <select
-              aria-label="Station de descente"
-              value={index}
-              onChange={(e) => select(Number(e.target.value))}
-            >
-              {run.visits
-                .filter((v) => v.index > from.index && v.alight)
-                .map((v) => (
-                  <option value={v.index} key={v.index}>
-                    {v.station.name} · {clock(v.arrival)}
-                  </option>
-                ))}
-            </select>
-            <ChevronDown size={16} />
-          </div>
-        </label>
+          <ChoiceField
+            label="Station de descente"
+            icon={MapPin}
+            search="Rechercher un arrêt"
+            value={index}
+            onChange={select}
+            options={run.visits
+              .filter((v) => v.index > from.index && v.alight)
+              .map((v) => ({ value: v.index, label: v.station.name, detail: clock(v.arrival) }))}
+          />
+        </div>
       )}
       <div className="content-scroll">
         <StopList

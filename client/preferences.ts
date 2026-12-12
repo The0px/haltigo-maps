@@ -1,0 +1,59 @@
+import type { Timetable } from '../shared/metro'
+import type { WalkingPace } from '../shared/types'
+import { isWalkingPace, paceAdjustment } from '../shared/walking'
+
+export type AlertMode = 'all' | 'arrival'
+export type RideSettings = {
+  notifications: boolean
+  voice: boolean
+  keepAwake: boolean
+  alertMode: AlertMode
+}
+export type MapSettings = {
+  threeD: boolean
+  stationLabels: boolean
+  reduceMotion: boolean
+}
+export type Preferences = MapSettings &
+  RideSettings & {
+    homeStation: string
+    homeLine: string
+    margin: number
+    pace: WalkingPace
+    autoPreview: boolean
+  }
+export const margins = [0, 60, 120, 180, 300]
+const paceLabels = { relaxed: 'Tranquille', normal: 'Normale', brisk: 'Rapide' }
+export const paceOptions = (Object.keys(paceAdjustment) as WalkingPace[]).map((value) => {
+  const delta = paceAdjustment[value]
+  return {
+    value,
+    label: paceLabels[value],
+    detail: delta ? (delta > 0 ? '+' : '−') + Math.abs(delta) + ' % de temps' : undefined,
+  }
+})
+
+export function preferencesFor(tt: Timetable, raw: unknown = {}): Preferences {
+  const values = (raw && typeof raw === 'object' ? raw : {}) as Partial<Preferences>
+  const homeLine = values.homeLine && tt.lines.includes(values.homeLine) ? values.homeLine : ''
+  const stations = Object.values(tt.data.stations).filter((s) => !homeLine || s.lines.includes(homeLine))
+  const station =
+    stations.find((s) => s.id === values.homeStation) ??
+    stations.find((s) => s.name === 'Palais') ??
+    stations[0] ??
+    Object.values(tt.data.stations)[0]
+  return {
+    homeStation: station.id,
+    homeLine,
+    margin: typeof values.margin === 'number' && margins.includes(values.margin) ? values.margin : 60,
+    pace: isWalkingPace(values.pace) ? values.pace : 'normal',
+    autoPreview: values.autoPreview !== false,
+    threeD: values.threeD !== false,
+    stationLabels: values.stationLabels !== false,
+    reduceMotion: values.reduceMotion === true,
+    notifications: values.notifications === true,
+    voice: values.voice === true,
+    keepAwake: values.keepAwake !== false,
+    alertMode: values.alertMode === 'arrival' ? 'arrival' : 'all',
+  }
+}
