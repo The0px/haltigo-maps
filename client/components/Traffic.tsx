@@ -1,80 +1,10 @@
 import { useState } from 'react'
-import {
-  ArrowUpRight,
-  CalendarDays,
-  CheckCircle2,
-  ChevronRight,
-  Clock3,
-  Info,
-  Radio,
-  TriangleAlert,
-} from 'lucide-react'
+import { ArrowUpRight, CheckCircle2, ChevronRight, Info, Radio, TriangleAlert } from 'lucide-react'
 import { clock, dayLabel, localTime, today } from '../../shared/time'
 import { fresh, headsign, type Timetable } from '../../shared/metro'
 import { concerns } from '../../shared/alerts'
 import type { Line } from '../../shared/types'
-import { Badge, Close, Header, Lines } from './Common'
-
-export function TimeMenu({
-  tt,
-  now,
-  at,
-  close,
-  select,
-}: {
-  tt: Timetable
-  now: number
-  at: number
-  close: () => void
-  select: (v: number | null) => void
-}) {
-  const [day, setDay] = useState(today(at))
-  const [time, setTime] = useState(clock(at))
-  return (
-    <section className="time-menu card" aria-label="Choisir le départ">
-      <header className="sub-heading">
-        <h3>Heure de départ</h3>
-        <Close onClick={close} />
-      </header>
-      <button className="soft-btn full-width" onClick={() => select(null)}>
-        <Radio size={17} />
-        En direct · {clock(now)}
-      </button>
-      <div className="date-direction">
-        <label className="select-wrap">
-          <CalendarDays size={16} />
-          <input
-            type="date"
-            aria-label="Date de départ"
-            value={day}
-            min={tt.days[0]}
-            max={tt.days.at(-1)}
-            onChange={(e) => setDay(e.target.value)}
-          />
-        </label>
-        <label className="select-wrap">
-          <Clock3 size={16} />
-          <input
-            type="time"
-            aria-label="Heure de départ"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-          />
-        </label>
-      </div>
-      <button
-        className="primary"
-        disabled={!time || !day || day < tt.days[0] || day > tt.days.at(-1)!}
-        onClick={() => select(localTime(day, time))}
-      >
-        Voir les horaires
-      </button>
-      <p className="hint">
-        Les positions de l’aperçu sont calculées à partir des horaires. Heure de Bruxelles.
-      </p>
-    </section>
-  )
-}
+import { Badge, Header, Lines } from './Common'
 
 type InfoProps = { tt: Timetable; now: number; back: () => void; offline: boolean }
 export function Traffic({ tt, now, back, offline, info }: InfoProps & { info: () => void }) {

@@ -55,6 +55,7 @@ export function useRoutes(
   margin: number,
   walking: boolean,
   fix?: Fix,
+  arriveBy?: number,
 ) {
   const { origin, destination } = fields
   const [pair, setPair] = useState<AccessPair>()
@@ -133,10 +134,15 @@ export function useRoutes(
     return { ...pair, start }
   }, [pair, stationId, remaining, walking, atStation])
   const tick = Math.floor(at / 15)
-  const routes = useMemo(
-    () => (!destination || !effective ? none : connections(tt, at, { ...effective, line, margin })),
-    [tt, effective, destination, tick, line, margin],
+  const options = useMemo(
+    () =>
+      !destination || !effective ? none : connections(tt, at, { ...effective, line, margin, arriveBy }),
+    [tt, effective, destination, tick, line, margin, arriveBy],
   )
+  // Remove a departure immediately when reaching it is no longer possible, even
+  // between timetable refreshes. The other proposals already meet the deadline.
+  const routes = arriveBy == null ? options : options.filter((j) => j.leave >= at)
+
   const selected = routes.find((j) => j.id === journeyId) ?? routes[0]
   const accessPoint = destination ? selected?.start : effective?.start[0]
   const departCoord = accessPoint?.station.coord
@@ -181,7 +187,7 @@ export function useRoutes(
     routes,
     walkState,
     stationId,
-    details: details?.key === key || walking ? details : undefined,
+    details: details?.key === key || (walking && accessPoint) ? details : undefined,
     selectJourney: setJourneyId,
     selectStation,
     error,

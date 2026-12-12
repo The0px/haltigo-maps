@@ -20,6 +20,7 @@ Le serveur écoute uniquement sur l’adresse locale `127.0.0.1`. Sur un télép
 ## Utilisation
 
 - **Préparer le départ.** Saisis une adresse en Belgique, un lieu ou une station. Tu peux aussi choisir un point sur la carte ou autoriser ta localisation. Clique sur **M2** pour imposer cette ligne. Avec une adresse de départ seule, **Trouver ma station** compare les accès à pied. Avec une arrivée, **Calculer l’itinéraire** inclut la marche, le métro et la marche finale. En mode **Toutes**, une correspondance est possible.
+- **Choisir l’heure d’arrivée.** Renseigne ton point de départ et ta destination. Clique sur **Arrivée**, choisis le jour et l’heure de Bruxelles, puis **Valider l’arrivée** et **Calculer l’itinéraire**. MyTEC propose le dernier départ encore possible pour arriver le jour choisi, au plus tard à cette heure, marche finale comprise. L’avance estimée est indiquée pour chaque proposition. Si aucun trajet ne convient, tu peux modifier l’heure sans ressaisir les adresses. **Départ** permet de revenir à une recherche à partir d’une heure donnée.
 - **Choisir la station de départ.** Pour une adresse, choisis la station de montée dans la liste si tu préfères un autre arrêt. L’application utilise les temps de marche calculés sur les rues. Elle prévoit une minute de marge par défaut, réglable de zéro à cinq minutes. **Démarrer la marche** revient à l’heure actuelle et actualise les indications avec la position de l’appareil.
 - **Consulter les horaires.** Choisis une station sur la carte ou dans le panneau. **Tous les horaires** donne accès aux deux sens, aux jours publiés et aux passages déjà partis. Les étoiles enregistrent des stations favorites. La cloche affiche les perturbations par ligne et les suppressions annoncées.
 - **Explorer la carte.** Clique sur une rame pour voir sa course et choisir où descendre. Les badges avec un point désignent les positions transmises par LETEC. Les autres rames sont positionnées par interpolation sur les tracés, avec les corrections horaires disponibles. Les deux caisses pivotent autour du soufflet. Les bogies s’orientent selon la courbure de la voie. Le bouton 2D/3D change l’inclinaison. La boussole recentre la carte.
@@ -29,12 +30,15 @@ Le serveur écoute uniquement sur l’adresse locale `127.0.0.1`. Sur un télép
 
 1. Choisis les **stations** Waterloo et Fontaine puis la ligne **M2**.
 2. Choisis un matin couvert par le calendrier et lance le calcul. Pour l’extrait inclus, le dimanche 13 décembre 2026 à 08 h 15 donne un départ de Waterloo à 08 h 36 et une arrivée prévue à Fontaine à 08 h 55, sous réserve de modification par le TEC.
-3. Ouvre **Aperçu du suivi à bord**, puis clique sur **Virage suivant**. Pour le départ indiqué, le premier virage est à 08:36:08 et le second à 08:36:53. Utilise la lecture ou les flèches du clavier sur le curseur pour observer le passage du tram seconde par seconde. Une fois le dernier virage passé, **Premier virage** revient au début de la sélection.
-4. Choisis **Leernes**. Le panneau indique Paradis comme prochain arrêt, puis invite à se préparer à descendre à Fontaine. La lecture accélérée et le curseur permettent de vérifier chaque étape sans autoriser la localisation.
+3. Essaie **Arrivée** pour le même jour à 09 h 00. Le dernier M2 compatible part à 08 h 36 et laisse cinq minutes d’avance. Pour une arrivée à 08 h 54, il faut prendre le M2 de 08 h 06. Les horaires restent des prévisions. Rétablis 09 h 00 pour la suite.
+4. Ouvre **Aperçu du suivi à bord**, puis clique sur **Virage suivant**. Pour le départ indiqué, le premier virage est à 08:36:08 et le second à 08:36:53. Utilise la lecture ou les flèches du clavier sur le curseur pour observer le passage du tram seconde par seconde. Une fois le dernier virage passé, **Premier virage** revient au début de la sélection.
+5. Choisis **Leernes**. Le panneau indique Paradis comme prochain arrêt, puis invite à se préparer à descendre à Fontaine. La lecture accélérée et le curseur permettent de vérifier chaque étape sans autoriser la localisation.
 
 ### Suivre un vrai trajet
 
 À l’heure du départ, en mode **Direct**, ouvre la course puis **Suivre à bord** ou **Je suis à bord**. Pour un départ récent depuis une station, **Déjà à bord ?** permet aussi de retrouver la rame pendant les huit premières minutes si elle dessert encore la destination. Plus de dix minutes avant le départ, l’application propose un aperçu.
+
+Si tu as fixé une heure d’arrivée, le suivi à bord rappelle cette limite et estime ton avance ou ton retard à destination, en incluant la marche après le métro. Une correspondance trop courte ou supprimée rend la prévision incertaine.
 
 La position de l’appareil est prioritaire. Si elle est trop ancienne ou trop imprécise, MyTEC peut utiliser la dernière position cohérente de la même course TEC. Le panneau indique la source. Une estimation horaire seule ne déclenche jamais une alerte d’arrêt. Les **notifications** et les **annonces vocales** s’activent pendant le suivi réel. Choisis chaque arrêt ou les rappels avant et à l’arrivée.
 

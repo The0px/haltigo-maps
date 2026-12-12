@@ -21,7 +21,8 @@ import { Board } from './components/Board'
 import { TimeChip } from './components/Common'
 import { Planner, stationPlace, type Field, type Fields } from './components/Planner'
 import { Stations, Schedule } from './components/Schedule'
-import { TimeMenu, Traffic, About } from './components/Traffic'
+import { Traffic, About } from './components/Traffic'
+import { TimeMenu, type TimeChoice, type TimeDialog, type TimeMode } from './components/JourneyTime'
 import { concerns } from '../shared/alerts'
 import { JourneyPanel } from './components/JourneyPanel'
 import { RunPanel } from './components/RunPanel'
@@ -55,7 +56,8 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   const [preview, setPreview] = useState<number | null>(() => tt.servicePreview(now))
   const [auto, setAuto] = useState(preview !== null)
   const [playing, setPlaying] = useState(false)
-  const [showTime, setShowTime] = useState(false)
+  const [arriveBy, setArriveBy] = useState<number>()
+  const [showTime, setShowTime] = useState<TimeDialog>()
   const [history, pages] = useState<Page[]>(['home'])
   const [recent, setRecent] = useState<Place[]>([])
   const [selected, setSelected] = useState<Ride>()
@@ -74,14 +76,24 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   const onboard = current === 'ride'
   const sim = onboard && simulation !== undefined
   const inRoutes = history.includes('routes')
-  const at = (onboard ? (simulation ?? now) : preview) ?? now
-  const timed = onboard ? sim : preview !== null
   const station = tt.data.stations[stationId] ?? Object.values(tt.data.stations)[0]
   const connected = !offline && fresh(tt.live?.vehicles, now, 125) && !tt.live?.vehicles.error
   const { fix, error: gpsError, retry } = useLocation(walking || (onboard && !sim && !arrival))
-  const timeline = useMemo(() => tt.trains(at, timed), [tt, at, timed])
   const routeFields = walking && walkOrigin ? { ...fields, origin: walkOrigin } : fields
-  const state = useRoutes(tt, preview ?? now, routeFields, line, inRoutes, margin, walking, fix)
+  const earliest = arriveBy == null ? (preview ?? now) : now
+  const state = useRoutes(tt, earliest, routeFields, line, inRoutes, margin, walking, fix, arriveBy)
+  // An arrival deadline is not the time at which the tram is boarded. Preview
+  // the planned ride at its departure while keeping nearby departures live.
+  const boarding = state.selected?.board
+  const mapPreview =
+    arriveBy != null && inRoutes
+      ? !walking && boarding != null && boarding > now + 600
+        ? boarding
+        : null
+      : preview
+  const at = (onboard ? (simulation ?? now) : mapPreview) ?? now
+  const timed = onboard ? sim : mapPreview !== null
+  const timeline = useMemo(() => tt.trains(at, timed), [tt, at, timed])
   const ride = useMemo(() => refreshRide(tt, selected), [tt, selected])
   const transfer = useMemo(() => refreshRide(tt, continuation?.next), [tt, continuation])
   const tracked = current === 'run' || onboard ? ride : undefined
@@ -141,14 +153,14 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   )
 
   function push(p: Page) {
-    setShowTime(false)
+    setShowTime(undefined)
     setActive(undefined)
     setCompact(false)
     setPlaying(false)
     pages((prev) => (prev.at(-1) === p ? prev : [...prev, p]))
   }
   function back() {
-    setShowTime(false)
+    setShowTime(undefined)
     setCompact(false)
     setActive(undefined)
     setPlaying(false)
@@ -165,12 +177,13 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   function home(clear = false) {
     pages(['home'])
     setPlaying(false)
-    setShowTime(false)
+    setShowTime(undefined)
     setActive(undefined)
     setCompact(false)
     setWalking(false)
     follow(false)
     if (clear) {
+      setArriveBy(undefined)
       setFocus({ ...homeFocus })
       setLine(undefined)
       setStationId(preferredStation.id)
@@ -178,13 +191,24 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
       setLocated(undefined)
     }
   }
-  function setWhen(t: number | null) {
-    setAuto(false)
-    setPreview(t)
+  function setWhen(t: number | null, mode: TimeMode = 'depart') {
+    const by = mode === 'arrive' && t != null
+    const mapTime = by ? (walking ? null : tt.servicePreview(now)) : t
+    setArriveBy(by ? t : undefined)
+    setAuto(by && mapTime !== null)
+    setPreview(mapTime)
     setPlaying(false)
-    setShowTime(false)
-    if (current === 'run' || current === 'timetable') home()
-    if (t !== null && walking) setWalking(false)
+    setShowTime(undefined)
+    state.selectJourney('')
+    if (current === 'run' || current === 'timetable') {
+      if (inRoutes && fields.destination) pages((h) => h.slice(0, h.lastIndexOf('routes') + 1))
+      else home()
+    }
+    if (by && current === 'routes' && !fields.destination) {
+      home()
+      setActive('destination')
+    }
+    if (t !== null && walking && !by) setWalking(false)
   }
   function changeLine(l?: Line) {
     setLine(l)
@@ -262,8 +286,13 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
       setRequesting(false)
     }
   }
-  function routeAfter(r: Ride) {
-    return remainingJourney(r, state.selected, state.details?.fromStation, fields.destination?.name)
+  function routeAfter(r: Ride): Continuation | undefined {
+    const destination = fields.destination
+    const planned = remainingJourney(r, state.selected, state.details?.fromStation, destination?.name)
+    if (planned) return planned
+    // A just-boarded tram has left the forward search, but its destination is still known.
+    if (current === 'routes' && arriveBy != null && destination?.station === r.to.station.id)
+      return { destination: destination.name, target: { by: arriveBy, walkSeconds: 0 } }
   }
   function chooseRide(r: Ride, after = routeAfter(r)) {
     setContinuation(after)
@@ -292,7 +321,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     chooseRide({ run: t.run, from: t.run.visits[index], to: t.run.visits.at(-1)! })
   }
   function board(r: Ride) {
-    const example = requiresPreview(r, now, preview !== null)
+    const example = requiresPreview(r, now, timed)
     if (current !== 'run' || selected?.run.key !== r.run.key || selected.to.index !== r.to.index)
       setContinuation(routeAfter(r))
     setArrival(undefined)
@@ -320,6 +349,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
       return
     }
     const stop = ride.to.station
+    if (!continueTrip) setArriveBy(undefined)
     home()
     setStationId(stop.id)
     setLocated(undefined)
@@ -354,7 +384,11 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   }
   function changeWalking() {
     if (!walking) {
-      if (timed) setWhen(null)
+      if (timed) {
+        setAuto(false)
+        setPreview(null)
+        setPlaying(false)
+      }
       setWalkOrigin(undefined)
       if (state.accessPoint) state.selectStation(state.accessPoint.station.id)
       const start = state.details?.toStation
@@ -443,9 +477,8 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   }, [notice])
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (showTime) setShowTime(false)
-      else if (picking) setPicking(undefined)
+      if (e.key !== 'Escape' || showTime) return
+      if (picking) setPicking(undefined)
       else if (active) setActive(undefined)
       else if (current !== 'home') back()
     }
@@ -462,9 +495,17 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     }
     if (!playing || proposed === null) setPreview(proposed)
   }, [tt, auto, onboard, current])
-  const timeButton = () => {
-    setShowTime(!showTime)
+  const openTime = (mode: TimeMode, panel = true) => {
+    setShowTime({ mode, panel })
+    setPlaying(false)
     setActive(undefined)
+  }
+  const timeButton = () => openTime(arriveBy == null ? 'depart' : 'arrive', false)
+  const timing: TimeChoice = {
+    now,
+    departure: arriveBy == null ? preview : (state.selected?.leave ?? arriveBy),
+    arriveBy,
+    open: openTime,
   }
   const actionProps = { tt, at, now }
   const currentStop = onboard
@@ -591,6 +632,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
                     line={line}
                     recent={recent}
                     onClear={() => setRecent([])}
+                    timing={timing}
                     onPlan={() => {
                       setLocated(undefined)
                       push('routes')
@@ -665,9 +707,12 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
                       push('timetable')
                     }}
                     margin={margin}
-                    setMargin={setMargin}
+                    setMargin={(value) => {
+                      state.selectJourney('')
+                      setMargin(value)
+                    }}
                     focusWalk={focusWalk}
-                    changeTime={timeButton}
+                    timing={timing}
                     board={board}
                     preview={timed}
                   />
@@ -692,6 +737,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
                     progress={progress}
                     preview={sim}
                     transfer={transfer}
+                    target={continuation?.target}
                     lastWalk={!transfer ? continuation?.walk : undefined}
                     destination={continuation?.destination}
                     onWalk={(w) => {
@@ -744,14 +790,14 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
             </div>
           )}
           {showTime && (
-            <>
-              <button
-                className="curtain"
-                aria-label="Fermer le choix de l’heure"
-                onClick={() => setShowTime(false)}
-              />
-              <TimeMenu {...actionProps} select={setWhen} close={() => setShowTime(false)} />
-            </>
+            <TimeMenu
+              days={tt.days}
+              choice={timing}
+              initial={showTime}
+              suggestedArrival={inRoutes ? state.selected?.arrival : undefined}
+              select={setWhen}
+              close={() => setShowTime(undefined)}
+            />
           )}
           {showPreview && (
             <div className="preview-toolbar">

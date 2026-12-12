@@ -16,13 +16,14 @@ import {
   Volume2,
   X,
 } from 'lucide-react'
-import type { Ride } from '../../shared/journey'
+import { destinationArrival, type ArrivalTarget, type Ride } from '../../shared/journey'
 import type { Progress } from '../../shared/tracking'
 import { journeyNotice } from '../../shared/tracking'
-import { clock, meters, minutes } from '../../shared/time'
+import { arrivalMinute, clock, meters, minutes } from '../../shared/time'
 import { notificationPermission, notify, useWakeLock } from '../location'
 import { Header } from './Common'
 import { WalkLeg } from './JourneyPanel'
+import { ArrivalStatus } from './JourneyTime'
 import type { Walk } from '../../shared/types'
 import { RunTitle, StopList } from './RunPanel'
 import { passage, type Visit } from '../../shared/metro'
@@ -42,6 +43,7 @@ type Props = {
   retry: () => void
   focus: (v?: Visit) => void
   following: boolean
+  target?: ArrivalTarget
   transfer?: Ride
   lastWalk?: Walk
   destination?: string
@@ -63,6 +65,7 @@ export function RidePanel({
   retry,
   focus,
   following,
+  target,
   transfer,
   lastWalk,
   destination,
@@ -102,6 +105,7 @@ export function RidePanel({
                 : 'Estimation horaire'
   const timeLeft = minutes(p.arrival - at)
   const warning = run.cancelled || to.skipped || from.skipped
+  const forecast = target && destinationArrival(target, arrived ? p.measured : p.arrival, transfer)
   const stops = run.visits.slice(from.index, to.index + 1)
   async function toggleNotifications() {
     setError('')
@@ -210,6 +214,15 @@ export function RidePanel({
             </p>
           </>
         )}
+        {target && (
+          <ArrivalStatus
+            arrival={warning || (lost && p.source !== 'waiting') ? undefined : forecast}
+            deadline={target.by}
+            onboard
+            transferAtRisk={!warning && !!transfer && forecast == null}
+            arrived={arrived && !transfer && !target.walkSeconds}
+          />
+        )}
       </section>
       <div className="ride-info">
         <MapPin size={16} />
@@ -221,7 +234,7 @@ export function RidePanel({
           {warning
             ? 'Vérifie ton trajet'
             : !lost && !p.completed && timeLeft > 0
-              ? '≈ ' + clock(p.arrival)
+              ? '≈ ' + clock(arrivalMinute(p.arrival))
               : 'prévu ' + clock(to.arrival)}
         </span>
       </div>

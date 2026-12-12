@@ -44,10 +44,17 @@ export function startOfService(day: string) {
   return anchor
 }
 export function localTime(day: string, time: string) {
-  const value = startOfService(day) + hhmm(time)
-  const shift = hhmm(time) - hhmm(clock(value))
-  return shift && Math.abs(shift) <= 3600 ? value + shift : value
+  const seconds = hhmm(time)
+  const value = startOfService(day) + seconds
+  // On the spring changeover, the GTFS anchor can fall at 23:00 the night before.
+  // Compare civil minutes, retaining any seconds from the input exactly once.
+  const date = today(value)
+  const offset = date < day ? -86400 : date > day ? 86400 : 0
+  const shift = seconds - (seconds % 60) - hhmm(clock(value)) - offset
+  return Math.abs(shift) <= 3600 ? value + shift : value
 }
+export const arrivalMinute = (time: number) => Math.ceil(time / 60) * 60
+
 export function dayLabel(day: string, now: number, full = false) {
   if (day === today(now)) return 'Aujourd’hui'
   if (day === plusDay(today(now))) return 'Demain'

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -16,13 +16,14 @@ import {
   X,
 } from 'lucide-react'
 import type { Line, Place, Walk } from '../../shared/types'
-import { clock, dayLabel, duration, meters, today } from '../../shared/time'
+import { arrivalMinute, clock, dayLabel, duration, meters, today } from '../../shared/time'
 import { color, headsign, type Departure, type Timetable } from '../../shared/metro'
 import { concernsRide } from '../../shared/alerts'
 import type { RouteState } from '../routing'
 import { recentRides, requiresPreview, type Ride, stepText } from '../../shared/journey'
 import { Badge, DepartureRow, Header } from './Common'
 import type { Fields } from './Planner'
+import { arrivalMargin, ArrivalStatus, JourneyTime, type TimeChoice } from './JourneyTime'
 
 type Common = { tt: Timetable; now: number; at: number }
 type Props = Common & {
@@ -40,7 +41,7 @@ type Props = Common & {
   margin: number
   traffic: () => void
   focusWalk: (walk: Walk) => void
-  changeTime: () => void
+  timing: TimeChoice
   board: (ride: Ride) => void
   preview: boolean
 }
@@ -60,6 +61,7 @@ export function WalkLeg({
   focus,
   active,
   progress,
+  stationArrival,
 }: {
   path: Walk
   from: string
@@ -67,6 +69,7 @@ export function WalkLeg({
   focus: (w: Walk) => void
   active: boolean
   progress?: RouteState['walkState']
+  stationArrival?: number
 }) {
   const [expanded, setExpanded] = useState(false)
   const gps = progress?.source === 'gps' ? progress : undefined
@@ -92,6 +95,7 @@ export function WalkLeg({
           </strong>
           <small>
             {from} → {to}
+            {stationArrival != null && ' · ' + clock(arrivalMinute(stationArrival))}
           </small>
         </div>
         <ChevronDown size={16} />
@@ -303,6 +307,24 @@ function DirectionRow({ a, b }: { a: Place; b: Place }) {
     </div>
   )
 }
+function MarginPicker({ margin, setMargin }: Pick<Props, 'margin' | 'setMargin'>) {
+  return (
+    <label className="margin-picker">
+      Marge avant le métro
+      <select
+        aria-label="Marge avant le métro"
+        value={margin}
+        onChange={(e) => setMargin(Number(e.target.value))}
+      >
+        {[0, 60, 120, 180, 300].map((sec) => (
+          <option key={sec} value={sec}>
+            {sec ? duration(sec) : 'Aucune'}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
 export function JourneyPanel(props: Props) {
   const {
     state,
@@ -318,11 +340,12 @@ export function JourneyPanel(props: Props) {
     gpsError,
     margin,
     setMargin,
-    changeTime,
+    timing,
     board,
     preview,
   } = props
   const { selected: j, details, error, loading } = state
+  const { arriveBy } = timing
   const dest = fields.destination
   const start = fields.origin!
   const first = j?.rides[0]
@@ -330,8 +353,16 @@ export function JourneyPanel(props: Props) {
   const reachable = j && j.board >= at && j.board - at <= 300
   const recent =
     !preview && state.pair && dest?.station
-      ? recentRides(tt, now, state.pair.start, state.pair.end, props.line)
+      ? recentRides(tt, now, state.pair.start, state.pair.end, props.line, arriveBy).filter(
+          (r) => arriveBy == null || r.to.station.id === dest.station,
+        )
       : []
+  const content = useRef<HTMLDivElement>(null)
+  function showSummary() {
+    content.current?.scrollTo(0, 0)
+    content.current?.closest('.sidebar')?.scrollTo(0, 0)
+  }
+  useEffect(showSummary, [arriveBy ?? timing.departure, arriveBy != null])
   return (
     <>
       <Header
@@ -340,19 +371,21 @@ export function JourneyPanel(props: Props) {
         actions={
           <button
             className="icon-btn"
-            title="Changer le départ"
-            aria-label="Changer le départ"
-            onClick={changeTime}
+            title="Modifier l’horaire du trajet"
+            aria-label={arriveBy == null ? 'Changer le départ' : 'Changer l’arrivée'}
+            onClick={() => timing.open(arriveBy == null ? 'depart' : 'arrive')}
           >
             <Clock3 size={20} />
           </button>
         }
       />
-      <div className="content-scroll journey-body">
-        {walking && <WalkingGuide {...{ state, now, gpsError }} />}
+      <div className="content-scroll journey-body" ref={content}>
+        {walking && state.accessPoint && <WalkingGuide {...{ state, now, gpsError }} />}
         {dest && <DirectionRow a={start} b={dest} />}
+        {dest && <JourneyTime choice={timing} />}
+
         {(dest || error) && <StationChoice {...props} optional />}
-        {!error && !loading && state.detailError && (
+        {!error && !loading && state.accessPoint && state.detailError && (
           <div className="note warning" role="status">
             <TriangleAlert size={18} />
             <span>
@@ -398,12 +431,26 @@ export function JourneyPanel(props: Props) {
             <div className="time-summary">
               <div>
                 <small>
-                  {dayLabel(today(j.leave), now, true)} · Départ {clock(j.leave)}
+                  {dayLabel(today(j.leave), now, true)} ·{' '}
+                  {arriveBy == null
+                    ? 'Départ ' + clock(j.leave)
+                    : walking
+                      ? j.start.station.name
+                      : j === state.routes[0]
+                        ? 'Départ conseillé'
+                        : 'Départ choisi'}
                 </small>
-                <h2>Arrivée à {clock(j.arrival)}</h2>
+                <h2>
+                  {arriveBy == null
+                    ? 'Arrivée à ' + clock(arrivalMinute(j.arrival))
+                    : walking
+                      ? 'Métro à ' + clock(j.board)
+                      : 'Pars à ' + clock(j.leave)}
+                </h2>
               </div>
               <strong>{duration(j.arrival - j.leave)}</strong>
             </div>
+            {arriveBy != null && <ArrivalStatus arrival={j.arrival} deadline={arriveBy} />}
             {alerts.length > 0 && (
               <button className="note warning full-width" onClick={props.traffic}>
                 <TriangleAlert size={18} />
@@ -411,12 +458,12 @@ export function JourneyPanel(props: Props) {
                 <ChevronRight size={16} />
               </button>
             )}
-            {!!j.start.duration && !walking && (
+            {!!j.start.duration && !walking && arriveBy == null && (
               <div className="note">
                 <Footprints size={19} />
                 <span>
                   Pars à <b>{clock(j.leave)}</b> pour arriver à {j.start.station.name} à{' '}
-                  <b>{clock(j.leave + j.start.duration)}</b>.
+                  <b>{clock(arrivalMinute(j.leave + j.start.duration))}</b>.
                 </span>
               </div>
             )}
@@ -425,6 +472,7 @@ export function JourneyPanel(props: Props) {
                 path={details.toStation}
                 from={start.name}
                 to={j.start.station.name}
+                stationArrival={arriveBy != null && !walking ? j.leave + j.start.duration : undefined}
                 focus={focusWalk}
                 active={walking}
                 progress={state.walkState}
@@ -450,25 +498,12 @@ export function JourneyPanel(props: Props) {
                 active={false}
               />
             )}
-            {!!j.start.duration && (
-              <label className="margin-picker">
-                Marge avant le métro
-                <select
-                  aria-label="Marge avant le métro"
-                  value={margin}
-                  onChange={(e) => setMargin(Number(e.target.value))}
-                >
-                  {[0, 60, 120, 180, 300].map((sec) => (
-                    <option key={sec} value={sec}>
-                      {sec ? duration(sec) : 'Aucune'}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            {!!j.start.duration && <MarginPicker {...{ margin, setMargin }} />}
             {state.routes.length > 1 && (
               <>
-                <h3 className="alternatives-heading">Autres départs</h3>
+                <h3 className="alternatives-heading">
+                  {arriveBy == null ? 'Autres départs' : 'Autres départs à temps'}
+                </h3>
                 {state.routes
                   .filter((r) => r.id !== j.id)
                   .slice(0, 3)
@@ -476,9 +511,9 @@ export function JourneyPanel(props: Props) {
                     <button
                       className="alternative"
                       key={r.id}
-                      onClick={(e) => {
+                      onClick={() => {
                         state.selectJourney(r.id)
-                        e.currentTarget.closest('.content-scroll')?.scrollTo(0, 0)
+                        showSummary()
                       }}
                     >
                       <div className="mini-badges">
@@ -488,12 +523,13 @@ export function JourneyPanel(props: Props) {
                       </div>
                       <div className="result-copy">
                         <strong>
-                          {clock(r.leave)} → {clock(r.arrival)}
+                          {clock(r.leave)} → {clock(arrivalMinute(r.arrival))}
                         </strong>
                         <small>
                           {today(r.leave) === today(j.leave)
                             ? r.start.station.name
                             : dayLabel(today(r.leave), now)}
+                          {arriveBy != null && ' · ' + arrivalMargin(arriveBy - r.arrival)}
                         </small>
                       </div>
                       <span>{duration(r.arrival - r.leave)}</span>
@@ -502,6 +538,29 @@ export function JourneyPanel(props: Props) {
                   ))}
               </>
             )}
+          </>
+        ) : arriveBy != null ? (
+          <>
+            {state.pair?.start.some((s) => s.duration > 0) && (
+              <MarginPicker {...{ margin, setMargin }} />
+            )}
+            <div className="empty" role="status">
+              <Clock3 size={26} />
+              <h3>{arriveBy <= now ? 'Heure d’arrivée dépassée' : 'Aucun trajet à temps'}</h3>
+              <p>
+                {arriveBy <= now ? (
+                  'Choisis une nouvelle heure d’arrivée.'
+                ) : (
+                  <>
+                    Aucun départ encore accessible{props.line ? ' sur le ' + props.line : ''} ne permet
+                    d’arriver au plus tard à {clock(arriveBy)} ce jour-là, marche comprise.
+                  </>
+                )}
+              </p>
+              <button type="button" className="soft-btn" onClick={() => timing.open('arrive')}>
+                Modifier l’heure d’arrivée
+              </button>
+            </div>
           </>
         ) : (
           <div className="empty">
@@ -514,7 +573,7 @@ export function JourneyPanel(props: Props) {
           </div>
         )}
       </div>
-      {(walking || (!error && !loading)) && (
+      {(walking || (!error && !loading && (first || details?.toStation))) && (
         <div className="bottom-actions">
           {(walking || details?.toStation) && (
             <button className={walking ? 'soft-btn' : 'primary'} onClick={beginWalk}>

@@ -46,7 +46,12 @@ describe('Calendrier wallon', () => {
     expect(today(startOfService(day) + hhmm('25:15:00'))).toBe(plusDay(day))
     expect(plusDay('2026-12-31')).toBe('2027-01-01')
     for (const d of ['2026-03-29', '2026-10-25']) {
-      for (const h of ['01:15', '05:00', '23:59']) expect(clock(localTime(d, h))).toBe(h)
+      for (const h of ['00:00', '00:59', '01:15', '05:00', '23:59']) {
+        const timestamp = localTime(d, h)
+        expect(clock(timestamp)).toBe(h)
+        expect(today(timestamp)).toBe(d)
+      }
+      expect(localTime(d, '00:00:45')).toBe(localTime(d, '00:00') + 45)
       expect(clock(startOfService(d) + hhmm('07:05'))).toBe('07:05')
     }
   })

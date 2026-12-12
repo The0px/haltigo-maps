@@ -19,6 +19,7 @@ import { normalize } from '../../shared/geo'
 import { type Timetable } from '../../shared/metro'
 import { api } from '../data'
 import { Badge, Lines } from './Common'
+import { JourneyTime, type TimeChoice } from './JourneyTime'
 export type Field = 'origin' | 'destination'
 export type Fields = Partial<Record<Field, Place>>
 export const stationPlace = (s: Station): Place => ({
@@ -51,6 +52,7 @@ type Props = {
   active?: Field
   setActive: (f?: Field) => void
   onPlan: () => void
+  timing: TimeChoice
   onPick: (f: Field) => void
   onGps: (f: Field) => void
   favorites: string[]
@@ -68,6 +70,7 @@ export function Planner({
   active,
   setActive,
   onPlan,
+  timing,
   onPick,
   onGps,
   favorites,
@@ -320,6 +323,7 @@ export function Planner({
           </div>
         )}
       </div>
+      {!active && <JourneyTime choice={timing} />}
       <div className="line-picker">
         <span>Ligne</span>
         <Lines value={line} onChange={onLine} lines={tt.lines} />
@@ -331,10 +335,14 @@ export function Planner({
             activate('origin')
             return
           }
+          if (timing.arriveBy != null && !fields.destination) {
+            activate('destination')
+            return
+          }
           onPlan()
         }}
       >
-        {fields.origin && !fields.destination ? (
+        {fields.origin && !fields.destination && timing.arriveBy == null ? (
           <>
             <MapPin size={18} />
             Trouver ma station
@@ -346,7 +354,7 @@ export function Planner({
           </>
         )}
       </button>
-      {fields.origin && !fields.destination && !active && (
+      {fields.origin && !fields.destination && !active && timing.arriveBy == null && (
         <small className="helper">
           <Check size={14} /> Arrivée facultative pour rejoindre une station
         </small>
