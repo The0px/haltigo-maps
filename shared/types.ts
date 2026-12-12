@@ -1,0 +1,111 @@
+export type Coord = [longitude: number, latitude: number]
+export type Line = string
+export interface Station {
+  id: string
+  name: string
+  city: string
+  coord: Coord
+  lines: Line[]
+}
+export interface Platform {
+  station: string
+  coord: Coord
+  label?: string
+}
+export interface Pattern {
+  line: Line
+  shape: string
+  stops: string[]
+  sequences: number[]
+  destination: string
+  noBoard: number[]
+  noAlight: number[]
+}
+export interface Trip {
+  id: string
+  service: string
+  pattern: number
+  departures: number[]
+  arrivals?: number[]
+}
+export interface Network {
+  version: string
+  published: number
+  routes: Record<string, Line>
+  calendar: Record<string, string[]>
+  stations: Record<string, Station>
+  platforms: Record<string, Platform>
+  patterns: Pattern[]
+  shapes: Record<string, Coord[]>
+  trips: Trip[]
+}
+export interface Observation {
+  id: string
+  trip: string
+  line: Line
+  date?: string
+  coord: Coord
+  time: number
+  bearing?: number
+  stop?: string
+  status?: number
+}
+export interface StopUpdate {
+  seq?: number
+  stop?: string
+  state?: number
+  arrival?: number
+  departure?: number
+  delay?: number
+}
+export interface Update {
+  trip: string
+  date?: string
+  cancelled: boolean
+  delay?: number
+  stops: StopUpdate[]
+}
+export interface Alert {
+  id: string
+  title: string
+  detail: string
+  link?: string
+  lines: Line[]
+  stations: string[]
+  trips: { id: string; date?: string }[]
+  periods: { start?: number; end?: number }[]
+  cancelled: boolean
+}
+export interface Feed<T> {
+  timestamp: number
+  items: T[]
+  error?: 'quota' | 'access' | 'network'
+}
+export interface Live {
+  vehicles: Feed<Observation>
+  updates: Feed<Update>
+  alerts: Feed<Alert>
+  standard: boolean
+}
+export interface Place {
+  name: string
+  detail: string
+  coord: Coord
+  source: 'icar' | 'photon' | 'gps' | 'pin' | 'station'
+  station?: string
+}
+export interface WalkSummary {
+  distance: number
+  duration: number
+}
+export interface Step {
+  type: string
+  modifier?: string
+  name: string
+  distance: number
+  coord: Coord
+}
+export interface Walk extends WalkSummary {
+  path: Coord[]
+  steps: Step[]
+}

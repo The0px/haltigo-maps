@@ -1,0 +1,10 @@
+{
+  "name": "MyTEC · Métro de Charleroi",
+  "short_name": "MyTEC",
+  "display": "standalone",
+  "start_url": "/",
+  "background_color": "#f4f4f1",
+  "theme_color": "#ffffff",
+  "lang": "fr-BE",
+  "icons": [{ "src": "/metro.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

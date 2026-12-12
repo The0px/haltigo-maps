@@ -1,0 +1,67 @@
+const zone = 'Europe/Brussels'
+const dateParts = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: zone,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+const hours = new Intl.DateTimeFormat('fr-BE', {
+  timeZone: zone,
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+const dayName = new Intl.DateTimeFormat('fr-BE', {
+  timeZone: zone,
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+})
+const dayFull = new Intl.DateTimeFormat('fr-BE', {
+  timeZone: zone,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+})
+export const today = (epoch: number) => dateParts.format(epoch * 1000)
+export const clock = (epoch: number) => hours.format(epoch * 1000).replace(/\D+/, ':')
+export const nowSeconds = () => Math.floor(Date.now() / 1000)
+export const plusDay = (day: string, delta = 1) =>
+  new Date(Date.parse(day + 'T12:00:00Z') + delta * 86400000).toISOString().slice(0, 10)
+export const isoDay = (date: string) => date.trim().replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3')
+export const hhmm = (s: string) => {
+  const [h, m, sec = 0] = s.split(':').map(Number)
+  return h * 3600 + m * 60 + sec
+}
+const anchors = new Map<string, number>()
+export function startOfService(day: string) {
+  let anchor = anchors.get(day)
+  if (anchor !== undefined) return anchor
+  // GTFS measures service time from local noon minus 12 hours, including on DST change days.
+  const utcNoon = Date.parse(day + 'T12:00:00Z') / 1000
+  anchor = utcNoon - hhmm(clock(utcNoon))
+  anchors.set(day, anchor)
+  return anchor
+}
+export function localTime(day: string, time: string) {
+  const value = startOfService(day) + hhmm(time)
+  const shift = hhmm(time) - hhmm(clock(value))
+  return shift && Math.abs(shift) <= 3600 ? value + shift : value
+}
+export function dayLabel(day: string, now: number, full = false) {
+  if (day === today(now)) return 'Aujourd’hui'
+  if (day === plusDay(today(now))) return 'Demain'
+  const name = (full ? dayFull : dayName).format((startOfService(day) + 43200) * 1000)
+  return name[0].toLocaleUpperCase('fr') + name.slice(1)
+}
+export const minutes = (seconds: number) => Math.max(0, Math.ceil(seconds / 60))
+export const duration = (seconds: number) => {
+  const n = minutes(seconds)
+  return n < 60
+    ? n + ' min'
+    : Math.floor(n / 60) + ' h' + (n % 60 ? ' ' + String(n % 60).padStart(2, '0') : '')
+}
+export const meters = (distance: number) =>
+  distance >= 1000
+    ? (distance / 1000).toLocaleString('fr-BE', { maximumFractionDigits: 1 }) + ' km'
+    : Math.round(distance) + ' m'

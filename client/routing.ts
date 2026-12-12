@@ -1,0 +1,181 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { distance } from '../shared/geo'
+import { connections, type Access, type Journey } from '../shared/journey'
+import type { Timetable } from '../shared/metro'
+import type { Coord, Line, Place, Walk, WalkSummary } from '../shared/types'
+import { api } from './data'
+import type { Fix } from '../shared/tracking'
+import { walkProgress } from '../shared/walking'
+import type { Fields } from './components/Planner'
+
+type AccessPair = { start: Access[]; end: Access[] }
+type Details = { toStation?: Walk; fromStation?: Walk; key: string }
+const empty = { start: [], end: [] }
+const none: Journey[] = []
+const message = (err: unknown) => (err instanceof Error ? err.message : 'Aucun chemin trouvé.')
+async function access(
+  tt: Timetable,
+  place: Place,
+  mode: 'from' | 'to',
+  line: Line | undefined,
+  signal: AbortSignal,
+  fixedId?: string,
+) {
+  const exact = place.station ? tt.data.stations[place.station] : undefined
+  const fixed = fixedId && tt.data.stations[fixedId]
+  if (!fixed && exact && (!line || exact.lines.includes(line)))
+    return [{ station: exact, duration: 0, distance: 0 }]
+  const all = fixed ? [fixed] : tt.closest(place.coord, line, mode === 'from')
+  if (!all.length) throw new Error('Aucune station disponible sur cette ligne.')
+  const nearest = distance(place.coord, all[0].coord)
+  const stops = all.filter((s) => distance(place.coord, s.coord) < nearest + 1600).slice(0, 7)
+  const result = await api<(WalkSummary | null)[]>(
+    'walk',
+    { origin: place.coord, points: stops.map((s) => s.coord), mode },
+    signal,
+  )
+  const candidates = result
+    .flatMap((leg, i) => (leg ? [{ station: stops[i], ...leg }] : []))
+    .sort((a, b) => a.duration - b.duration)
+  if (!candidates.length) throw new Error('Aucune station accessible à pied depuis ce point.')
+  return candidates.filter((c) => c.duration <= candidates[0].duration + 1200)
+}
+export const route = (origin: Coord, end: Coord, signal: AbortSignal) =>
+  api<Walk>('walk', { origin, points: [end], mode: 'route' }, signal)
+
+export function useRoutes(
+  tt: Timetable,
+  at: number,
+  fields: Fields,
+  line: Line | undefined,
+  enabled: boolean,
+  margin: number,
+  walking: boolean,
+  fix?: Fix,
+) {
+  const { origin, destination } = fields
+  const [pair, setPair] = useState<AccessPair>()
+  const [error, setError] = useState('')
+  const [detailError, setDetailError] = useState('')
+  const [details, setDetails] = useState<Details>()
+  const [journeyId, setJourneyId] = useState('')
+  const [stationId, setStationId] = useState('')
+  const [override, setOverride] = useState('')
+  const [version, setVersion] = useState(0)
+  const fixedId = walking ? stationId : override
+  function selectStation(id: string) {
+    setStationId(id)
+    setJourneyId('')
+    setDetailError('')
+    if (override || (id && !pair?.start.some((s) => s.station.id === id))) {
+      if (id !== override) {
+        setPair(undefined)
+        setOverride(id)
+      }
+    }
+  }
+  const index = useRef(tt)
+  index.current = tt
+  useEffect(() => {
+    if (!enabled || !origin) {
+      setPair(undefined)
+      setError('')
+      setDetails(undefined)
+      setDetailError('')
+      setJourneyId('')
+      setStationId('')
+      setOverride('')
+      return
+    }
+    const signal = new AbortController()
+    setError('')
+    if (
+      (origin.station && origin.station === destination?.station) ||
+      (destination && distance(origin.coord, destination.coord) < 4)
+    ) {
+      setPair(empty)
+      setError('Ton arrivée et ton départ coïncident. Sélectionne une autre adresse.')
+      return
+    }
+    Promise.all([
+      access(index.current, origin, 'from', line, signal.signal, fixedId),
+      destination ? access(index.current, destination, 'to', line, signal.signal) : Promise.resolve([]),
+    ])
+      .then(([start, end]) => {
+        if (!signal.signal.aborted) setPair({ start, end })
+      })
+      .catch((e) => {
+        if (!signal.signal.aborted) {
+          setPair(empty)
+          setError(message(e))
+        }
+      })
+    return () => signal.abort()
+  }, [enabled, origin, destination, line, version, fixedId])
+  const walkState = useMemo(
+    () => (walking && details?.toStation ? walkProgress(details.toStation, at, fix) : undefined),
+    [walking, details, at, fix],
+  )
+  const remaining = walkState?.source === 'gps' ? Math.ceil(walkState.duration / 15) * 15 : undefined
+  const effective = useMemo(() => {
+    if (!pair) return
+    let start = stationId ? pair.start.filter((a) => a.station.id === stationId) : pair.start
+    if (!start.length && !walking) start = pair.start
+    if (walking && remaining != null) start = start.map((a) => ({ ...a, duration: remaining }))
+    return { ...pair, start }
+  }, [pair, stationId, remaining, walking])
+  const tick = Math.floor(at / 15)
+  const routes = useMemo(
+    () => (!destination || !effective ? none : connections(tt, at, { ...effective, line, margin })),
+    [tt, effective, destination, tick, line, margin],
+  )
+  const selected = routes.find((j) => j.id === journeyId) ?? routes[0]
+  const accessPoint = destination ? selected?.start : effective?.start[0]
+  const departCoord = accessPoint?.station.coord
+  const arriveCoord = selected?.end.station.coord
+  const startWalk = !!accessPoint?.duration || !!(walking && departCoord),
+    endWalk = !!selected?.end.duration
+  const key = JSON.stringify([origin?.coord, departCoord, arriveCoord, destination?.coord])
+  useEffect(() => {
+    if (!enabled || !origin || !departCoord) return
+    const c = new AbortController()
+    setDetailError('')
+    Promise.all([
+      startWalk ? route(origin.coord, departCoord, c.signal) : undefined,
+      destination && arriveCoord && endWalk
+        ? route(arriveCoord, destination.coord, c.signal)
+        : undefined,
+    ])
+      .then(([toStation, fromStation]) => {
+        if (c.signal.aborted) return
+        setDetails({ toStation, fromStation, key })
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setDetailError(message(e))
+      })
+    return () => c.abort()
+  }, [enabled, key, startWalk, endWalk, version])
+  return {
+    pair,
+    selected,
+    accessPoint,
+    routes,
+    walkState,
+    stationId,
+    details: details?.key === key || walking ? details : undefined,
+    selectJourney: setJourneyId,
+    selectStation,
+    error: error || detailError,
+    loading:
+      !error &&
+      !detailError &&
+      (!pair || (!!accessPoint && details?.key !== key && !(walking && details))),
+    retry: () => {
+      setError('')
+      setDetailError('')
+      setPair(undefined)
+      setVersion((n) => n + 1)
+    },
+  }
+}
+export type RouteState = ReturnType<typeof useRoutes>

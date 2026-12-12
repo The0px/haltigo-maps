@@ -1,0 +1,198 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, LocateFixed, Radio, TramFront, TriangleAlert } from 'lucide-react'
+import { requiresPreview, type Ride } from '../../shared/journey'
+import { color, headsign, type Run, type Timetable, type Train, type Visit } from '../../shared/metro'
+import { clock, dayLabel, duration } from '../../shared/time'
+import { Badge, Header } from './Common'
+
+export function StopList({
+  visits,
+  highlight,
+  passed,
+  line,
+  select,
+}: {
+  visits: Visit[]
+  highlight?: number
+  passed?: number
+  line: string
+  select?: (v: Visit) => void
+}) {
+  const active = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!active.current) return
+    const root = active.current.closest('.content-scroll')
+    if (!root) return
+    const node = active.current.getBoundingClientRect(),
+      display = root.getBoundingClientRect()
+    if (node.bottom > display.bottom || node.top < display.top)
+      root.scrollTop += node.top - display.top - 65
+  }, [highlight])
+  return (
+    <div className="stops" style={{ '--route': color(line) } as React.CSSProperties}>
+      {visits.map((v) => (
+        <button
+          type="button"
+          ref={highlight === v.index ? active : null}
+          key={v.index}
+          className={
+            'stop-row' +
+            (highlight === v.index ? ' active' : '') +
+            (passed != null && v.index < passed ? ' passed' : '') +
+            (v.skipped ? ' skipped' : '')
+          }
+          aria-current={highlight === v.index ? 'step' : undefined}
+          onClick={() => select?.(v)}
+        >
+          <i />
+          <span>{v.station.name}</span>
+          {v.skipped ? (
+            <small>Non desservi</small>
+          ) : (
+            <b>
+              {v.updated && <Radio size={13} className="live-wave" />}
+              {clock(v.departure)}
+            </b>
+          )}
+        </button>
+      ))}
+    </div>
+  )
+}
+export function RunTitle({ run }: { run: Run }) {
+  return (
+    <div className="run-title">
+      <Badge line={run.line} />
+      <h3>Vers {headsign(run.pattern)}</h3>
+    </div>
+  )
+}
+export function RunPanel({
+  tt,
+  ride,
+  at,
+  now,
+  back,
+  train,
+  board,
+  focus,
+  preview,
+}: {
+  tt: Timetable
+  ride: Ride
+  at: number
+  now: number
+  back: () => void
+  train?: Train
+  board: (r: Ride) => void
+  focus: (v?: Visit) => void
+  preview: boolean
+}) {
+  const { run, from } = ride
+  const [index, select] = useState(ride.to.index)
+  const to = run.visits[index] ?? ride.to
+  const cancelled = run.cancelled || from.skipped || to.skipped
+  const platform = tt.data.platforms[from.platform]?.label
+  const ended = run.last < at
+  const next = train?.next
+  const obs = train?.observation
+  return (
+    <>
+      <Header
+        title="Détail du métro"
+        onBack={back}
+        actions={
+          train && (
+            <button className="icon-btn" onClick={() => focus()} aria-label="Centrer sur le métro">
+              <LocateFixed size={20} />
+            </button>
+          )
+        }
+      />
+      <RunTitle run={run} />
+      <div className="run-description">
+        {dayLabel(run.date, now, true)} · {clock(run.first)} – {clock(run.last)}
+        {platform && ' · Quai ' + platform}
+      </div>
+      {cancelled ? (
+        <div className="note warning">
+          <TriangleAlert size={18} />
+          {run.cancelled ? 'Course supprimée' : 'Arrêt non desservi'}
+        </div>
+      ) : train ? (
+        <button className="note full-width train-note" onClick={() => focus()}>
+          <TramFront size={20} />
+          <span>
+            <b>
+              {obs
+                ? 'Signal TEC · il y a ' + Math.max(0, now - obs.time) + ' s'
+                : preview
+                  ? 'Aperçu selon les horaires'
+                  : 'Position estimée'}
+            </b>
+            {train.inconsistent ? (
+              <small>Position et arrêt TEC incohérents</small>
+            ) : train.current ? (
+              <small>À {train.current.station.name}</small>
+            ) : (
+              next && <small>Prochain arrêt · {next.station.name}</small>
+            )}
+          </span>
+          <LocateFixed size={17} />
+        </button>
+      ) : (
+        <p className="note">
+          {ended
+            ? 'Cette course est terminée.'
+            : 'Départ de ' + from.station.name + ' à ' + clock(from.departure) + '.'}
+        </p>
+      )}
+      {!cancelled && (
+        <label className="pick-stop">
+          <small>Descendre à</small>
+          <div className="select-wrap">
+            <select
+              aria-label="Station de descente"
+              value={index}
+              onChange={(e) => select(Number(e.target.value))}
+            >
+              {run.visits
+                .filter((v) => v.index > from.index && v.alight)
+                .map((v) => (
+                  <option value={v.index} key={v.index}>
+                    {v.station.name} · {clock(v.arrival)}
+                  </option>
+                ))}
+            </select>
+            <ChevronDown size={16} />
+          </div>
+        </label>
+      )}
+      <div className="content-scroll">
+        <StopList
+          visits={run.visits}
+          line={run.line}
+          highlight={train?.current?.index ?? next?.index ?? from.index}
+          passed={train?.current?.index ?? next?.index}
+          select={(v) => focus(v)}
+        />
+      </div>
+      {!cancelled && (
+        <div className="bottom-actions">
+          <div className="sub-heading">
+            <span>
+              {from.station.name} → {to.station.name}
+            </span>
+            <b>{duration(to.arrival - from.departure)}</b>
+          </div>
+          <button className="primary" onClick={() => board({ run, from, to })}>
+            <TramFront size={18} />
+            {requiresPreview({ run, from, to }, now, preview)
+              ? 'Aperçu du suivi à bord'
+              : 'Suivre à bord'}
+          </button>
+        </div>
+      )}
+    </>
+  )
+}

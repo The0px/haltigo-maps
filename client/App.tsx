@@ -1,0 +1,765 @@
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Bell, ChevronUp, Info, MapPin, Pause, Play, Radio, Star, X } from 'lucide-react'
+import { useNetwork, useClock, useStored } from './data'
+import { fresh, passage, type Timetable, type Departure, type Train, type Visit } from '../shared/metro'
+import type { Line, Station, Place, Walk } from '../shared/types'
+import { linePath, requiresPreview, type Ride } from '../shared/journey'
+import { rideProgress, type Progress } from '../shared/tracking'
+import { clock, today } from '../shared/time'
+import type { Focus, Pin } from './map/MetroMap'
+import type { Highlight } from './map/rails'
+import { Board } from './components/Board'
+import { TimeChip } from './components/Common'
+import { Planner, stationPlace, type Field, type Fields } from './components/Planner'
+import { Stations, Schedule } from './components/Schedule'
+import { TimeMenu, Traffic, About } from './components/Traffic'
+import { concerns } from '../shared/alerts'
+import { JourneyPanel } from './components/JourneyPanel'
+import { RunPanel } from './components/RunPanel'
+import { RidePanel } from './components/RidePanel'
+import { useRoutes } from './routing'
+import { asPlace, locate, useLocation, useReroute } from './location'
+import './panels.css'
+
+const MetroMap = lazy(() => import('./map/MetroMap').then((m) => ({ default: m.MetroMap })))
+type Page = 'home' | 'timetable' | 'stations' | 'saved' | 'run' | 'routes' | 'ride' | 'traffic' | 'about'
+const isMobile = () => window.matchMedia('(max-width:760px)').matches
+const homeFocus: Focus = { points: [], home: true }
+const stationFocus = (s: Station): Focus => ({ points: [s.coord], zoom: 15.8 })
+const reduce = (a: string[], id: string) => (a.includes(id) ? a.filter((s) => s !== id) : [id, ...a])
+
+function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boolean }) {
+  const [line, setLine] = useState<Line>()
+  const preferredStation =
+    Object.values(tt.data.stations).find((s) => s.name === 'Palais') ??
+    Object.values(tt.data.stations)[0]
+  const [stationId, setStationId] = useState(preferredStation.id)
+  const [favorites, setFavorites] = useStored<string[]>('favorites', [])
+  const [margin, setMargin] = useStored('margin', 60)
+  const [active, setActive] = useState<Field>()
+  const [picking, setPicking] = useState<Field>()
+  const [fields, setFields] = useState<Fields>({})
+  const [compact, setCompact] = useState(false)
+  const [focus, setFocus] = useState<Focus>()
+  const [preview, setPreview] = useState<number | null>(() => tt.servicePreview(now))
+  const [auto, setAuto] = useState(preview !== null)
+  const [playing, setPlaying] = useState(false)
+  const [showTime, setShowTime] = useState(false)
+  const [history, pages] = useState<Page[]>(['home'])
+  const [recent, setRecent] = useState<Place[]>([])
+  const [selected, setSelected] = useState<Ride>()
+  const [simulation, setSimulation] = useState<number>()
+  const [notice, setNotice] = useState('')
+  const [requesting, setRequesting] = useState(false)
+  const [walking, setWalking] = useState(false)
+  const [walkOrigin, setWalkOrigin] = useState<Place>()
+  const [following, follow] = useState(false)
+  const [located, setLocated] = useState<Place>()
+  const [pinBackup, setPinBackup] = useState<Focus>()
+  const sidebar = useRef<HTMLElement>(null)
+  const current = history.at(-1)!
+  const onboard = current === 'ride'
+  const sim = onboard && simulation !== undefined
+  const inRoutes = history.includes('routes')
+  const at = (onboard ? (simulation ?? now) : preview) ?? now
+  const timed = onboard ? sim : preview !== null
+  const station = tt.data.stations[stationId] ?? Object.values(tt.data.stations)[0]
+  const connected = !offline && fresh(tt.live?.vehicles, now, 125) && !tt.live?.vehicles.error
+  const { fix, error: gpsError, retry } = useLocation(walking || (onboard && !sim))
+  const timeline = useMemo(() => tt.trains(at, timed), [tt, at, timed])
+  const routeFields = walking && walkOrigin ? { ...fields, origin: walkOrigin } : fields
+  const state = useRoutes(tt, preview ?? now, routeFields, line, inRoutes, margin, walking, fix)
+  const ride = useMemo(() => {
+    if (!selected) return
+    const run = tt.day(selected.run.date).find((r) => r.key === selected.run.key)
+    return run
+      ? { run, from: run.visits[selected.from.index], to: run.visits[selected.to.index] }
+      : selected
+  }, [tt, selected])
+  const tracked = current === 'run' || onboard ? ride : undefined
+  const train = tracked && timeline.find((t) => t.key === tracked.run.key)
+  const visibleLine = tracked?.run.line ?? line
+  const trains = useMemo(() => {
+    if (onboard && tracked) {
+      if (train) return [train]
+      if (sim)
+        return [
+          {
+            ...tt.estimate(tracked.run, at),
+            run: tracked.run,
+            key: tracked.run.key,
+            line: tracked.run.line,
+          },
+        ]
+      return []
+    }
+    if (current === 'routes' && state.selected)
+      return timeline.filter((t) => state.selected!.rides.some((r) => r.run.key === t.key))
+    return timeline.filter((t) => !visibleLine || t.line === visibleLine)
+  }, [timeline, visibleLine, train, onboard, tracked, sim, at, tt, current, state.selected])
+  const previous = useRef<Progress | undefined>(undefined)
+  const progress =
+    onboard && ride
+      ? rideProgress(tt, ride, at, fix, train?.observation, previous.current, sim)
+      : undefined
+  useEffect(() => {
+    previous.current = progress
+  }, [progress])
+  const hasAlerts = useMemo(() => concerns(tt, now).length > 0, [tt])
+  useReroute(walking, fix, routeFields.origin, state.walkState?.source === 'off-route', setWalkOrigin)
+
+  function push(p: Page) {
+    setShowTime(false)
+    setActive(undefined)
+    setCompact(false)
+    setPlaying(false)
+    pages((prev) => (prev.at(-1) === p ? prev : [...prev, p]))
+  }
+  function back() {
+    setShowTime(false)
+    setCompact(false)
+    setActive(undefined)
+    setPlaying(false)
+    follow(false)
+    if (current === 'routes') setWalking(false)
+    if (onboard) {
+      setSimulation(undefined)
+      window.speechSynthesis?.cancel()
+    }
+    if (current === 'run' && history.at(-2) === 'timetable') setFocus(stationFocus(station))
+    if (history.length > 1) pages((h) => h.slice(0, -1))
+  }
+  function home(clear = false) {
+    pages(['home'])
+    setPlaying(false)
+    setShowTime(false)
+    setActive(undefined)
+    setCompact(false)
+    setWalking(false)
+    follow(false)
+    if (clear) {
+      setFocus({ ...homeFocus })
+      setLine(undefined)
+      setStationId(preferredStation.id)
+      setFields({})
+      setLocated(undefined)
+    }
+  }
+  function setWhen(t: number | null) {
+    setAuto(false)
+    setPreview(t)
+    setPlaying(false)
+    setShowTime(false)
+    if (current === 'run' || current === 'timetable') home()
+    if (t !== null && walking) setWalking(false)
+  }
+  function changeLine(l?: Line) {
+    setLine(l)
+    if (l && !station.lines.includes(l)) {
+      const nearby = tt.closest(fields.origin?.coord ?? station.coord, l)[0]
+      if (nearby) setStationId(nearby.id)
+    }
+    setActive(undefined)
+  }
+  function selectStation(s: Station) {
+    if (onboard) {
+      follow(false)
+      setFocus(stationFocus(s))
+      return
+    }
+    if (picking) return
+    setStationId(s.id)
+    if (line && !s.lines.includes(line)) setLine(undefined)
+    if (current === 'stations' || current === 'saved') {
+      const prev = history.slice(0, -1)
+      pages(prev.at(-1) === 'timetable' ? prev : [...prev, 'timetable'])
+    } else if (current === 'home') {
+      setCompact(false)
+      setActive(undefined)
+      if (isMobile()) push('timetable')
+    } else if (current !== 'timetable') push('timetable')
+    setFocus(stationFocus(s))
+  }
+  function choose(f: Field, p: Place) {
+    setFields((v) => ({ ...v, [f]: p }))
+    setActive(undefined)
+    setPicking(undefined)
+    if (p.source !== 'gps')
+      setRecent((v) => [p, ...v.filter((t) => t.name !== p.name || t.detail !== p.detail)].slice(0, 5))
+    if (f === 'origin') {
+      const near = tt.closest(p.coord, line)[0]
+      if (near) setStationId(near.id)
+    }
+    const other = fields[f === 'origin' ? 'destination' : 'origin']
+    setFocus({ points: other ? [p.coord, other.coord] : [p.coord], zoom: 15.8 })
+  }
+  function useStation(field: Field) {
+    home()
+    choose(field, stationPlace(station))
+    const other = field === 'origin' ? 'destination' : 'origin'
+    if (!fields[other]) setActive(other)
+  }
+  function chooseOnMap(field: Field) {
+    setActive(undefined)
+    setPicking(field)
+    setPinBackup(focus)
+  }
+  async function gps(field?: Field) {
+    if (onboard && progress) {
+      follow(true)
+      setFocus({ points: [progress.coord], zoom: 16.5 })
+      return
+    }
+    if (requesting) return
+    setRequesting(true)
+    try {
+      const pos = await locate()
+      const p = asPlace(pos)
+      if (field) choose(field, p)
+      else {
+        setLocated(p)
+        setFocus({ points: [p.coord], zoom: 16.3 })
+        const near = tt.closest(p.coord, line)[0]
+        if (near) setStationId(near.id)
+        setNotice('Position trouvée · précision ± ' + Math.round(pos.accuracy) + ' m')
+      }
+    } catch (e) {
+      setNotice((e as Error).message)
+    } finally {
+      setRequesting(false)
+    }
+  }
+  function chooseRide(r: Ride) {
+    setSelected(r)
+    setWalking(false)
+    push('run')
+    const t = timeline.find((t) => t.key === r.run.key)
+    setFocus(t ? { points: [t.position], zoom: 16.6 } : { points: linePath(tt, r).coords })
+  }
+  function depart(d: Departure) {
+    chooseRide({ run: d.run, from: d.visit, to: d.run.visits.at(-1)! })
+  }
+  function selectTrain(t: Train) {
+    if (onboard || picking) return
+    if (!t.run) {
+      setNotice('Rame ' + t.line + ' · horaires de cette course indisponibles.')
+      setFocus({ points: [t.position], zoom: 16 })
+      return
+    }
+    const index = Math.min(
+      t.run.visits.length - 2,
+      t.current?.index ?? Math.max(0, (t.next?.index ?? t.run.visits.length - 1) - 1),
+    )
+    chooseRide({ run: t.run, from: t.run.visits[index], to: t.run.visits.at(-1)! })
+  }
+  function board(r: Ride) {
+    const example = requiresPreview(r, now, preview !== null)
+    setSelected(r)
+    setWalking(false)
+    follow(true)
+    setSimulation(example ? Math.max(passage(r.from, r.run), r.from.departure) : undefined)
+    setFocus({ points: [r.from.station.coord], zoom: 16.3 })
+    push('ride')
+  }
+  function boardFocus(v?: Visit) {
+    if (v) {
+      follow(sim)
+      setFocus(stationFocus(v.station))
+      return
+    }
+    const point = progress?.coord ?? train?.position
+    if (point) {
+      follow(onboard)
+      setFocus({ points: [point], zoom: 16.5 })
+    }
+  }
+  function changeWalking() {
+    if (!walking) {
+      if (timed) setWhen(null)
+      setWalkOrigin(undefined)
+      if (state.accessPoint) state.selectStation(state.accessPoint.station.id)
+      const start = state.details?.toStation
+      if (start) setFocus({ points: start.path, maxZoom: 17 })
+    }
+    setWalking(!walking)
+  }
+  function focusWalk(w: Walk) {
+    setFocus({ points: w.path, maxZoom: 17 })
+  }
+  const markers = useMemo(() => {
+    const list: Pin[] = []
+    if (onboard && progress) {
+      if (progress.source === 'gps' || progress.source === 'outside')
+        list.push({ coord: progress.coord, kind: 'you' })
+      return list
+    }
+    if (located && current === 'home') list.push({ coord: located.coord, kind: 'you' })
+    if (['home', 'routes'].includes(current)) {
+      if (fields.origin && !fields.origin.station) {
+        const livePosition = walking && fix && state.walkState?.source === 'gps'
+        list.push({
+          coord: livePosition ? fix.coord : fields.origin.coord,
+          kind: livePosition || fields.origin.source === 'gps' ? 'you' : 'start',
+        })
+      }
+      if (fields.destination && !fields.destination.station)
+        list.push({ coord: fields.destination.coord, kind: 'end' })
+    }
+    return list
+  }, [
+    located,
+    current,
+    fields,
+    walking,
+    fix,
+    state.walkState?.source,
+    progress?.source,
+    progress?.coord[0],
+    progress?.coord[1],
+  ])
+  const highlights = useMemo(() => {
+    const paths: Highlight[] = []
+    if (tracked) paths.push(linePath(tt, tracked))
+    else if (current === 'routes') {
+      for (const r of state.selected?.rides ?? []) paths.push(linePath(tt, r))
+      if (state.details?.toStation) paths.push({ coords: state.details.toStation.path })
+      if (state.details?.fromStation) paths.push({ coords: state.details.fromStation.path })
+    }
+    return paths
+  }, [tt, tracked, current, state.selected?.id, state.details])
+  const key = state.selected?.id ?? state.accessPoint?.station.id
+  useEffect(() => {
+    if (current !== 'routes' || !state.details || !state.accessPoint) return
+    const points = highlights.flatMap((h) => h.coords)
+    if (points.length && !walking) setFocus({ points, maxZoom: 16.7 })
+    if (points.length && walking && state.details.toStation) focusWalk(state.details.toStation)
+    if (!points.length) setFocus(stationFocus(state.accessPoint.station))
+  }, [current, key, state.details?.key])
+  useEffect(() => {
+    if (!progress || !following) return
+    setFocus({ points: [progress.coord], zoom: 16.3 })
+  }, [!!progress, progress?.coord[0], progress?.coord[1], following])
+  useEffect(() => {
+    sidebar.current?.scrollTo(0, 0)
+  }, [current, active, compact])
+  useEffect(() => {
+    if (!playing) return
+    if (sim && ride && at >= ride.to.arrival) {
+      setPlaying(false)
+      return
+    }
+    const id = setInterval(() => {
+      if (sim && ride) setSimulation((t) => Math.min((t ?? ride.from.departure) + 5, ride.to.arrival))
+      else setPreview((a) => (a ? a + 2 : null))
+    }, 500)
+    return () => clearInterval(id)
+  }, [playing, sim, ride, sim && ride && at >= ride.to.arrival])
+  useEffect(() => {
+    if (!notice) return
+    const id = setTimeout(() => setNotice(''), 6500)
+    return () => clearTimeout(id)
+  }, [notice])
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (showTime) setShowTime(false)
+      else if (picking) setPicking(undefined)
+      else if (active) setActive(undefined)
+      else if (current !== 'home') back()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  })
+  const toggleFavorite = (id: string) => setFavorites((ids) => reduce(ids, id))
+  useEffect(() => {
+    if (!auto || onboard || current !== 'home') return
+    const proposed = tt.servicePreview(now)
+    if (proposed === null) {
+      setAuto(false)
+      setPlaying(false)
+    }
+    if (!playing || proposed === null) setPreview(proposed)
+  }, [tt, auto, onboard, current])
+  const timeButton = () => {
+    setShowTime(!showTime)
+    setActive(undefined)
+  }
+  const actionProps = { tt, at, now }
+  const currentStop = onboard
+    ? progress?.current?.station.id
+    : tracked
+      ? tracked.from.station.id
+      : current === 'routes'
+        ? state.accessPoint?.station.id
+        : station.id
+  const showPreview = timed && current === 'home' && !active
+  const showDirect = !timed && current === 'home' && !active
+  const transmitted = trains.filter((t) => t.observation).length
+  const liveCaption = transmitted + ' position' + (transmitted === 1 ? '' : 's') + ' TEC'
+  const estimateCount = trains.length - transmitted
+  const estimateCaption = estimateCount + ' estimation' + (estimateCount === 1 ? '' : 's')
+  const shortStatus = progress
+    ? ['lost', 'conflict', 'outside'].includes(progress.source)
+      ? 'Position incertaine'
+      : progress.source === 'waiting'
+        ? 'En attente à ' + ride?.from.station.name
+        : progress.current
+          ? (progress.completed ? 'Arrivée · ' : 'À ') + progress.current.station.name
+          : progress.next
+            ? 'Prochain arrêt · ' + progress.next.station.name
+            : undefined
+    : undefined
+  const fullPage = current !== 'home'
+  const destinationId =
+    tracked?.to.station.id ??
+    (current === 'routes' ? state.selected?.end.station.id : fields.destination?.station)
+  return (
+    <div
+      className={
+        'app' +
+        (compact ? ' compact' : '') +
+        (active ? ' searching' : '') +
+        (picking ? ' pinning' : '') +
+        (fullPage ? ' inner-page' : '')
+      }
+    >
+      <Suspense fallback={<div className="map-pending" />}>
+        <MetroMap
+          tt={tt}
+          line={visibleLine}
+          trains={trains}
+          station={currentStop}
+          train={tracked?.run.key}
+          focus={focus}
+          animate={!timed || playing}
+          compact={compact}
+          panel={fullPage}
+          end={destinationId}
+          onStation={selectStation}
+          onTrain={selectTrain}
+          onLocate={() => void gps()}
+          highlights={highlights}
+          pins={markers}
+          follow={following}
+          onPan={() => follow(false)}
+          pinMode={!!picking}
+          onPick={(p) => {
+            if (picking && p) choose(picking, p)
+            else setFocus(pinBackup)
+            setPicking(undefined)
+          }}
+        />
+      </Suspense>
+      {!picking && (
+        <>
+          <aside className="sidebar" ref={sidebar}>
+            <button
+              className="mobile-handle"
+              aria-label={compact ? 'Ouvrir le panneau' : 'Réduire le panneau'}
+              onClick={() => {
+                setCompact(!compact)
+                setActive(undefined)
+              }}
+            >
+              <span />
+            </button>
+            {current === 'home' ? (
+              <>
+                <section className="card top-card">
+                  <div className="identity">
+                    <button
+                      className="wordmark"
+                      onClick={() => home(true)}
+                      title="Réinitialiser la carte"
+                    >
+                      <img src="/metro.svg" alt="" width="38" />
+                      <strong>MyTEC</strong>
+                    </button>
+                    <span className="city">
+                      <MapPin size={14} strokeWidth={2.2} />
+                      Charleroi
+                    </span>
+                    <button
+                      className="icon-btn saved"
+                      aria-label="Mes favoris"
+                      onClick={() => push('saved')}
+                    >
+                      <Star fill={favorites.length ? 'var(--yellow)' : 'none'} size={21} />
+                    </button>
+                    <button
+                      className="icon-btn mobile-chevron"
+                      aria-label="Développer"
+                      onClick={() => setCompact(false)}
+                    >
+                      <ChevronUp />
+                    </button>
+                  </div>
+                  <Planner
+                    tt={tt}
+                    fields={fields}
+                    active={active}
+                    setActive={setActive}
+                    onChoose={choose}
+                    onFields={setFields}
+                    onGps={(f) => void gps(f)}
+                    onPick={chooseOnMap}
+                    favorites={favorites}
+                    onLine={changeLine}
+                    line={line}
+                    recent={recent}
+                    onClear={() => setRecent([])}
+                    onPlan={() => {
+                      setLocated(undefined)
+                      push('routes')
+                    }}
+                    requesting={requesting}
+                  />
+                </section>
+                {!active && (
+                  <Board
+                    {...actionProps}
+                    station={station}
+                    line={line}
+                    selectStation={() => push('stations')}
+                    showSchedule={() => push('timetable')}
+                    openRun={depart}
+                    favorite={favorites.includes(station.id)}
+                    toggleFavorite={() => toggleFavorite(station.id)}
+                  />
+                )}
+              </>
+            ) : (
+              <section className="card page">
+                {history.includes('timetable') && (
+                  <div className="schedule-view" hidden={current !== 'timetable'}>
+                    <Schedule
+                      key={station.id}
+                      {...actionProps}
+                      station={station}
+                      line={line}
+                      favorite={favorites.includes(station.id)}
+                      toggle={() => toggleFavorite(station.id)}
+                      onLine={changeLine}
+                      onChoose={() => push('stations')}
+                      onDepart={depart}
+                      onBack={back}
+                      onTo={() => useStation('destination')}
+                      onFrom={() => useStation('origin')}
+                      onFocus={() => setFocus(stationFocus(station))}
+                    />
+                  </div>
+                )}
+                {(current === 'saved' || current === 'stations') && (
+                  <Stations
+                    tt={tt}
+                    saved={current === 'saved'}
+                    favorites={favorites}
+                    select={selectStation}
+                    back={back}
+                    toggle={toggleFavorite}
+                  />
+                )}
+                {current === 'traffic' && (
+                  <Traffic tt={tt} now={now} offline={offline} back={back} info={() => push('about')} />
+                )}
+                {current === 'about' && <About tt={tt} now={now} offline={offline} back={back} />}
+                {current === 'routes' && (
+                  <JourneyPanel
+                    {...actionProps}
+                    line={line}
+                    state={state}
+                    fields={routeFields}
+                    back={back}
+                    openRide={chooseRide}
+                    openRun={depart}
+                    walking={walking}
+                    beginWalk={changeWalking}
+                    gpsError={gpsError}
+                    traffic={() => push('traffic')}
+                    viewSchedule={(id) => {
+                      setStationId(id)
+                      setWalking(false)
+                      push('timetable')
+                    }}
+                    margin={margin}
+                    setMargin={setMargin}
+                    focusWalk={focusWalk}
+                    changeTime={timeButton}
+                    board={board}
+                    preview={timed}
+                  />
+                )}
+                {current === 'run' && ride && (
+                  <RunPanel
+                    {...actionProps}
+                    ride={ride}
+                    back={back}
+                    train={train}
+                    board={board}
+                    focus={boardFocus}
+                    preview={timed}
+                  />
+                )}
+                {onboard && ride && progress && (
+                  <RidePanel
+                    key={ride.run.key}
+                    now={now}
+                    at={at}
+                    ride={ride}
+                    progress={progress}
+                    preview={sim}
+                    back={back}
+                    playing={playing}
+                    togglePlay={() => {
+                      if (at >= ride.to.arrival)
+                        setSimulation(Math.max(passage(ride.from, ride.run), ride.from.departure))
+                      setPlaying(!playing)
+                    }}
+                    seek={(t) => {
+                      setPlaying(false)
+                      setSimulation(t)
+                    }}
+                    gpsError={gpsError}
+                    retry={retry}
+                    focus={boardFocus}
+                    following={following}
+                  />
+                )}
+                {compact && (
+                  <button className="expand-view" onClick={() => setCompact(false)}>
+                    {shortStatus ?? 'Afficher les détails'}
+                    <ChevronUp size={19} />
+                  </button>
+                )}
+              </section>
+            )}
+          </aside>
+          {!onboard && (
+            <div className="top-controls">
+              <TimeChip {...{ at, now, connected }} preview={timed} onClick={timeButton} />
+              <button
+                className="alerts-trigger"
+                aria-label="Perturbations"
+                onClick={() => {
+                  if (current === 'traffic') back()
+                  else push('traffic')
+                }}
+              >
+                <Bell size={21} />
+                {hasAlerts && <i />}
+              </button>
+            </div>
+          )}
+          {showTime && (
+            <>
+              <button
+                className="curtain"
+                aria-label="Fermer le choix de l’heure"
+                onClick={() => setShowTime(false)}
+              />
+              <TimeMenu {...actionProps} select={setWhen} close={() => setShowTime(false)} />
+            </>
+          )}
+          {showPreview && (
+            <div className="preview-toolbar">
+              <button
+                className="play"
+                aria-label={playing ? 'Pause' : 'Animer les rames'}
+                onClick={() => {
+                  setAuto(false)
+                  setPlaying(!playing)
+                }}
+              >
+                {playing ? (
+                  <Pause size={15} fill="currentColor" />
+                ) : (
+                  <Play size={15} fill="currentColor" />
+                )}
+              </button>
+              <div>
+                <strong>Rames prévues</strong>
+                <small>
+                  {auto
+                    ? today(now) === today(at)
+                      ? 'Avant le début du service'
+                      : 'Service terminé pour aujourd’hui'
+                    : 'Horaires du réseau · ' + clock(at)}
+                </small>
+              </div>
+              <button className="live-btn" onClick={() => setWhen(null)}>
+                <Radio size={16} />
+                Direct
+              </button>
+            </div>
+          )}
+          {showDirect &&
+            (trains.length ? (
+              <button className="preview-toolbar live-caption" onClick={() => push('about')}>
+                {transmitted > 0 && (
+                  <>
+                    <i />
+                    {liveCaption}
+                  </>
+                )}
+                {transmitted > 0 && estimateCount > 0 && <span>·</span>}
+                {estimateCount > 0 && <>{estimateCaption}</>}
+                <Info size={15} />
+              </button>
+            ) : (
+              <button className="preview-toolbar soft-btn no-service" onClick={timeButton}>
+                {connected
+                  ? 'Aucune rame' + (line ? ' ' + line : '') + ' signalée'
+                  : 'Aucun passage prévu'}{' '}
+                · Horaires
+              </button>
+            ))}
+          {!onboard && (
+            <button
+              className="data-link"
+              aria-label="Sources et confidentialité"
+              onClick={() => push('about')}
+            >
+              <Info size={13} />
+              LETEC · Open Data ·{' '}
+              {new Date(tt.data.published * 1000).toLocaleDateString('fr-BE', {
+                timeZone: 'Europe/Brussels',
+              })}
+            </button>
+          )}
+        </>
+      )}
+      {(notice || requesting) && (
+        <div className="toast" role="status">
+          {requesting ? 'Localisation en cours…' : notice}
+          {!requesting && (
+            <button className="icon-btn" onClick={() => setNotice('')} aria-label="Fermer le message">
+              <X size={16} />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+export default function App() {
+  const now = useClock()
+  const { timetable, offline, error, retry } = useNetwork(now)
+  if (!timetable)
+    return (
+      <div className="splash">
+        <img width={58} src="/metro.svg" alt="" />
+        <h1>MyTEC</h1>
+        {error ? (
+          <>
+            <p>{error}</p>
+            <button className="primary" onClick={retry}>
+              Réessayer
+            </button>
+          </>
+        ) : (
+          <span>Chargement du réseau…</span>
+        )}
+      </div>
+    )
+  return <Home tt={timetable} now={now} offline={offline} />
+}

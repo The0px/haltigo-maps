@@ -1,0 +1,75 @@
+import type { Coord } from './types'
+export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max))
+export const mix = (a: Coord, b: Coord, t: number): Coord => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+]
+const rad = Math.PI / 180
+function eastWest(a: Coord, b: Coord) {
+  return (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * rad)
+}
+export const distance = (a: Coord, b: Coord) => Math.hypot(eastWest(a, b), b[1] - a[1]) * 111195
+export const bearing = (a: Coord, b: Coord) => Math.atan2(eastWest(a, b), b[1] - a[1]) / rad
+export const inBelgium = (p: unknown): p is Coord =>
+  Array.isArray(p) &&
+  p.length === 2 &&
+  p.every(Number.isFinite) &&
+  p[0] >= 2.45 &&
+  p[0] <= 6.45 &&
+  p[1] >= 49.45 &&
+  p[1] <= 51.55
+export function track(coords: Coord[]) {
+  const lengths = [0]
+  for (let i = 1; i < coords.length; i++)
+    lengths.push(lengths[i - 1] + distance(coords[i - 1], coords[i]))
+  const total = lengths.at(-1)!
+  function at(offset: number): Coord {
+    if (offset <= 0 || !total) return coords[0]
+    if (offset >= total) return coords.at(-1)!
+    let lo = 0,
+      hi = coords.length - 1
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1
+      if (lengths[mid] < offset) lo = mid
+      else hi = mid
+    }
+    return mix(coords[lo], coords[hi], (offset - lengths[lo]) / (lengths[hi] - lengths[lo]))
+  }
+  function project(p: Coord, from = 0, to = total) {
+    let best = { offset: from, distance: Infinity, point: at(from), index: 0 }
+    for (let i = 1; i < coords.length; i++) {
+      if (lengths[i] < from || lengths[i - 1] > to) continue
+      const a = coords[i - 1],
+        b = coords[i],
+        x = eastWest(a, b),
+        y = b[1] - a[1]
+      if (!x && !y) continue
+      const t = clamp((eastWest(a, p) * x + (p[1] - a[1]) * y) / (x * x + y * y), 0, 1)
+      const offset = clamp(lengths[i - 1] + (lengths[i] - lengths[i - 1]) * t, from, to)
+      const point = at(offset),
+        d = distance(p, point)
+      if (d < best.distance) best = { offset, point, distance: d, index: i }
+    }
+    return best
+  }
+  function slice(from: number, to: number) {
+    return [at(from), ...coords.filter((_, i) => lengths[i] > from && lengths[i] < to), at(to)]
+  }
+  return {
+    at,
+    project,
+    slice,
+    total,
+    lengths,
+    coords,
+    bearingAt: (d: number, r = 12) => bearing(at(d - r), at(d + r)),
+  }
+}
+export type Track = ReturnType<typeof track>
+export const normalize = (s: string) =>
+  s
+    .toLocaleLowerCase('fr-BE')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()

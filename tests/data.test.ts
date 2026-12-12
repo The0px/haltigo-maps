@@ -1,0 +1,184 @@
+import { test, expect, describe } from 'bun:test'
+import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec'
+import { createDecoder } from '../server/live'
+import { icarPlace, photonPlace, walk, walkSeconds } from '../server/places'
+import { stationOptions } from '../client/components/Planner'
+import { cityStyle } from '../client/map/style'
+import { railSections } from '../client/map/rails'
+import { concerns, concernsRide } from '../shared/alerts'
+import { stepText } from '../shared/journey'
+import { Timetable } from '../shared/metro'
+import { tt, at, day, morning, network, station, visit, ride, position, feeds } from './network'
+
+const decoder = createDecoder(network)
+const header = { timestamp: { low: morning, high: 0 } }
+const stop = visit('Leernes')
+const routeId = Object.keys(network.routes).find((r) => network.routes[r] === 'M2')!
+const trip = { routeId, tripId: ride.run.trip.id, startDate: '20261213' }
+describe('Flux GTFS-RT', () => {
+  test('lignes filtrées, champs numériques JSON et date du service', () => {
+    const [longitude, latitude] = position(stop)
+    const v = {
+      trip,
+      position: { longitude, latitude, bearing: 278 },
+      timestamp: { low: stop.arrival, high: 0 },
+      currentStatus: 1,
+      stopId: stop.platform,
+    }
+    const parsed = decoder.vehicles({
+      header,
+      entity: [
+        { id: 'm', vehicle: v },
+        { id: 'bus', vehicle: { ...v, trip: { routeId: 'bus' } } },
+        { id: 'vide', vehicle: { ...v, position: { latitude: 0, longitude: 0 } } },
+      ],
+    })
+    expect(parsed).toHaveLength(1)
+    expect(parsed[0]).toMatchObject({
+      line: 'M2',
+      time: stop.arrival,
+      coord: [longitude, latitude],
+      date: day,
+      stop: stop.platform,
+      bearing: 278,
+    })
+  })
+  test('une suppression prévaut sur les mises à jour en double', () => {
+    const cancelled = { trip: { ...trip, scheduleRelationship: 3 } }
+    const updates = decoder.updates({
+      header,
+      entity: [
+        { id: 'old', tripUpdate: { trip, delay: 35 } },
+        { id: 'cancel', tripUpdate: cancelled },
+        { id: 'repeat', tripUpdate: { trip, delay: 45 } },
+      ],
+    })
+    expect(updates).toHaveLength(1)
+    expect(updates[0].cancelled).toBe(true)
+    const live = feeds()
+    live.updates.items = updates
+    const t = new Timetable(network, live, morning)
+    expect(t.day(day).find((v) => v.key === ride.run.key)?.cancelled).toBe(true)
+    expect(concerns(t, morning).map((a) => a.id)).toContain(ride.run.key)
+  })
+  test('lecture d’un temps absolu et d’un arrêt non desservi', () => {
+    const time = at('08:56')
+    const [parsed] = decoder.updates({
+      header,
+      entity: [
+        {
+          id: 'm',
+          tripUpdate: {
+            trip,
+            stopTimeUpdate: [
+              { stopId: stop.platform, departure: { time: String(time) } },
+              { stopId: ride.to.platform, scheduleRelationship: 1 },
+            ],
+          },
+        },
+      ],
+    })
+    expect(parsed.stops[0].departure).toBe(time)
+    expect(parsed.stops[1].state).toBe(1)
+  })
+  test('déduplication des alertes, texte français, liens limités à LETEC', () => {
+    const alert = {
+      effect: 1,
+      informedEntity: [{ trip }],
+      activePeriod: [{ start: at('06:00'), end: at('12:00') }],
+      headerText: {
+        translation: [
+          { language: 'nl', text: 'Test' },
+          { language: 'fr', text: 'Course supprimée' },
+        ],
+      },
+      url: { translation: [{ text: 'https://example.net/info' }] },
+    }
+    const alerts = decoder.alerts({
+      header,
+      entity: [
+        { id: 'a', alert },
+        { id: 'b', alert },
+        { id: 'autre', alert: { informedEntity: [{ routeId: 'bus' }] } },
+      ],
+    })
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toMatchObject({
+      title: 'Course supprimée',
+      cancelled: true,
+      lines: ['M2'],
+      trips: [{ id: trip.tripId, date: day }],
+    })
+    expect(alerts[0].link).toBeUndefined()
+  })
+  test('alerte de quai sans route affectée explicitement', () => {
+    const alerts = decoder.alerts({
+      header,
+      entity: [
+        {
+          id: 'test',
+          alert: {
+            informedEntity: [{ stopId: ride.from.platform }],
+            url: { translation: [{ text: 'https://letec.be/Traffic/Detail/test' }] },
+          },
+        },
+      ],
+    })
+    expect(concernsRide(alerts[0], ride)).toBe(true)
+    expect(concernsRide({ ...alerts[0], stations: [station('Tirou').id] }, ride)).toBe(false)
+    expect(concernsRide({ ...alerts[0], periods: [{ end: morning - 1 }] }, ride)).toBe(false)
+    expect(alerts[0].lines).toEqual(['M2', 'M3', 'M4'])
+    expect(alerts[0].stations).toEqual([ride.from.station.id])
+    expect(alerts[0].link).toStartWith('https://letec.be/')
+  })
+})
+describe('Carte, adresses et marche', () => {
+  test('style vectoriel MapLibre valide et immeubles 3D', () => {
+    const style = cityStyle()
+    expect(validateStyleMin(style).map((x) => x.message)).toEqual([])
+    expect(style.layers.some((v) => v.type === 'fill-extrusion')).toBe(true)
+  })
+  test('les tronçons partagés ne sont tracés qu’une fois par ligne', () => {
+    const rails = railSections(tt)
+    expect(rails.every((r) => new Set(r.lines).size === r.lines.length && r.coords.length > 1)).toBe(
+      true,
+    )
+    expect(rails.some((r) => r.lines.join(',') === 'M2,M3,M4')).toBe(true)
+  })
+  test('priorité au nom exact et recherche sans accents', () => {
+    const stations = Object.values(network.stations)
+    expect(stationOptions(stations, 'fontaine', [station('Paradis').id])[0].name).toBe('Fontaine')
+    expect(stationOptions(stations, 'Petria', [])[0].name).toBe('Pétria')
+    expect(stationOptions(stations, 'leernes', [])[0].name).toBe('Leernes')
+  })
+  test('normalisation des numéros de maison et des points d’intérêt belges', () => {
+    const geometry = { coordinates: position(ride.from) }
+    expect(
+      icarPlace({
+        house: { name: '12', geometry },
+        street: { name: 'Rue du Test' },
+        zone: { name: 'Charleroi', ident: '6000' },
+      })[0],
+    ).toMatchObject({ name: 'Rue du Test 12', detail: '6000 Charleroi', source: 'icar' })
+    expect(
+      photonPlace({
+        geometry,
+        properties: { name: 'Place Verte', countrycode: 'BE', city: 'Charleroi', postcode: '6000' },
+      })[0].name,
+    ).toBe('Place Verte')
+    expect(photonPlace({ geometry, properties: { countrycode: 'FR' } })).toEqual([])
+  })
+  test('instructions françaises et durée de marche arrondie prudemment', () => {
+    expect(stepText({ type: 'turn', modifier: 'left', name: 'Rue du Parc' })).toBe(
+      'Tourne à gauche sur Rue du Parc',
+    )
+    expect(stepText({ type: 'arrive', name: '' })).toBe('Tu es arrivé')
+    expect(walkSeconds(307.4)).toBe(360)
+  })
+  test('rejet des coordonnées absentes ou hors périmètre avant appel externe', async () => {
+    await expect(walk({ origin: [0, 0], points: [], mode: 'route' })).rejects.toThrow('invalides')
+    await expect(walk({ origin: [3, 51], points: [position(stop)], mode: 'from' })).rejects.toThrow(
+      '60 km',
+    )
+  })
+})

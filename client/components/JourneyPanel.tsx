@@ -1,0 +1,528 @@
+import { useEffect, useState } from 'react'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  Clock3,
+  Footprints,
+  LocateFixed,
+  MapPin,
+  Navigation,
+  Route,
+  TriangleAlert,
+  TramFront,
+  X,
+} from 'lucide-react'
+import type { Line, Place, Walk } from '../../shared/types'
+import { clock, dayLabel, duration, meters, today } from '../../shared/time'
+import { color, headsign, type Departure, type Timetable } from '../../shared/metro'
+import { concernsRide } from '../../shared/alerts'
+import type { RouteState } from '../routing'
+import { recentRides, requiresPreview, type Ride, stepText } from '../../shared/journey'
+import { Badge, DepartureRow, Header } from './Common'
+import type { Fields } from './Planner'
+
+type Common = { tt: Timetable; now: number; at: number }
+type Props = Common & {
+  state: RouteState
+  line?: Line
+  fields: Fields
+  back: () => void
+  openRide: (ride: Ride) => void
+  openRun: (dep: Departure) => void
+  walking: boolean
+  beginWalk: () => void
+  gpsError: string
+  viewSchedule: (id: string) => void
+  setMargin: (seconds: number) => void
+  margin: number
+  traffic: () => void
+  focusWalk: (walk: Walk) => void
+  changeTime: () => void
+  board: (ride: Ride) => void
+  preview: boolean
+}
+function Loading() {
+  return (
+    <div className="empty" role="status">
+      <span className="spinner" />
+      <h3>Calcul du trajet…</h3>
+      <p>Comparaison des chemins à pied et des prochains départs.</p>
+    </div>
+  )
+}
+function WalkLeg({
+  path,
+  from,
+  to,
+  focus,
+  active,
+  progress,
+}: {
+  path: Walk
+  from: string
+  to: string
+  focus: (w: Walk) => void
+  active: boolean
+  progress?: RouteState['walkState']
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const gps = progress?.source === 'gps' ? progress : undefined
+  useEffect(() => {
+    if (active) setExpanded(true)
+  }, [active])
+  return (
+    <div className="walk-leg">
+      <button
+        className="leg-toggle"
+        onClick={() => {
+          if (!expanded) focus(path)
+          setExpanded(!expanded)
+        }}
+        aria-expanded={expanded}
+      >
+        <span className="walk-icon">
+          <Footprints size={21} />
+        </span>
+        <div>
+          <strong>
+            {duration(gps?.duration ?? path.duration)} à pied · {meters(gps?.remaining ?? path.distance)}
+          </strong>
+          <small>
+            {from} → {to}
+          </small>
+        </div>
+        <ChevronDown size={16} />
+      </button>
+      {expanded && (
+        <div className="instructions">
+          <button className="text-button" onClick={() => focus(path)}>
+            <LocateFixed size={14} />
+            Voir le chemin sur la carte
+          </button>
+          <ol>
+            {path.steps.map((s, i) => (
+              <li aria-current={gps?.index === i ? 'step' : undefined} key={i}>
+                <span>{stepText(s)}</span>
+                {s.distance > 0 && <b>{meters(s.distance)}</b>}
+              </li>
+            ))}
+          </ol>
+          <a
+            className="walking-credit"
+            href="https://www.openstreetmap.org/fixthemap"
+            target="_blank"
+            rel="noreferrer"
+          >
+            OSRM · © OpenStreetMap · Corriger la carte <ArrowUpRight size={12} />
+          </a>
+        </div>
+      )}
+    </div>
+  )
+}
+function JourneyLeg({ leg, open, tt }: { leg: Ride; open: () => void; tt: Timetable }) {
+  const { run, from, to } = leg
+  const platform = tt.data.platforms[from.platform].label
+  const count = run.visits.slice(from.index + 1, to.index + 1).filter((v) => !v.skipped).length
+  return (
+    <button className="ride-leg" onClick={open}>
+      <div className="ride-leg-title">
+        <Badge line={run.line} />
+        <strong>Vers {headsign(run.pattern)}</strong>
+        <ChevronRight size={17} />
+      </div>
+      <div className="leg-segment" style={{ '--route': color(run.line) } as React.CSSProperties}>
+        <div className="segment-stop">
+          <b>{from.station.name}</b>
+          <b>{clock(from.departure)}</b>
+        </div>
+        <small>
+          {platform ? 'Quai ' + platform + ' · ' : ''}
+          {count} arrêt{count !== 1 ? 's' : ''} · {duration(to.arrival - from.departure)}
+          {from.updated ? ' · Actualisé' : ''}
+        </small>
+        <div className="segment-stop">
+          <b>{to.station.name}</b>
+          <b>{clock(to.arrival)}</b>
+        </div>
+      </div>
+    </button>
+  )
+}
+function StationChoice({
+  state,
+  line,
+  walking,
+  fields,
+  tt,
+  optional = false,
+}: Props & { optional?: boolean }) {
+  const start = fields.origin
+  if (!state.pair || !start || (walking && optional)) return null
+  const known = state.pair.start
+  const pinned = start.station && (!line || tt.data.stations[start.station].lines.includes(line))
+  if (optional && pinned) return null
+  const others =
+    pinned || walking
+      ? []
+      : tt
+          .closest(start.coord, line)
+          .filter((s) => !known.some((k) => k.station.id === s.id))
+          .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+  const id = state.stationId || (!optional ? state.accessPoint?.station.id : '')
+  return (
+    <label className="pick-stop">
+      <small>Station {line ? 'du ' + line : 'de départ'}</small>
+      <div className="select-wrap">
+        <MapPin size={16} />
+        <select
+          aria-label="Station à rejoindre"
+          value={id}
+          disabled={walking}
+          onChange={(e) => state.selectStation(e.target.value)}
+        >
+          {(optional || state.stationId) && (
+            <option value="">
+              Automatique{state.accessPoint && !id ? ' · ' + state.accessPoint.station.name : ''}
+            </option>
+          )}
+          {known.map((v) => (
+            <option key={v.station.id} value={v.station.id}>
+              {v.station.name}
+              {v.duration ? ' · ' + duration(v.duration) + ' à pied' : ''}
+            </option>
+          ))}
+          {others.length > 0 && (
+            <optgroup label="Autres stations">
+              {others.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        <ChevronDown size={17} />
+      </div>
+    </label>
+  )
+}
+function WalkingGuide({ state, now, gpsError }: { state: RouteState; now: number; gpsError: string }) {
+  const p = state.walkState
+  if (!p || p.source !== 'gps')
+    return (
+      <p
+        role="status"
+        className={
+          'note ' + (gpsError || p?.source === 'poor' || p?.source === 'stale' ? 'warning' : '')
+        }
+      >
+        <Navigation size={17} />
+        {gpsError || p?.message || 'Recherche de ta position…'}
+      </p>
+    )
+  return (
+    <div className="walk-guide" role="status">
+      <Navigation size={21} />
+      <div>
+        <strong>{p.message}</strong>
+        <small>
+          {state.accessPoint?.station.name} ·{' '}
+          {p.atStation
+            ? 'à proximité'
+            : meters(p.remaining) + ' · arrivée vers ' + clock(now + p.duration)}{' '}
+          · GPS ± {p.accuracy} m
+        </small>
+      </div>
+    </div>
+  )
+}
+function AccessOnly(props: Props) {
+  const { tt, state, at, now, line, openRun, viewSchedule, fields, walking, focusWalk } = props
+  const { accessPoint: s, details } = state
+  if (!s) return null
+  const ready = at + s.duration
+  const deps = tt
+    .nextAt(s.station.id, ready, line, 5)
+    .filter((d) => !d.run.cancelled && d.visit.board)
+    .slice(0, 5)
+  return (
+    <>
+      <div className="time-summary">
+        <div>
+          <small>À la station à</small>
+          <h2>{clock(ready)}</h2>
+        </div>
+        <strong>{s.duration ? duration(s.duration) + ' à pied' : 'Déjà sur place'}</strong>
+      </div>
+      <StationChoice {...props} />
+      {details?.toStation && (
+        <WalkLeg
+          path={details.toStation}
+          from={fields.origin!.name}
+          to={s.station.name}
+          focus={focusWalk}
+          active={walking}
+          progress={state.walkState}
+        />
+      )}
+      <div className="sub-heading">
+        <strong>Départs accessibles</strong>
+        {deps.length > 0 && <small>{dayLabel(today(deps[0].visit.departure), now)}</small>}
+      </div>
+      {deps.map((d) => (
+        <DepartureRow key={d.run.key} item={d} now={now} at={at} onClick={() => openRun(d)} />
+      ))}
+      {!deps.length && <p className="hint">Aucun départ publié à cette heure.</p>}
+      <button className="board-more full-width" onClick={() => viewSchedule(s.station.id)}>
+        <CalendarDays size={16} />
+        Tous les horaires
+        <ChevronRight size={16} />
+      </button>
+    </>
+  )
+}
+function DirectionRow({ a, b }: { a: Place; b: Place }) {
+  return (
+    <div className="direction-row">
+      <strong>{a.name}</strong>
+      <ArrowRight size={15} />
+      <strong>{b.name}</strong>
+    </div>
+  )
+}
+export function JourneyPanel(props: Props) {
+  const {
+    state,
+    fields,
+    tt,
+    at,
+    now,
+    openRide,
+    back,
+    focusWalk,
+    walking,
+    beginWalk,
+    gpsError,
+    margin,
+    setMargin,
+    changeTime,
+    board,
+    preview,
+  } = props
+  const { selected: j, details, error, loading } = state
+  const dest = fields.destination
+  const start = fields.origin!
+  const first = j?.rides[0]
+  const alerts = j ? tt.alerts.filter((a) => j.rides.some((r) => concernsRide(a, r))) : []
+  const reachable = j && j.board >= at && j.board - at <= 300
+  const recent =
+    !preview && state.pair && dest?.station
+      ? recentRides(tt, now, state.pair.start, state.pair.end, props.line)
+      : []
+  return (
+    <>
+      <Header
+        title={dest ? 'Mon itinéraire' : 'Rejoindre une station'}
+        onBack={back}
+        actions={
+          <button
+            className="icon-btn"
+            title="Changer le départ"
+            aria-label="Changer le départ"
+            onClick={changeTime}
+          >
+            <Clock3 size={20} />
+          </button>
+        }
+      />
+      <div className="content-scroll journey-body">
+        {walking && <WalkingGuide {...{ state, now, gpsError }} />}
+        {dest && <DirectionRow a={start} b={dest} />}
+        {(dest || error) && <StationChoice {...props} optional />}
+        {recent.length > 0 && (
+          <div className="recent-rides">
+            <strong>Déjà à bord ?</strong>
+            {recent.slice(0, 2).map((r) => (
+              <button key={r.run.key} className="alternative" onClick={() => board(r)}>
+                <Badge line={r.run.line} />
+                <span className="result-copy">
+                  <strong>
+                    Départ de {r.from.station.name} à {clock(r.from.departure)}
+                  </strong>
+                  <small>Suivre jusqu’à {r.to.station.name}</small>
+                </span>
+                <ChevronRight size={16} />
+              </button>
+            ))}
+          </div>
+        )}
+        {error ? (
+          <div className="empty">
+            <TriangleAlert />
+            <h3>Trajet indisponible</h3>
+            <p>{error}</p>
+            <button className="soft-btn" onClick={state.retry}>
+              Réessayer
+            </button>
+          </div>
+        ) : loading ? (
+          <Loading />
+        ) : !dest ? (
+          <AccessOnly {...props} />
+        ) : j && first ? (
+          <>
+            <div className="time-summary">
+              <div>
+                <small>
+                  {dayLabel(today(j.leave), now, true)} · Départ {clock(j.leave)}
+                </small>
+                <h2>Arrivée à {clock(j.arrival)}</h2>
+              </div>
+              <strong>{duration(j.arrival - j.leave)}</strong>
+            </div>
+            {alerts.length > 0 && (
+              <button className="note warning full-width" onClick={props.traffic}>
+                <TriangleAlert size={18} />
+                <span>Info trafic sur ton trajet · {alerts[0].title}</span>
+                <ChevronRight size={16} />
+              </button>
+            )}
+            {!!j.start.duration && !walking && (
+              <div className="note">
+                <Footprints size={19} />
+                <span>
+                  Pars à <b>{clock(j.leave)}</b> pour arriver à {j.start.station.name} à{' '}
+                  <b>{clock(j.leave + j.start.duration)}</b>.
+                </span>
+              </div>
+            )}
+            {details?.toStation && (
+              <WalkLeg
+                path={details.toStation}
+                from={start.name}
+                to={j.start.station.name}
+                focus={focusWalk}
+                active={walking}
+                progress={state.walkState}
+              />
+            )}
+            {j.rides.map((ride, i) => (
+              <div key={ride.run.key}>
+                {i > 0 && (
+                  <div className="change">
+                    <Clock3 size={14} />
+                    Correspondance · {duration(ride.from.departure - j.rides[i - 1].to.arrival)}
+                  </div>
+                )}
+                <JourneyLeg leg={ride} open={() => openRide(ride)} tt={tt} />
+              </div>
+            ))}
+            {details?.fromStation && (
+              <WalkLeg
+                path={details.fromStation}
+                from={j.end.station.name}
+                to={dest.name}
+                focus={focusWalk}
+                active={false}
+              />
+            )}
+            {!!j.start.duration && (
+              <label className="margin-picker">
+                Marge avant le métro
+                <select
+                  aria-label="Marge avant le métro"
+                  value={margin}
+                  onChange={(e) => setMargin(Number(e.target.value))}
+                >
+                  {[0, 60, 120, 180, 300].map((sec) => (
+                    <option key={sec} value={sec}>
+                      {sec ? duration(sec) : 'Aucune'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {state.routes.length > 1 && (
+              <>
+                <h3 className="alternatives-heading">Autres départs</h3>
+                {state.routes
+                  .filter((r) => r.id !== j.id)
+                  .slice(0, 3)
+                  .map((r) => (
+                    <button
+                      className="alternative"
+                      key={r.id}
+                      onClick={(e) => {
+                        state.selectJourney(r.id)
+                        e.currentTarget.closest('.content-scroll')?.scrollTo(0, 0)
+                      }}
+                    >
+                      <div className="mini-badges">
+                        {r.rides.map((l) => (
+                          <Badge key={l.run.key} line={l.run.line} />
+                        ))}
+                      </div>
+                      <div className="result-copy">
+                        <strong>
+                          {clock(r.leave)} → {clock(r.arrival)}
+                        </strong>
+                        <small>
+                          {today(r.leave) === today(j.leave)
+                            ? r.start.station.name
+                            : dayLabel(today(r.leave), now)}
+                        </small>
+                      </div>
+                      <span>{duration(r.arrival - r.leave)}</span>
+                      <ChevronRight size={16} />
+                    </button>
+                  ))}
+              </>
+            )}
+          </>
+        ) : (
+          <div className="empty">
+            <Route size={26} />
+            <h3>Aucun trajet disponible</h3>
+            <p>Vérifie les stations, la ligne choisie et la date de départ.</p>
+            <button onClick={back} className="soft-btn">
+              Modifier le trajet
+            </button>
+          </div>
+        )}
+      </div>
+      {(walking || (!error && !loading)) && (
+        <div className="bottom-actions">
+          {(walking || details?.toStation) && (
+            <button className={walking ? 'soft-btn' : 'primary'} onClick={beginWalk}>
+              {walking ? (
+                <>
+                  <X size={16} />
+                  Arrêter le suivi à pied
+                </>
+              ) : (
+                <>
+                  <Navigation size={17} />
+                  Démarrer la marche
+                </>
+              )}
+            </button>
+          )}
+          {first && !error && (
+            <button className={details?.toStation ? 'soft-btn' : 'primary'} onClick={() => board(first)}>
+              <TramFront size={18} />
+              {requiresPreview(first, now, preview)
+                ? 'Aperçu du suivi à bord'
+                : reachable
+                  ? 'Je suis à bord'
+                  : 'Suivre ce métro'}
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  )
+}

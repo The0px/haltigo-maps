@@ -1,0 +1,44 @@
+#!/bin/zsh
+set -eu
+cd -- "${0:A:h}"
+export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PORT=4173
+url="http://127.0.0.1:$PORT/"
+
+mytec_is_running() {
+  /usr/bin/curl --noproxy '*' --max-time 2 --silent --fail "$url" |
+    /usr/bin/grep -Fq '<title>MyTEC · Métro de Charleroi</title>'
+}
+
+mytec_open() {
+  if [[ "${MYTEC_NO_OPEN:-}" != 1 ]]; then
+    /usr/bin/open -a "Google Chrome" "$url" || /usr/bin/open "$url"
+  fi
+}
+
+if mytec_is_running; then
+  print "MyTEC est déjà ouvert sur $url"
+  mytec_open
+  exit 0
+fi
+
+if ! command -v bun >/dev/null; then
+  print 'Bun est introuvable. Consulte le fichier README.md du projet.'
+  exit 1
+fi
+
+if [[ ! -x node_modules/.bin/vite ]]; then
+  bun install --frozen-lockfile
+fi
+bun run build
+print "Garde cette fenêtre ouverte pendant le trajet. Utilise Ctrl + C pour arrêter MyTEC."
+(
+  for attempt in {1..40}; do
+    if mytec_is_running; then
+      mytec_open
+      break
+    fi
+    sleep 0.25
+  done
+) &
+exec bun server/index.ts

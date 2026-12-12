@@ -1,0 +1,165 @@
+import type { Line, Station, WalkSummary } from './types'
+import type { Timetable, Run, Visit } from './metro'
+
+export type Access = WalkSummary & { station: Station }
+export type Ride = { run: Run; from: Visit; to: Visit }
+export type Journey = {
+  id: string
+  start: Access
+  end: Access
+  rides: Ride[]
+  leave: number
+  arrival: number
+  board: number
+  score: number
+}
+export type Request = { start: Access[]; end: Access[]; line?: Line; margin: number }
+
+export function connections(
+  tt: Timetable,
+  at: number,
+  { start, end, line, margin }: Request,
+): Journey[] {
+  if (!start.length || !end.length) return []
+  const starts = new Map(start.map((p) => [p.station.id, p]))
+  const ends = new Map(end.map((p) => [p.station.id, p]))
+  const options = new Map<string, Journey>()
+  const transferByStation = new Map<string, Map<string, { s: Access; ride: Ride }>>()
+  const transferSeconds = 150
+  const valid = (r: Run) => !r.cancelled && (!line || r.line === line) && r.last >= at
+  const runs = tt.upcoming(at, 2).filter(valid)
+  function add(s: Access, e: Access, rides: Ride[]) {
+    if (s.station.id === e.station.id) return
+    const board = rides[0].from.departure
+    const leave = board - s.duration - (s.duration ? margin : 0)
+    const arrival = rides.at(-1)!.to.arrival + e.duration
+    if (leave < at || arrival < board || rides.some((r) => r.to.arrival < r.from.departure)) return
+    const id = rides.map((r) => r.run.key).join('|')
+    const score = arrival + (s.duration + e.duration) * 0.55 + (rides.length - 1) * 300
+    const old = options.get(id)
+    if (!old || old.score > score || (old.score === score && old.leave < leave))
+      options.set(id, { id, start: s, end: e, rides, leave, arrival, board, score })
+  }
+  for (const run of runs) {
+    const firsts: { s: Access; from: Visit }[] = []
+    for (const stop of run.visits) {
+      if (stop.skipped) continue
+      const station = stop.station
+      const endAt = ends.get(station.id)
+      if (stop.alight)
+        for (const { s, from } of firsts) {
+          const ride = { run, from, to: stop }
+          if (endAt) add(s, endAt, [ride])
+          if (!line && station.lines.length > 1) {
+            let atStation = transferByStation.get(station.id)
+            if (!atStation) {
+              atStation = new Map()
+              transferByStation.set(station.id, atStation)
+            }
+            const last = atStation.get(run.key)
+            if (!last || last.s.duration > s.duration) atStation.set(run.key, { s, ride })
+          }
+        }
+      const s = starts.get(station.id)
+      if (s && stop.board && stop.departure >= at + s.duration + (s.duration ? margin : 0))
+        firsts.push({ s, from: stop })
+    }
+  }
+  if (!line) {
+    for (const run of runs) {
+      const destinations = run.visits.filter((v) => v.alight && ends.has(v.station.id))
+      if (!destinations.length) continue
+      for (const from of run.visits) {
+        const possible = transferByStation.get(from.station.id)
+        if (!from.board || !possible) continue
+        for (const { s, ride } of possible.values()) {
+          if (ride.run.line === run.line) continue
+          const change = from.departure - ride.to.arrival
+          if (change < transferSeconds || change > 3600) continue
+          for (const to of destinations) {
+            if (
+              to.index <= from.index ||
+              ride.run.visits.some(
+                (v) =>
+                  v.index >= ride.from.index &&
+                  v.index <= ride.to.index &&
+                  v.station.id === to.station.id,
+              )
+            )
+              continue
+            add(s, ends.get(to.station.id)!, [ride, { run, from, to }])
+          }
+        }
+      }
+    }
+  }
+  const sorted = [...options.values()].sort((a, b) => a.score - b.score || b.leave - a.leave)
+  const direct = sorted.filter((j) => j.rides.length === 1)
+  const seen = new Set<string>()
+  return sorted
+    .filter((j) => {
+      const key = j.rides[0].run.key
+      if (seen.has(key)) return false
+      if (
+        j.rides.length > 1 &&
+        direct.some(
+          (d) =>
+            d.leave >= j.leave &&
+            d.arrival <= j.arrival &&
+            d.start.duration + d.end.duration <= j.start.duration + j.end.duration,
+        )
+      )
+        return false
+      seen.add(key)
+      return true
+    })
+    .slice(0, 6)
+}
+export function requiresPreview(ride: Ride, now: number, preview: boolean) {
+  return preview || now < ride.from.departure - 600 || now > ride.to.arrival + 120
+}
+
+export function recentRides(tt: Timetable, at: number, start: Access[], end: Access[], line?: Line) {
+  const boarding = new Set(start.filter((a) => a.distance <= 300).map((a) => a.station.id))
+  if (!boarding.size) return []
+  const destinations = new Set(end.map((a) => a.station.id))
+  const options: Ride[] = []
+  for (const run of tt.around(at)) {
+    if (run.cancelled || (line && line !== run.line) || run.last < at || run.first >= at) continue
+    const from = run.visits.find(
+      (v) => boarding.has(v.station.id) && v.board && v.departure < at && v.departure >= at - 8 * 60,
+    )
+    if (!from) continue
+    const to = run.visits.find(
+      (v) => v.index > from.index && v.alight && destinations.has(v.station.id) && v.arrival >= at,
+    )
+    if (to) options.push({ run, from, to })
+  }
+  return options.sort((a, b) => b.from.departure - a.from.departure)
+}
+
+export function linePath(tt: Timetable, ride: Ride) {
+  const { path, offsets } = tt.tracks[ride.run.trip.pattern]
+  return { coords: path.slice(offsets[ride.from.index], offsets[ride.to.index]), line: ride.run.line }
+}
+
+export function stepText(step: { name: string; type: string; modifier?: string }) {
+  const modifiers: Record<string, string> = {
+    'slight left': 'légèrement à gauche',
+    'slight right': 'légèrement à droite',
+    left: 'à gauche',
+    right: 'à droite',
+    'sharp left': 'franchement à gauche',
+    'sharp right': 'franchement à droite',
+    straight: 'tout droit',
+  }
+  const next = step.modifier && modifiers[step.modifier]
+  const road = step.name ? ' sur ' + step.name : ''
+  if (step.type === 'arrive') return 'Tu es arrivé'
+  if (step.type === 'depart') return step.name ? 'Emprunte ' + step.name : 'Commence à marcher'
+  if (step.modifier === 'uturn') return 'Fais demi-tour' + road
+  if (step.type.includes('roundabout')) return 'Au rond-point, continue' + road
+  if (step.type === 'new name' || !next || next === 'tout droit')
+    return 'Continue' + (road || ' tout droit')
+  return 'Tourne ' + next + road
+}
