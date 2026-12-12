@@ -1,0 +1,73 @@
+# MyTEC · Métro de Charleroi
+
+MyTEC fonctionne sur ton Mac à l’adresse [127.0.0.1:4173](http://127.0.0.1:4173/). Il affiche le réseau sur une carte 3D, compare les chemins à pied jusqu’aux stations et suit une course arrêt par arrêt. Le dépôt GitHub privé contient le code et un extrait public des horaires. Il n’héberge aucun site.
+
+## Démarrer
+
+Sur ce Mac, double-clique sur **MyTEC.command** dans le Finder. Le lanceur ouvre Chrome et réutilise le serveur s’il tourne déjà. Garde sa fenêtre Terminal ouverte. Utilise **Ctrl + C** dans cette fenêtre pour arrêter le serveur.
+
+Depuis une nouvelle copie du projet, installe [Bun](https://bun.sh/) et assure-toi que la commande `unzip` est disponible. Dans le dossier du projet, exécute les commandes suivantes.
+
+```sh
+bun install --frozen-lockfile
+bun start
+```
+
+Sur macOS, l’installation prépare le lanceur local à partir de `MyTEC.command.in`. La commande `bun run launcher` permet de le recréer.
+
+Le serveur écoute uniquement sur l’adresse locale `127.0.0.1`. Sur un téléphone, cette adresse désigne le téléphone lui-même. Aucun accès réseau, tunnel public ou déploiement n’est configuré. Internet reste nécessaire pour le fond de carte, le direct, les adresses et la marche.
+
+## Utilisation
+
+- **Préparer le départ.** Saisis une adresse en Belgique, un lieu ou une station. Tu peux aussi choisir un point sur la carte ou autoriser ta localisation. Clique sur **M2** pour imposer cette ligne. Avec une adresse de départ seule, **Trouver ma station** compare les accès à pied. Avec une arrivée, **Calculer l’itinéraire** inclut la marche, le métro et la marche finale. En mode **Toutes**, une correspondance est possible.
+- **Choisir la station de départ.** Pour une adresse, choisis la station de montée dans la liste si tu préfères un autre arrêt. L’application utilise les temps de marche calculés sur les rues. Elle prévoit une minute de marge par défaut, réglable de zéro à cinq minutes. **Démarrer la marche** revient à l’heure actuelle et actualise les indications avec la position de l’appareil.
+- **Consulter les horaires.** Choisis une station sur la carte ou dans le panneau. **Tous les horaires** donne accès aux deux sens, aux jours publiés et aux passages déjà partis. Les étoiles enregistrent des stations favorites. La cloche affiche les perturbations par ligne et les suppressions annoncées.
+- **Explorer la carte.** Clique sur une rame pour voir sa course et choisir où descendre. Les badges avec un point désignent les positions transmises par LETEC. Les autres rames sont positionnées par interpolation sur les tracés, avec les corrections horaires disponibles. Le bouton 2D/3D change l’inclinaison. La boussole recentre la carte.
+- **Revenir au direct.** Le sélecteur d’heure utilise l’heure de Bruxelles. Hors service, un aperçu du prochain matin est proposé. **Direct** revient au présent. Les positions en aperçu proviennent des horaires. Le bouton de lecture anime l’aperçu.
+
+### Essayer Waterloo → Fontaine
+
+1. Choisis les **stations** Waterloo et Fontaine puis la ligne **M2**.
+2. Choisis un matin couvert par le calendrier et lance le calcul. Pour l’extrait inclus, le dimanche 13 décembre 2026 à 08 h 15 donne un départ de Waterloo à 08 h 36 et une arrivée prévue à Fontaine à 08 h 55, sous réserve de modification par le TEC.
+3. Dans **Aperçu du suivi à bord**, choisis **Leernes**. Le panneau indique Paradis comme prochain arrêt, puis invite à se préparer à descendre à Fontaine. La lecture accélérée et le curseur permettent de vérifier chaque étape sans autoriser la localisation.
+
+### Suivre un vrai trajet
+
+À l’heure du départ, en mode **Direct**, ouvre la course puis **Suivre à bord** ou **Je suis à bord**. Pour un départ récent depuis une station, **Déjà à bord ?** permet aussi de retrouver la rame pendant les huit premières minutes si elle dessert encore la destination. Plus de dix minutes avant le départ, l’application propose un aperçu.
+
+La position de l’appareil est prioritaire. Si elle est trop ancienne ou trop imprécise, MyTEC peut utiliser la dernière position cohérente de la même course TEC. Le panneau indique la source. Une estimation horaire seule ne déclenche jamais une alerte d’arrêt. Les **notifications** et les **annonces vocales** s’activent pendant le suivi réel. Choisis chaque arrêt ou les rappels avant et à l’arrivée.
+
+La précision varie selon l’appareil. Un Mac peut ne fournir qu’une localisation approximative par Wi-Fi. Un tunnel peut couper le GPS et les données de la rame. Les arrêts peuvent alors être manqués. Vérifie les annonces à bord. Garde la page visible, car un onglet en arrière-plan ou un écran verrouillé peut suspendre le suivi et les alertes. Le site demande le maintien de l’écran allumé si le navigateur le permet.
+
+## Accès aux données
+
+La clé personnelle reste dans `.env.local` à la racine du projet. Elle est lue par Bun côté serveur et exclue du dépôt. Sur ce Mac, elle est déjà configurée. Sur une nouvelle installation, crée un abonnement Standard depuis le [portail développeur Belgian Mobility](https://api-management-opendata-production.developer.azure-api.net/) puis copie `.env.example` vers `.env.local` et renseigne `BMC_API_KEY` dans un éditeur. Utilise `chmod 600 .env.local` et redémarre le serveur. Ne partage jamais ce fichier.
+
+Les pages visibles vérifient les positions et ajustements environ toutes les 30 secondes, et les alertes toutes les 90 secondes. Le serveur mutualise les appels. Sans clé, les accès anonymes sont espacés pour respecter les [conditions de Belgian Mobility](https://data.belgianmobility.io/fr/terms.html). Un flux périmé est signalé ou écarté. **Sources et confidentialité** indique l’état des trois flux.
+
+Le serveur vérifie périodiquement la version de l’archive GTFS et conserve le dernier extrait valide dans `.cache/`. Le fichier initial `data/metro.json.gz` contient uniquement les métros du flux LETEC du 12 décembre 2026, soit 48 stations, les lignes M2, M3 et M4 et 5 214 courses sur la période du 9 décembre 2026 au 14 février 2027. Les lignes et les horaires disponibles évoluent avec les publications.
+
+## Vie privée et limites
+
+- Seuls les identifiants des stations favorites et la marge de correspondance à pied sont conservés dans le navigateur. Les recherches récentes restent en mémoire pendant la session. MyTEC n’enregistre pas de trace GPS sur disque.
+- Le texte de la recherche d’adresse est transmis aux services [ICAR du SPW](https://geoportail.wallonie.be/servicesweb-traitement) et [Photon](https://github.com/komoot/photon). Le calcul de marche transmet les coordonnées nécessaires à [OSRM, hébergé par FOSSGIS](https://routing.openstreetmap.de/about.html). Les résultats sont temporairement mis en mémoire sur le Mac. La recherche d’itinéraires à pied est limitée aux alentours du réseau, à 60 km maximum.
+- Le suivi à bord est calculé dans le navigateur. [OpenFreeMap](https://openfreemap.org/) reçoit les requêtes des tuiles des zones consultées. Les indications de marche dépendent des chemins cartographiés et peuvent s’arrêter à proximité d’une entrée de station.
+- Certaines perturbations décrites uniquement en texte demandent de consulter l’avis LETEC. Les courses identifiées comme supprimées et les arrêts signalés non desservis sont exclus du calcul.
+
+## Développement
+
+| Commande          | Fonction                                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `bun run dev`     | Interface Vite et API locales sur le port 5173                                                                             |
+| `bun run refresh` | Réimporter les horaires depuis l’archive LETEC. Arrêter puis relancer le serveur pour lire immédiatement le nouvel extrait |
+| `bun test`        | Tests hors ligne sur les données incluses et les mesures simulées                                                          |
+| `bun run check`   | Vérification TypeScript, tests et compilation de production                                                                |
+| `bun run format`  | Mise en forme Prettier                                                                                                     |
+
+L’interface utilise React, MapLibre GL et Three.js. Le serveur Bun extrait le GTFS, normalise les trois flux GTFS-RT et effectue les recherches de lieux et de trajets piétons. Les calculs de calendrier, d’itinéraire et de progression sont partagés dans `shared/`.
+
+## Crédits
+
+[LETEC · Open Data](https://data.belgianmobility.io/fr/data.html?agency=tec) · 12 décembre 2026 · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). MyTEC filtre les données du métro, regroupe les quais, simplifie les libellés, combine les horaires et calcule les positions estimées. Application personnelle indépendante de LETEC.
+
+Cartographie et itinéraires © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright), avec [OpenMapTiles](https://openmaptiles.org/), OpenFreeMap et OSRM. Modèle de rame 3D réalisé pour MyTEC.
