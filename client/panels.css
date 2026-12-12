@@ -817,6 +817,12 @@
   font-size: 13px;
   line-height: 1.42;
 }
+.toast a {
+  color: var(--yellow);
+  font-weight: 700;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
 .toast .icon-btn {
   height: 28px;
   width: 28px;

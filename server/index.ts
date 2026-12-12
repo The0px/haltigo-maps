@@ -2,6 +2,7 @@ import { gunzipSync } from 'node:zlib'
 import { resolve, sep } from 'node:path'
 import { refresh, cachedNetwork, bundledNetwork } from './import'
 import { liveService } from './live'
+import { accessPolicy, acceptsOrigin } from './access'
 import { search, walk, PublicError } from './places'
 import { nowSeconds, today } from '../shared/time'
 import type { Network } from '../shared/types'
@@ -35,6 +36,7 @@ function respond(value: unknown, status = 200) {
   return Response.json(value, { status, headers: baseHeaders })
 }
 export async function serve(port: number, dev = false) {
+  const access = accessPolicy(Bun.env, dev)
   let state = await loadNetwork()
   let checking = false,
     lastCheck = 0
@@ -65,24 +67,24 @@ export async function serve(port: number, dev = false) {
   }
   void sync()
   return Bun.serve({
-    hostname: '127.0.0.1',
+    hostname: access.hostname,
     port,
     maxRequestBodySize: 16384,
     idleTimeout: 25,
-    async fetch(req) {
+    async fetch(req, server) {
       const url = new URL(req.url)
-      if (!['127.0.0.1', 'localhost'].includes(url.hostname))
-        return respond({ message: 'Hôte non autorisé' }, 403)
       const path = url.pathname
+      if (
+        path === '/_health' &&
+        req.method === 'GET' &&
+        url.hostname === '127.0.0.1' &&
+        server.requestIP(req)?.address === '127.0.0.1'
+      )
+        return new Response(null, { status: 204, headers: baseHeaders })
+      if (!(await access.allows(req, url))) return respond({ message: 'Accès refusé.' }, 403)
       try {
         if (path.startsWith('/api/')) {
-          const origin = req.headers.get('origin')
-          if (
-            req.headers.get('sec-fetch-site') === 'cross-site' ||
-            (origin &&
-              origin !== url.origin &&
-              !(dev && /^http:\/\/(127\.0\.0\.1|localhost):5173$/.test(origin)))
-          )
+          if (!acceptsOrigin(req, access.publicOrigin ?? url.origin, dev))
             return respond({ message: 'Origine non autorisée' }, 403)
           if (req.method === 'GET') {
             void sync()
@@ -122,8 +124,8 @@ export async function serve(port: number, dev = false) {
           headers: {
             ...baseHeaders,
             'Cache-Control': path.startsWith('/assets/')
-              ? 'public, max-age=31536000, immutable'
-              : 'no-cache',
+              ? 'private, max-age=31536000, immutable'
+              : 'private, no-cache',
             'Content-Security-Policy':
               "default-src 'self'; connect-src 'self' https://tiles.openfreemap.org; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
           },

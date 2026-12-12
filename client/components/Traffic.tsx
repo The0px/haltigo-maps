@@ -178,8 +178,8 @@ export function About({ tt, now, back, offline }: InfoProps) {
         </p>
         <h3>Vie privée</h3>
         <p>
-          La recherche envoie le texte saisi à ICAR (SPW) et à Photon. MyTEC calcule les chemins à pied
-          sur ce Mac autour de Charleroi. Si le réseau local de rues ne couvre pas le trajet, les
+          La recherche envoie le texte saisi à ICAR (SPW) et à Photon. Le serveur MyTEC calcule les
+          chemins à pied autour de Charleroi. Si le réseau de rues ne couvre pas le trajet, les
           coordonnées nécessaires sont envoyées au{' '}
           <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noreferrer">
             service OSRM de FOSSGIS

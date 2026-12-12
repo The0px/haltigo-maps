@@ -40,7 +40,17 @@ const isMobile = () => window.matchMedia('(max-width:760px)').matches
 const previewTick = 500
 const reduce = (a: string[], id: string) => (a.includes(id) ? a.filter((s) => s !== id) : [id, ...a])
 
-function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boolean }) {
+function Home({
+  tt,
+  now,
+  offline,
+  needsLogin,
+}: {
+  tt: Timetable
+  now: number
+  offline: boolean
+  needsLogin: boolean
+}) {
   const rails = useMemo(() => buildRails(tt), [tt.data])
   const stationFocus = (s: Station): Focus => ({ points: [rails.station(s)], zoom: 15.8 })
   const [saved, storeSettings, storageError] = useStored<Partial<Preferences>>('preferences', {})
@@ -938,6 +948,19 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
           )}
         </>
       )}
+      {needsLogin && !notice && !requesting && (
+        <div className="toast" role="status">
+          Direct en pause
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Se reconnecter dans un autre onglet et garder ce trajet ouvert"
+          >
+            Se reconnecter
+          </a>
+        </div>
+      )}
       {(notice || requesting) && (
         <div className="toast" role="status">
           {requesting ? 'Localisation en cours…' : notice}
@@ -953,7 +976,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
 }
 export default function App() {
   const now = useClock()
-  const { timetable, offline, error, retry } = useNetwork(now)
+  const { timetable, offline, needsLogin, error, retry } = useNetwork(now)
   if (!timetable)
     return (
       <div className="splash">
@@ -961,9 +984,9 @@ export default function App() {
         <h1>MyTEC</h1>
         {error ? (
           <>
-            <p>{error}</p>
-            <button className="primary" onClick={retry}>
-              Réessayer
+            <p>{needsLogin ? 'Ta session a expiré.' : error}</p>
+            <button className="primary" onClick={needsLogin ? () => window.location.reload() : retry}>
+              {needsLogin ? 'Se reconnecter' : 'Réessayer'}
             </button>
           </>
         ) : (
@@ -971,5 +994,5 @@ export default function App() {
         )}
       </div>
     )
-  return <Home tt={timetable} now={now} offline={offline} />
+  return <Home tt={timetable} now={now} offline={offline} needsLogin={needsLogin} />
 }

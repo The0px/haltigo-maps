@@ -1,8 +1,8 @@
 # MyTEC · Métro de Charleroi
 
-MyTEC fonctionne sur ton Mac à l’adresse [127.0.0.1:4173](http://127.0.0.1:4173/). Il affiche le réseau sur une carte 3D, compare les chemins à pied jusqu’aux stations et suit une course arrêt par arrêt. Le dépôt GitHub privé contient le code, un extrait public des horaires et les données cartographiques locales nécessaires aux trajets. Il n’héberge aucun site.
+Sur ton téléphone ou ton Mac, ouvre [MyTEC](https://mytec.nxtaigen.com/) et connecte-toi avec ton compte GitHub via Cloudflare Access. Une version locale reste disponible sur le Mac à l’adresse [127.0.0.1:4173](http://127.0.0.1:4173/). MyTEC affiche le réseau sur une carte 3D, compare les chemins à pied jusqu’aux stations et suit une course arrêt par arrêt. Le dépôt GitHub privé contient le code, un extrait public des horaires et les données cartographiques locales nécessaires aux trajets.
 
-## Démarrer
+## Démarrer sur le Mac
 
 Sur ce Mac, double-clique sur **MyTEC.command** dans le Finder. Le lanceur ouvre Chrome et réutilise le serveur s’il tourne déjà. Garde sa fenêtre Terminal ouverte. Utilise **Ctrl + C** dans cette fenêtre pour arrêter le serveur.
 
@@ -15,7 +15,16 @@ bun start
 
 Sur macOS, l’installation prépare le lanceur local à partir de `MyTEC.command.in`. La commande `bun run launcher` permet de le recréer.
 
-Le serveur écoute uniquement sur l’adresse locale `127.0.0.1`. Sur un téléphone, cette adresse désigne le téléphone lui-même. Aucun accès réseau, tunnel public ou déploiement n’est configuré. Internet reste nécessaire pour le fond de carte, le direct, la recherche d’adresses et les chemins hors de la zone de marche locale.
+Par défaut, le serveur lancé sur le Mac écoute uniquement sur `127.0.0.1`. Le site hébergé fonctionne même quand le Mac est éteint. Internet reste nécessaire pour le fond de carte, le direct, la recherche d’adresses et les chemins hors de la zone de marche locale.
+
+## Hébergement privé
+
+Le service Docker Compose `mytec` du projet `perso`, environnement `production`, tourne sur le VPS principal de Dokploy. Il utilise le dépôt privé et la branche `main`. Le déploiement est manuel depuis Dokploy. La construction exécute `bun run check`. Le conteneur démarre sans privilèges et conserve les derniers horaires sur le volume `mytec-data`.
+
+- **Réseau.** L’enregistrement DNS `A` de `mytec.nxtaigen.com` pointe vers le VPS avec le proxy Cloudflare et TLS strict. Aucun tunnel n’est nécessaire. Traefik transmet les requêtes HTTPS à `mytec` sur son port interne `4173`. Le conteneur ne publie aucun port sur le VPS.
+- **Accès.** La protection couvre le domaine entier, y compris les API et les fichiers statiques. Le serveur vérifie la signature, l’émetteur, l’audience et la date d’expiration du jeton Cloudflare Access. Seule la sonde interne `GET /_health` depuis la boucle locale du conteneur est dispensée d’authentification.
+- **Configuration.** Dans les variables d’environnement privées de Dokploy, définir `MYTEC_HOST` (nom de domaine sans protocole), `CF_ACCESS_TEAM_DOMAIN` (domaine de l’équipe en `.cloudflareaccess.com`), `CF_ACCESS_AUD` (audience de l’application Access) et `BMC_API_KEY` (clé Standard). L’image active `MYTEC_MODE=access` et ne démarre pas si la configuration Access est invalide. Les variables de déploiement sont fournies à l’exécution et restent hors de l’image et du dépôt.
+- **Session.** Si le direct se met en pause à l’expiration de la session, choisis **Se reconnecter** puis reviens sur l’onglet du trajet. Les favoris et réglages sont propres au navigateur et à l’adresse utilisée. Ils ne sont pas synchronisés entre la version locale et le site hébergé.
 
 ## Utilisation
 
@@ -48,7 +57,7 @@ La précision varie selon l’appareil. Un Mac peut ne fournir qu’une localisa
 
 ## Accès aux données
 
-La clé personnelle reste dans `.env.local` à la racine du projet. Elle est lue par Bun côté serveur et exclue du dépôt. Sur ce Mac, elle est déjà configurée. Sur une nouvelle installation, crée un abonnement Standard depuis le [portail développeur Belgian Mobility](https://api-management-opendata-production.developer.azure-api.net/) puis copie `.env.example` vers `.env.local` et renseigne `BMC_API_KEY` dans un éditeur. Utilise `chmod 600 .env.local` et redémarre le serveur. Ne partage jamais ce fichier.
+Sur le Mac, la clé personnelle se trouve dans `.env.local` à la racine du projet. Sur le VPS, elle provient de la configuration privée de Dokploy. Seul le serveur l’envoie à Belgian Mobility. Sur ce Mac, elle est déjà configurée. Sur une nouvelle installation, crée un abonnement Standard depuis le [portail développeur Belgian Mobility](https://api-management-opendata-production.developer.azure-api.net/) puis copie `.env.example` vers `.env.local` et renseigne `BMC_API_KEY` dans un éditeur. Utilise `chmod 600 .env.local` et redémarre le serveur. Ne partage jamais ce fichier.
 
 Les pages visibles vérifient les positions et ajustements environ toutes les 30 secondes, et les alertes toutes les 90 secondes. Le serveur mutualise les appels. Sans clé, les accès anonymes sont espacés pour respecter les [conditions de Belgian Mobility](https://data.belgianmobility.io/fr/terms.html). Un flux périmé est signalé ou écarté. **Sources et confidentialité** indique l’état des trois flux.
 
@@ -57,7 +66,7 @@ Le serveur vérifie périodiquement la version de l’archive GTFS et conserve l
 ## Vie privée et limites
 
 - Ton navigateur conserve les identifiants des stations favorites et les paramètres de trajet, de carte et de suivi à bord. Les recherches récentes restent en mémoire pendant la session. MyTEC n’enregistre pas de trace GPS sur disque.
-- Le texte de la recherche d’adresse est transmis aux services [ICAR du SPW](https://geoportail.wallonie.be/servicesweb-traitement) et [Photon](https://github.com/komoot/photon). Le serveur calcule les chemins à pied sur le Mac dans la région de Charleroi. Si le réseau local de rues ne permet pas le calcul, les coordonnées nécessaires sont envoyées à [OSRM, hébergé par FOSSGIS](https://routing.openstreetmap.de/about.html). Les résultats restent temporairement en mémoire sur le Mac. La recherche d’itinéraires à pied est limitée à 60 km des stations.
+- Le texte de la recherche d’adresse est transmis aux services [ICAR du SPW](https://geoportail.wallonie.be/servicesweb-traitement) et [Photon](https://github.com/komoot/photon). Les coordonnées nécessaires au calcul à pied sont transmises au serveur MyTEC. Il calcule les chemins dans la région de Charleroi avec sa propre copie du réseau de rues. Si le réseau local de rues ne permet pas le calcul, les coordonnées nécessaires sont envoyées à [OSRM, hébergé par FOSSGIS](https://routing.openstreetmap.de/about.html). Les résultats restent temporairement en mémoire sur le serveur. La recherche d’itinéraires à pied est limitée à 60 km des stations.
 - Les durées de marche sont estimées à partir des distances sur les voies piétonnes, avec une allure plus lente dans les escaliers. Les travaux, les accès fermés et les chemins privés peuvent être mal renseignés. Le détail de marche précise si le chemin commence ou se termine à plus de 30 m du point choisi. Si un tracé détaillé manque après le calcul des durées, les horaires et le reste du trajet restent visibles.
 - Les voies visibles utilisent les courbes d’OpenStreetMap lorsque le parcours correspond aux stations et au sens publiés par le TEC. Un trajet inconnu utilise la trace GTFS. Les rames sont agrandies selon le zoom et leur articulation est une simulation. Un relevé cohérent proche de la voie est replacé dessus pour le dessin. Une position incohérente ou trop éloignée est affichée telle quelle. Les mesures GPS utilisées pour le suivi des arrêts restent inchangées.
 - Le suivi à bord est calculé dans le navigateur. [OpenFreeMap](https://openfreemap.org/) reçoit les requêtes des tuiles des zones consultées. Les indications de marche dépendent des chemins cartographiés et peuvent s’arrêter à proximité d’une entrée de station.

@@ -1,0 +1,28 @@
+services:
+  mytec:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    expose:
+      - "4173"
+    environment:
+      MYTEC_HOST: ${MYTEC_HOST}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD}
+      BMC_API_KEY: ${BMC_API_KEY}
+    volumes:
+      - mytec-data:/app/.cache
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+volumes:
+  mytec-data:

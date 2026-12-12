@@ -130,7 +130,7 @@ export function WalkLeg({
             target="_blank"
             rel="noreferrer"
           >
-            {path.source === 'local' ? 'Calcul local' : 'OSRM'} · © OpenStreetMap · Corriger la carte{' '}
+            {path.source === 'local' ? 'MyTEC' : 'OSRM'} · © OpenStreetMap · Corriger la carte{' '}
             <ArrowUpRight size={12} />
           </a>
         </div>

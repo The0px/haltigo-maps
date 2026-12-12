@@ -3,8 +3,11 @@ import { Timetable } from '../shared/metro'
 import type { Live, Network } from '../shared/types'
 import { nowSeconds } from '../shared/time'
 
+const session = new EventTarget()
+
 export async function api<T>(name: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api/' + name, {
+    redirect: 'manual',
     ...(body
       ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
       : {}),
@@ -13,6 +16,12 @@ export async function api<T>(name: string, body?: unknown, signal?: AbortSignal)
     if (err.name === 'AbortError') throw err
     throw new Error('Connexion indisponible. Réessaie dans un instant.')
   })
+  if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
+    session.dispatchEvent(new Event('expired'))
+    throw new Error('Reconnecte-toi pour actualiser les données.')
+  }
+  if (!response.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Le service est momentanément indisponible.')
   const value = await response.json()
   if (!response.ok) throw new Error(value.message || 'Service momentanément indisponible.')
   return value as T
@@ -36,6 +45,7 @@ export function useNetwork(now: number) {
   const [net, setNet] = useState<Network>()
   const [error, setError] = useState('')
   const [offline, setOffline] = useState(false)
+  const [needsLogin, setNeedsLogin] = useState(false)
   const [live, setLive] = useState<Live & { published: number }>()
   const [attempt, retry] = useState(0)
   useEffect(() => {
@@ -43,6 +53,12 @@ export function useNetwork(now: number) {
     let running = false,
       last = 0,
       stamp = 0
+    function expired() {
+      setNeedsLogin(true)
+      setOffline(true)
+      last = 0
+    }
+    session.addEventListener('expired', expired)
     async function load() {
       try {
         const network = await api<Network>('network', undefined, controller.signal)
@@ -61,7 +77,8 @@ export function useNetwork(now: number) {
       last = Date.now()
       try {
         const data = await api<Live & { published: number }>('live', undefined, controller.signal)
-        if (data.published > stamp && stamp) await load()
+        if (stamp && data.published > stamp) await load()
+        setNeedsLogin(false)
         setLive(data)
         setOffline(false)
       } catch {
@@ -75,6 +92,7 @@ export function useNetwork(now: number) {
     const timer = setInterval(update, 30000)
     document.addEventListener('visibilitychange', update)
     return () => {
+      session.removeEventListener('expired', expired)
       controller.abort()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', update)
@@ -82,7 +100,7 @@ export function useNetwork(now: number) {
   }, [attempt])
   const minute = Math.floor(now / 30)
   const timetable = useMemo(() => (net ? new Timetable(net, live, now) : undefined), [net, live, minute])
-  return { timetable, offline, error, retry: () => retry((a) => a + 1) }
+  return { timetable, offline, needsLogin, error, retry: () => retry((a) => a + 1) }
 }
 export function readStored<T>(key: string, initial: T): T {
   try {
