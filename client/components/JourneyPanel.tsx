@@ -53,7 +53,7 @@ function Loading() {
     </div>
   )
 }
-function WalkLeg({
+export function WalkLeg({
   path,
   from,
   to,
@@ -162,7 +162,7 @@ function StationChoice({
 }: Props & { optional?: boolean }) {
   const start = fields.origin
   if (!state.pair || !start || (walking && optional)) return null
-  const known = state.pair.start
+  const known = state.candidates ?? state.pair.start
   const pinned = start.station && (!line || tt.data.stations[start.station].lines.includes(line))
   if (optional && pinned) return null
   const others =
@@ -230,7 +230,7 @@ function WalkingGuide({ state, now, gpsError }: { state: RouteState; now: number
       <div>
         <strong>{p.message}</strong>
         <small>
-          {state.accessPoint?.station.name} ·{' '}
+          {state.accessPoint?.station.name && state.accessPoint.station.name + ' · '}
           {p.atStation
             ? 'à proximité'
             : meters(p.remaining) + ' · arrivée vers ' + clock(now + p.duration)}{' '}
@@ -259,7 +259,7 @@ function AccessOnly(props: Props) {
         <strong>{s.duration ? duration(s.duration) + ' à pied' : 'Déjà sur place'}</strong>
       </div>
       <StationChoice {...props} />
-      {details?.toStation && (
+      {details?.toStation && !state.atStation && (
         <WalkLeg
           path={details.toStation}
           from={fields.origin!.name}
@@ -400,7 +400,7 @@ export function JourneyPanel(props: Props) {
                 </span>
               </div>
             )}
-            {details?.toStation && (
+            {details?.toStation && !state.atStation && (
               <WalkLeg
                 path={details.toStation}
                 from={start.name}
@@ -512,7 +512,10 @@ export function JourneyPanel(props: Props) {
             </button>
           )}
           {first && !error && (
-            <button className={details?.toStation ? 'soft-btn' : 'primary'} onClick={() => board(first)}>
+            <button
+              className={details?.toStation && !state.atStation ? 'soft-btn' : 'primary'}
+              onClick={() => board(first)}
+            >
               <TramFront size={18} />
               {requiresPreview(first, now, preview)
                 ? 'Aperçu du suivi à bord'

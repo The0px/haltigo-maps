@@ -3,7 +3,14 @@ import { Bell, ChevronUp, Info, MapPin, Pause, Play, Radio, Star, X } from 'luci
 import { useNetwork, useClock, useStored } from './data'
 import { fresh, passage, type Timetable, type Departure, type Train, type Visit } from '../shared/metro'
 import type { Line, Station, Place, Walk } from '../shared/types'
-import { linePath, requiresPreview, type Ride } from '../shared/journey'
+import {
+  linePath,
+  requiresPreview,
+  refreshRide,
+  remainingJourney,
+  type Continuation,
+  type Ride,
+} from '../shared/journey'
 import { rideProgress, type Progress } from '../shared/tracking'
 import { clock, today } from '../shared/time'
 import type { Focus, Pin } from './map/MetroMap'
@@ -49,6 +56,8 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   const [recent, setRecent] = useState<Place[]>([])
   const [selected, setSelected] = useState<Ride>()
   const [simulation, setSimulation] = useState<number>()
+  const [continuation, setContinuation] = useState<Continuation>()
+  const [arrival, setArrival] = useState<Progress>()
   const [notice, setNotice] = useState('')
   const [requesting, setRequesting] = useState(false)
   const [walking, setWalking] = useState(false)
@@ -65,17 +74,12 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   const timed = onboard ? sim : preview !== null
   const station = tt.data.stations[stationId] ?? Object.values(tt.data.stations)[0]
   const connected = !offline && fresh(tt.live?.vehicles, now, 125) && !tt.live?.vehicles.error
-  const { fix, error: gpsError, retry } = useLocation(walking || (onboard && !sim))
+  const { fix, error: gpsError, retry } = useLocation(walking || (onboard && !sim && !arrival))
   const timeline = useMemo(() => tt.trains(at, timed), [tt, at, timed])
   const routeFields = walking && walkOrigin ? { ...fields, origin: walkOrigin } : fields
   const state = useRoutes(tt, preview ?? now, routeFields, line, inRoutes, margin, walking, fix)
-  const ride = useMemo(() => {
-    if (!selected) return
-    const run = tt.day(selected.run.date).find((r) => r.key === selected.run.key)
-    return run
-      ? { run, from: run.visits[selected.from.index], to: run.visits[selected.to.index] }
-      : selected
-  }, [tt, selected])
+  const ride = useMemo(() => refreshRide(tt, selected), [tt, selected])
+  const transfer = useMemo(() => refreshRide(tt, continuation?.next), [tt, continuation])
   const tracked = current === 'run' || onboard ? ride : undefined
   const train = tracked && timeline.find((t) => t.key === tracked.run.key)
   const visibleLine = tracked?.run.line ?? line
@@ -100,13 +104,28 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   const previous = useRef<Progress | undefined>(undefined)
   const progress =
     onboard && ride
-      ? rideProgress(tt, ride, at, fix, train?.observation, previous.current, sim)
+      ? (arrival ?? rideProgress(tt, ride, at, fix, train?.observation, previous.current, sim))
       : undefined
   useEffect(() => {
     previous.current = progress
-  }, [progress])
+    if (
+      !arrival &&
+      progress?.observed &&
+      progress.completed &&
+      ride &&
+      !ride.run.cancelled &&
+      !ride.to.skipped
+    )
+      setArrival(progress)
+  }, [progress, arrival, ride])
   const hasAlerts = useMemo(() => concerns(tt, now).length > 0, [tt])
-  useReroute(walking, fix, routeFields.origin, state.walkState?.source === 'off-route', setWalkOrigin)
+  useReroute(
+    walking && !state.atStation,
+    fix,
+    routeFields.origin,
+    state.walkState?.source === 'off-route',
+    setWalkOrigin,
+  )
 
   function push(p: Page) {
     setShowTime(false)
@@ -123,6 +142,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     follow(false)
     if (current === 'routes') setWalking(false)
     if (onboard) {
+      setArrival(undefined)
       setSimulation(undefined)
       window.speechSynthesis?.cancel()
     }
@@ -229,7 +249,11 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
       setRequesting(false)
     }
   }
-  function chooseRide(r: Ride) {
+  function routeAfter(r: Ride) {
+    return remainingJourney(r, state.selected, state.details?.fromStation, fields.destination?.name)
+  }
+  function chooseRide(r: Ride, after = routeAfter(r)) {
+    setContinuation(after)
     setSelected(r)
     setWalking(false)
     push('run')
@@ -254,12 +278,52 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   }
   function board(r: Ride) {
     const example = requiresPreview(r, now, preview !== null)
+    if (current !== 'run' || selected?.run.key !== r.run.key || selected.to.index !== r.to.index)
+      setContinuation(routeAfter(r))
+    setArrival(undefined)
     setSelected(r)
     setWalking(false)
     follow(true)
     setSimulation(example ? Math.max(passage(r.from, r.run), r.from.departure) : undefined)
     setFocus({ points: [r.from.station.coord], zoom: 16.3 })
     push('ride')
+  }
+  function finishRide(continueTrip = false) {
+    if (!ride) return
+    window.speechSynthesis?.cancel()
+    setArrival(undefined)
+    setSimulation(undefined)
+    setContinuation(undefined)
+    setSelected(undefined)
+    if (sim) {
+      if (continueTrip && transfer) {
+        follow(false)
+        setPlaying(false)
+        pages((h) => h.slice(0, -1).filter((p) => p !== 'run'))
+        chooseRide(transfer, { ...continuation, next: undefined })
+      } else back()
+      return
+    }
+    const stop = ride.to.station
+    home()
+    setStationId(stop.id)
+    setLocated(undefined)
+    setFocus(stationFocus(stop))
+    const origin = stationPlace(stop)
+    setFields({ origin, destination: continueTrip ? fields.destination : undefined })
+    if (continueTrip && transfer) {
+      setLine(undefined)
+      if (
+        transfer.run.cancelled ||
+        !transfer.from.board ||
+        !transfer.to.alight ||
+        now > transfer.from.departure + 30
+      ) {
+        state.selectStation('')
+        setNotice('La correspondance a changé. Recherche du prochain départ.')
+        push('routes')
+      } else chooseRide(transfer, { ...continuation, next: undefined })
+    }
   }
   function boardFocus(v?: Visit) {
     if (v) {
@@ -319,22 +383,25 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   ])
   const highlights = useMemo(() => {
     const paths: Highlight[] = []
-    if (tracked) paths.push(linePath(tt, tracked))
-    else if (current === 'routes') {
+    if (tracked) {
+      paths.push(linePath(tt, tracked))
+      if (!transfer && continuation?.walk) paths.push({ coords: continuation.walk.path })
+    } else if (current === 'routes') {
       for (const r of state.selected?.rides ?? []) paths.push(linePath(tt, r))
       if (state.details?.toStation) paths.push({ coords: state.details.toStation.path })
       if (state.details?.fromStation) paths.push({ coords: state.details.fromStation.path })
     }
     return paths
-  }, [tt, tracked, current, state.selected?.id, state.details])
+  }, [tt, tracked, current, state.selected?.id, state.details, continuation, transfer])
   const key = state.selected?.id ?? state.accessPoint?.station.id
   useEffect(() => {
     if (current !== 'routes' || !state.details || !state.accessPoint) return
     const points = highlights.flatMap((h) => h.coords)
     if (points.length && !walking) setFocus({ points, maxZoom: 16.7 })
-    if (points.length && walking && state.details.toStation) focusWalk(state.details.toStation)
+    if (walking && state.atStation) setFocus(stationFocus(state.accessPoint.station))
+    else if (points.length && walking && state.details.toStation) focusWalk(state.details.toStation)
     if (!points.length) setFocus(stationFocus(state.accessPoint.station))
-  }, [current, key, state.details?.key])
+  }, [current, key, state.details?.key, state.atStation])
   useEffect(() => {
     if (!progress || !following) return
     setFocus({ points: [progress.coord], zoom: 16.3 })
@@ -608,6 +675,14 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
                     ride={ride}
                     progress={progress}
                     preview={sim}
+                    transfer={transfer}
+                    lastWalk={!transfer ? continuation?.walk : undefined}
+                    destination={continuation?.destination}
+                    onWalk={(w) => {
+                      follow(false)
+                      focusWalk(w)
+                    }}
+                    finish={finishRide}
                     back={back}
                     playing={playing}
                     togglePlay={() => {

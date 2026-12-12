@@ -13,7 +13,7 @@ type Details = { toStation?: Walk; fromStation?: Walk; key: string }
 const empty = { start: [], end: [] }
 const none: Journey[] = []
 const message = (err: unknown) => (err instanceof Error ? err.message : 'Aucun chemin trouvé.')
-async function access(
+export async function access(
   tt: Timetable,
   place: Place,
   mode: 'from' | 'to',
@@ -28,6 +28,9 @@ async function access(
   const all = fixed ? [fixed] : tt.closest(place.coord, line, mode === 'from')
   if (!all.length) throw new Error('Aucune station disponible sur cette ligne.')
   const nearest = distance(place.coord, all[0].coord)
+  if (nearest < 19 && (fixed || place.source === 'gps' || place.source === 'pin')) {
+    return [{ station: all[0], distance: 0, duration: 0 }]
+  }
   const stops = all.filter((s) => distance(place.coord, s.coord) < nearest + 1600).slice(0, 7)
   const result = await api<(WalkSummary | null)[]>(
     'walk',
@@ -113,17 +116,22 @@ export function useRoutes(
     return () => signal.abort()
   }, [enabled, origin, destination, line, version, fixedId])
   const walkState = useMemo(
-    () => (walking && details?.toStation ? walkProgress(details.toStation, at, fix) : undefined),
-    [walking, details, at, fix],
+    () =>
+      walking
+        ? walkProgress(details?.toStation, at, fix, tt.data.stations[stationId]?.coord)
+        : undefined,
+    [walking, details, at, fix, tt.data, stationId],
   )
   const remaining = walkState?.source === 'gps' ? Math.ceil(walkState.duration / 15) * 15 : undefined
+  const atStation = walkState?.source === 'gps' && walkState.atStation
   const effective = useMemo(() => {
     if (!pair) return
     let start = stationId ? pair.start.filter((a) => a.station.id === stationId) : pair.start
     if (!start.length && !walking) start = pair.start
-    if (walking && remaining != null) start = start.map((a) => ({ ...a, duration: remaining }))
+    if (walking && remaining != null)
+      start = start.map((a) => ({ ...a, distance: atStation ? 0 : a.distance, duration: remaining }))
     return { ...pair, start }
-  }, [pair, stationId, remaining, walking])
+  }, [pair, stationId, remaining, walking, atStation])
   const tick = Math.floor(at / 15)
   const routes = useMemo(
     () => (!destination || !effective ? none : connections(tt, at, { ...effective, line, margin })),
@@ -133,8 +141,8 @@ export function useRoutes(
   const accessPoint = destination ? selected?.start : effective?.start[0]
   const departCoord = accessPoint?.station.coord
   const arriveCoord = selected?.end.station.coord
-  const startWalk = !!accessPoint?.duration || !!(walking && departCoord),
-    endWalk = !!selected?.end.duration
+  const startWalk = !!pair?.start.find((a) => a.station.id === accessPoint?.station.id)?.duration
+  const endWalk = !!selected?.end.duration
   const key = JSON.stringify([origin?.coord, departCoord, arriveCoord, destination?.coord])
   useEffect(() => {
     if (!enabled || !origin || !departCoord) return
@@ -156,7 +164,9 @@ export function useRoutes(
     return () => c.abort()
   }, [enabled, key, startWalk, endWalk, version])
   return {
-    pair,
+    pair: effective ?? pair,
+    candidates: pair?.start,
+    atStation,
     selected,
     accessPoint,
     routes,

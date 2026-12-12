@@ -2,7 +2,8 @@ import { describe, test, expect } from 'bun:test'
 import { walkProgress } from '../shared/walking'
 import { track } from '../shared/geo'
 import type { Walk, Coord } from '../shared/types'
-import { morning } from './network'
+import { morning, station, tt } from './network'
+import { access } from '../client/routing'
 
 const a: Coord = [4.44, 50.408]
 const b: Coord = [4.442, 50.408]
@@ -42,6 +43,28 @@ describe('Guidage à pied', () => {
   test('à la station, aucun temps de marche supplémentaire', () => {
     const p = walkProgress(walk, morning, fix(c))
     expect(p).toMatchObject({ source: 'gps', remaining: 0, duration: 0, atStation: true })
+  })
+  test('un quai décalé par rapport à l’entrée piétonne reste détecté', () => {
+    const underground: Coord = [4.443, 50.409]
+    const p = walkProgress(walk, morning, fix(underground), underground)
+    expect(p).toMatchObject({ source: 'gps', atStation: true, duration: 0 })
+    expect(walkProgress(undefined, morning, fix(underground), underground)).toEqual(
+      expect.objectContaining({ atStation: true }),
+    )
+  })
+  test('aucun appel piéton de zéro mètre sur le quai de Waterloo', async () => {
+    const s = station('Waterloo')
+    const controller = new AbortController()
+    controller.abort()
+    const p = await access(
+      tt,
+      { name: 'Ma position', coord: s.coord, source: 'gps', detail: '' },
+      'from',
+      'M2',
+      controller.signal,
+      s.id,
+    )
+    expect(p).toEqual([{ station: s, distance: 0, duration: 0 }])
   })
   test('aucun virage annoncé avec une position absente, périmée ou imprécise', () => {
     expect(walkProgress(walk, morning).source).toBe('waiting')

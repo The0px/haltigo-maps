@@ -2,7 +2,14 @@ import { describe, expect, test } from 'bun:test'
 import { serviceCalendar } from '../server/import'
 import { distance, inBelgium, track } from '../shared/geo'
 import { clock, hhmm, isoDay, localTime, plusDay, startOfService, today } from '../shared/time'
-import { connections, linePath, recentRides, requiresPreview } from '../shared/journey'
+import {
+  connections,
+  linePath,
+  recentRides,
+  requiresPreview,
+  remainingJourney,
+  refreshRide,
+} from '../shared/journey'
 import { fresh, passage, Timetable } from '../shared/metro'
 import {
   tt,
@@ -129,6 +136,21 @@ describe('Itinéraires', () => {
     expect(journey.rides[0].to.station.name).toBe('Waterloo')
     expect(journey.rides[1].from.departure - journey.rides[0].to.arrival).toBeGreaterThanOrEqual(150)
     expect(tt.closest(station('Soleilmont').coord, 'M2').every((s) => s.lines.includes('M2'))).toBe(true)
+  })
+  test('une correspondance reste rattachée au trajet choisi même après le départ du premier métro', () => {
+    const route = connections(tt, morning, {
+      ...waterloo,
+      line: undefined,
+      start: [access('Soleilmont')],
+    })[0]
+    const transfer = remainingJourney(route.rides[0], route)?.next
+    expect(transfer?.from.station.name).toBe('Waterloo')
+    expect(transfer?.run.line).toBe('M2')
+    const live = feeds()
+    live.updates.items.push({ date: day, trip: transfer!.run.trip.id, cancelled: true, stops: [] })
+    expect(refreshRide(new Timetable(network, live, morning), transfer)?.run.cancelled).toBe(true)
+    expect(remainingJourney(route.rides[1], route)?.next).toBeUndefined()
+    expect(remainingJourney({ ...route.rides[0], to: route.rides[0].from }, route)).toBeUndefined()
   })
   test('la marche sur les deux côtés et la marge comptent dans les horaires', () => {
     const req = { ...waterloo, start: [access('Tirou', 360)], end: [access('Fontaine', 300)] }

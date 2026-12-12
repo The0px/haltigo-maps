@@ -21,6 +21,8 @@ import { journeyNotice } from '../../shared/tracking'
 import { clock, meters, minutes } from '../../shared/time'
 import { notificationPermission, notify, useWakeLock } from '../location'
 import { Header } from './Common'
+import { WalkLeg } from './JourneyPanel'
+import type { Walk } from '../../shared/types'
 import { RunTitle, StopList } from './RunPanel'
 import { passage, type Visit } from '../../shared/metro'
 
@@ -38,6 +40,11 @@ type Props = {
   retry: () => void
   focus: (v?: Visit) => void
   following: boolean
+  transfer?: Ride
+  lastWalk?: Walk
+  destination?: string
+  onWalk: (w: Walk) => void
+  finish: (continueTrip?: boolean) => void
 }
 export function RidePanel({
   ride,
@@ -53,6 +60,11 @@ export function RidePanel({
   retry,
   focus,
   following,
+  transfer,
+  lastWalk,
+  destination,
+  onWalk,
+  finish,
 }: Props) {
   const { run, from, to } = ride
   const [notifications, setNotifications] = useState(false)
@@ -61,7 +73,9 @@ export function RidePanel({
   const [mode, setMode] = useState<'all' | 'arrival'>('all')
   const [error, setError] = useState('')
   const sent = useRef(new Set<string>())
-  const awake = useWakeLock(!preview && keepAwake)
+  const arrived = p.completed && p.observed && !run.cancelled && !to.skipped
+  const finished = arrived || (preview && p.completed)
+  const awake = useWakeLock(!preview && !arrived && keepAwake)
   const lost =
     p.source === 'outside' || p.source === 'lost' || p.source === 'conflict' || p.source === 'waiting'
   const approaching = p.remaining === 1 && !lost
@@ -141,7 +155,7 @@ export function RidePanel({
       >
         <div className="progress-source">
           {p.observed ? <Radio size={14} /> : lost ? <TriangleAlert size={14} /> : <Clock3 size={14} />}
-          {reason}
+          {arrived ? 'Arrivée détectée · ' + clock(p.measured) : reason}
         </div>
         {warning ? (
           <>
@@ -228,7 +242,21 @@ export function RidePanel({
         </div>
       )}
       <div className="content-scroll tracking-scroll">
-        {preview ? (
+        {finished && !transfer && lastWalk && destination && (
+          <WalkLeg
+            path={lastWalk}
+            from={to.station.name}
+            to={destination}
+            focus={onWalk}
+            active={false}
+          />
+        )}
+        {arrived ? (
+          <p className="hint">
+            Suivi GPS terminé.{' '}
+            {transfer ? 'La suite du trajet est disponible ci-dessous.' : 'Tu peux fermer cette page.'}
+          </p>
+        ) : preview ? (
           <p className="hint">
             Sélectionne un arrêt ou lance la lecture accélérée. GPS et notifications désactivés pendant
             cet aperçu.
@@ -297,6 +325,7 @@ export function RidePanel({
           visits={stops}
           line={run.line}
           highlight={lost ? undefined : (p.current?.index ?? p.next?.index)}
+          autoScroll={!finished || !lastWalk}
           passed={p.current?.index ?? p.next?.index}
           select={(v) => {
             if (preview) seek(v.index === to.index ? to.arrival : Math.max(passage(v, run), v.departure))
@@ -305,7 +334,18 @@ export function RidePanel({
         />
       </div>
       <div className="bottom-actions">
-        <button className="soft-btn" onClick={back}>
+        {finished && transfer && (
+          <button className="primary" onClick={() => finish(true)}>
+            {transfer.run.cancelled ||
+            !transfer.from.board ||
+            !transfer.to.alight ||
+            (!preview && now > transfer.from.departure + 30)
+              ? 'Recalculer la correspondance'
+              : 'Correspondance · ' + transfer.run.line + ' à ' + clock(transfer.from.departure)}
+            <ChevronRight size={17} />
+          </button>
+        )}
+        <button className="soft-btn" onClick={arrived ? () => finish() : back}>
           {preview ? (
             <>
               <X size={16} />
@@ -314,7 +354,7 @@ export function RidePanel({
           ) : (
             <>
               <Navigation size={17} />
-              Terminer le suivi
+              {arrived ? 'Retour à la carte' : 'Terminer le suivi'}
             </>
           )}
         </button>

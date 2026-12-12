@@ -1,4 +1,4 @@
-import type { Line, Station, WalkSummary } from './types'
+import type { Line, Station, Walk, WalkSummary } from './types'
 import type { Timetable, Run, Visit } from './metro'
 
 export type Access = WalkSummary & { station: Station }
@@ -115,6 +115,31 @@ export function connections(
     })
     .slice(0, 6)
 }
+export type Continuation = { next?: Ride; walk?: Walk; destination?: string }
+export function remainingJourney(
+  ride: Ride,
+  journey?: Journey,
+  walk?: Walk,
+  destination?: string,
+): Continuation | undefined {
+  if (!journey) return
+  const i = journey.rides.findIndex(
+    (leg) => leg.run.key === ride.run.key && leg.to.index === ride.to.index,
+  )
+  if (i === -1) return
+  return { next: journey.rides[i + 1], walk, destination }
+}
+
+export function refreshRide(tt: Timetable, ride?: Ride) {
+  if (!ride) return
+  const run = tt.day(ride.run.date).find((r) => r.key === ride.run.key)
+  if (!run) return ride
+  const from = run.visits[ride.from.index],
+    to = run.visits[ride.to.index]
+  if (from?.station.id !== ride.from.station.id || to?.station.id !== ride.to.station.id) return ride
+  return { run, from, to }
+}
+
 export function requiresPreview(ride: Ride, now: number, preview: boolean) {
   return preview || now < ride.from.departure - 600 || now > ride.to.arrival + 120
 }

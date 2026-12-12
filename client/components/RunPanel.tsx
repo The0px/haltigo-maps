@@ -11,23 +11,29 @@ export function StopList({
   passed,
   line,
   select,
+  autoScroll = true,
 }: {
   visits: Visit[]
   highlight?: number
   passed?: number
   line: string
   select?: (v: Visit) => void
+  autoScroll?: boolean
 }) {
   const active = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!active.current) return
     const root = active.current.closest('.content-scroll')
     if (!root) return
+    if (!autoScroll) {
+      root.scrollTop = 0
+      return
+    }
     const node = active.current.getBoundingClientRect(),
       display = root.getBoundingClientRect()
     if (node.bottom > display.bottom || node.top < display.top)
       root.scrollTop += node.top - display.top - 65
-  }, [highlight])
+  }, [highlight, autoScroll])
   return (
     <div className="stops" style={{ '--route': color(line) } as React.CSSProperties}>
       {visits.map((v) => (

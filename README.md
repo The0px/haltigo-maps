@@ -37,7 +37,7 @@ Le serveur écoute uniquement sur l’adresse locale `127.0.0.1`. Sur un télép
 
 La position de l’appareil est prioritaire. Si elle est trop ancienne ou trop imprécise, MyTEC peut utiliser la dernière position cohérente de la même course TEC. Le panneau indique la source. Une estimation horaire seule ne déclenche jamais une alerte d’arrêt. Les **notifications** et les **annonces vocales** s’activent pendant le suivi réel. Choisis chaque arrêt ou les rappels avant et à l’arrivée.
 
-La précision varie selon l’appareil. Un Mac peut ne fournir qu’une localisation approximative par Wi-Fi. Un tunnel peut couper le GPS et les données de la rame. Les arrêts peuvent alors être manqués. Vérifie les annonces à bord. Garde la page visible, car un onglet en arrière-plan ou un écran verrouillé peut suspendre le suivi et les alertes. Le site demande le maintien de l’écran allumé si le navigateur le permet.
+La précision varie selon l’appareil. Un Mac peut ne fournir qu’une localisation approximative par Wi-Fi. Un tunnel peut couper le GPS et les données de la rame. Les arrêts peuvent alors être manqués. Vérifie les annonces à bord. Garde la page visible, car un onglet en arrière-plan ou un écran verrouillé peut suspendre le suivi et les alertes. Le site demande le maintien de l’écran allumé si le navigateur le permet. Dès qu’une position de l’appareil ou de ta rame confirme la station de descente, le suivi GPS s’arrête. Si le trajet prévoit une correspondance ou un dernier tronçon à pied, tu peux le consulter à l’arrivée.
 
 ## Accès aux données
 

@@ -63,7 +63,9 @@ export function useLocation(enabled: boolean) {
           setError('')
         },
         (e) => {
-          if (alive) setError(reason(e))
+          if (!alive) return
+          if (e.code === 1) setFix(undefined)
+          setError(reason(e))
         },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 16000 },
       )
