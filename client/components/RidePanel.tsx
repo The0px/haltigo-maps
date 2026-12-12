@@ -11,6 +11,7 @@ import {
   Pause,
   Play,
   Radio,
+  Spline,
   TriangleAlert,
   Volume2,
   X,
@@ -33,6 +34,7 @@ type Props = {
   at: number
   preview: boolean
   playing: boolean
+  curves: number[]
   togglePlay: () => void
   seek: (time: number) => void
   back: () => void
@@ -53,6 +55,7 @@ export function RidePanel({
   at,
   preview,
   playing,
+  curves,
   togglePlay,
   seek,
   back,
@@ -67,6 +70,8 @@ export function RidePanel({
   finish,
 }: Props) {
   const { run, from, to } = ride
+  const nextCurve = curves.find((t) => t > at)
+  const time = clock(at) + ':' + String(Math.floor(at) % 60).padStart(2, '0')
   const [notifications, setNotifications] = useState(false)
   const [voice, setVoice] = useState(false)
   const [keepAwake, setKeepAwake] = useState(true)
@@ -236,9 +241,21 @@ export function RidePanel({
             value={at}
             onChange={(e) => seek(Number(e.target.value))}
             aria-label="Avancer dans le trajet"
-            aria-valuetext={clock(at)}
+            aria-valuetext={time}
           />
-          <b>{clock(at)}</b>
+          <b>{time}</b>
+          {curves.length > 0 && (
+            <button
+              type="button"
+              className="next-curve"
+              title={nextCurve ? 'Voir le prochain virage' : 'Revoir le premier virage'}
+              aria-label={nextCurve ? 'Virage suivant' : 'Premier virage'}
+              onClick={() => seek(nextCurve ?? curves[0])}
+            >
+              <Spline size={15} />
+              <span>{nextCurve ? 'Virage suivant' : 'Premier virage'}</span>
+            </button>
+          )}
         </div>
       )}
       <div className="content-scroll tracking-scroll">

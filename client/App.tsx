@@ -14,6 +14,8 @@ import {
 import { rideProgress, type Progress } from '../shared/tracking'
 import { clock, today } from '../shared/time'
 import type { Focus, Pin } from './map/MetroMap'
+import { buildRails, railOffset } from './map/railNetwork'
+import { previewCurves, targetPose } from './map/motion'
 import type { Highlight } from './map/rails'
 import { Board } from './components/Board'
 import { TimeChip } from './components/Common'
@@ -32,10 +34,12 @@ const MetroMap = lazy(() => import('./map/MetroMap').then((m) => ({ default: m.M
 type Page = 'home' | 'timetable' | 'stations' | 'saved' | 'run' | 'routes' | 'ride' | 'traffic' | 'about'
 const isMobile = () => window.matchMedia('(max-width:760px)').matches
 const homeFocus: Focus = { points: [], home: true }
-const stationFocus = (s: Station): Focus => ({ points: [s.coord], zoom: 15.8 })
+const previewTick = 500
 const reduce = (a: string[], id: string) => (a.includes(id) ? a.filter((s) => s !== id) : [id, ...a])
 
 function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boolean }) {
+  const rails = useMemo(() => buildRails(tt), [tt.data])
+  const stationFocus = (s: Station): Focus => ({ points: [rails.station(s)], zoom: 15.8 })
   const [line, setLine] = useState<Line>()
   const preferredStation =
     Object.values(tt.data.stations).find((s) => s.name === 'Palais') ??
@@ -106,6 +110,15 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     onboard && ride
       ? (arrival ?? rideProgress(tt, ride, at, fix, train?.observation, previous.current, sim))
       : undefined
+  const track = ride && rails.tracks[ride.run.trip.pattern]
+  const curves = useMemo(
+    () => (sim && ride && track ? previewCurves(tt, ride, track) : []),
+    [sim, ride, track, tt],
+  )
+  const followPoint =
+    progress && track && (progress.source === 'preview' || progress.source === 'timetable')
+      ? track.path.at(railOffset(track, progress.offset))
+      : progress?.coord
   useEffect(() => {
     previous.current = progress
     if (
@@ -225,9 +238,9 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     setPinBackup(focus)
   }
   async function gps(field?: Field) {
-    if (onboard && progress) {
+    if (onboard && followPoint) {
       follow(true)
-      setFocus({ points: [progress.coord], zoom: 16.5 })
+      setFocus({ points: [followPoint], zoom: 16.5 })
       return
     }
     if (requesting) return
@@ -258,7 +271,9 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     setWalking(false)
     push('run')
     const t = timeline.find((t) => t.key === r.run.key)
-    setFocus(t ? { points: [t.position], zoom: 16.6 } : { points: linePath(tt, r).coords })
+    setFocus(
+      t ? { points: [targetPose(t, rails).coord], zoom: 16.6 } : { points: linePath(rails, r).coords },
+    )
   }
   function depart(d: Departure) {
     chooseRide({ run: d.run, from: d.visit, to: d.run.visits.at(-1)! })
@@ -267,7 +282,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     if (onboard || picking) return
     if (!t.run) {
       setNotice('Rame ' + t.line + ' · horaires de cette course indisponibles.')
-      setFocus({ points: [t.position], zoom: 16 })
+      setFocus({ points: [targetPose(t, rails).coord], zoom: 16 })
       return
     }
     const index = Math.min(
@@ -285,7 +300,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     setWalking(false)
     follow(true)
     setSimulation(example ? Math.max(passage(r.from, r.run), r.from.departure) : undefined)
-    setFocus({ points: [r.from.station.coord], zoom: 16.3 })
+    setFocus({ points: [rails.station(r.from.station)], zoom: 16.3 })
     push('ride')
   }
   function finishRide(continueTrip = false) {
@@ -331,7 +346,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
       setFocus(stationFocus(v.station))
       return
     }
-    const point = progress?.coord ?? train?.position
+    const point = followPoint ?? train?.position
     if (point) {
       follow(onboard)
       setFocus({ points: [point], zoom: 16.5 })
@@ -384,10 +399,10 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
   const highlights = useMemo(() => {
     const paths: Highlight[] = []
     if (tracked) {
-      paths.push(linePath(tt, tracked))
+      paths.push(linePath(rails, tracked))
       if (!transfer && continuation?.walk) paths.push({ coords: continuation.walk.path })
     } else if (current === 'routes') {
-      for (const r of state.selected?.rides ?? []) paths.push(linePath(tt, r))
+      for (const r of state.selected?.rides ?? []) paths.push(linePath(rails, r))
       if (state.details?.toStation) paths.push({ coords: state.details.toStation.path })
       if (state.details?.fromStation) paths.push({ coords: state.details.fromStation.path })
     }
@@ -403,9 +418,9 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     if (!points.length) setFocus(stationFocus(state.accessPoint.station))
   }, [current, key, state.details?.key, state.atStation])
   useEffect(() => {
-    if (!progress || !following) return
-    setFocus({ points: [progress.coord], zoom: 16.3 })
-  }, [!!progress, progress?.coord[0], progress?.coord[1], following])
+    if (!followPoint || !following) return
+    setFocus({ points: [followPoint], zoom: 16.3 })
+  }, [!!followPoint, followPoint?.[0], followPoint?.[1], following])
   useEffect(() => {
     sidebar.current?.scrollTo(0, 0)
   }, [current, active, compact])
@@ -418,7 +433,7 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
     const id = setInterval(() => {
       if (sim && ride) setSimulation((t) => Math.min((t ?? ride.from.departure) + 5, ride.to.arrival))
       else setPreview((a) => (a ? a + 2 : null))
-    }, 500)
+    }, previewTick)
     return () => clearInterval(id)
   }, [playing, sim, ride, sim && ride && at >= ride.to.arrival])
   useEffect(() => {
@@ -498,7 +513,8 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
           station={currentStop}
           train={tracked?.run.key}
           focus={focus}
-          animate={!timed || playing}
+          rails={rails}
+          interval={timed ? (playing ? previewTick : 0) : 1000}
           compact={compact}
           panel={fullPage}
           end={destinationId}
@@ -685,12 +701,14 @@ function Home({ tt, now, offline }: { tt: Timetable; now: number; offline: boole
                     finish={finishRide}
                     back={back}
                     playing={playing}
+                    curves={curves}
                     togglePlay={() => {
                       if (at >= ride.to.arrival)
                         setSimulation(Math.max(passage(ride.from, ride.run), ride.from.departure))
                       setPlaying(!playing)
                     }}
                     seek={(t) => {
+                      follow(true)
                       setPlaying(false)
                       setSimulation(t)
                     }}

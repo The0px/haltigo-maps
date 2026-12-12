@@ -1,6 +1,6 @@
 # MyTEC · Métro de Charleroi
 
-MyTEC fonctionne sur ton Mac à l’adresse [127.0.0.1:4173](http://127.0.0.1:4173/). Il affiche le réseau sur une carte 3D, compare les chemins à pied jusqu’aux stations et suit une course arrêt par arrêt. Le dépôt GitHub privé contient le code et un extrait public des horaires. Il n’héberge aucun site.
+MyTEC fonctionne sur ton Mac à l’adresse [127.0.0.1:4173](http://127.0.0.1:4173/). Il affiche le réseau sur une carte 3D, compare les chemins à pied jusqu’aux stations et suit une course arrêt par arrêt. Le dépôt GitHub privé contient le code, un extrait public des horaires et les données cartographiques locales nécessaires aux trajets. Il n’héberge aucun site.
 
 ## Démarrer
 
@@ -15,21 +15,22 @@ bun start
 
 Sur macOS, l’installation prépare le lanceur local à partir de `MyTEC.command.in`. La commande `bun run launcher` permet de le recréer.
 
-Le serveur écoute uniquement sur l’adresse locale `127.0.0.1`. Sur un téléphone, cette adresse désigne le téléphone lui-même. Aucun accès réseau, tunnel public ou déploiement n’est configuré. Internet reste nécessaire pour le fond de carte, le direct, les adresses et la marche.
+Le serveur écoute uniquement sur l’adresse locale `127.0.0.1`. Sur un téléphone, cette adresse désigne le téléphone lui-même. Aucun accès réseau, tunnel public ou déploiement n’est configuré. Internet reste nécessaire pour le fond de carte, le direct, la recherche d’adresses et les chemins hors de la zone de marche locale.
 
 ## Utilisation
 
 - **Préparer le départ.** Saisis une adresse en Belgique, un lieu ou une station. Tu peux aussi choisir un point sur la carte ou autoriser ta localisation. Clique sur **M2** pour imposer cette ligne. Avec une adresse de départ seule, **Trouver ma station** compare les accès à pied. Avec une arrivée, **Calculer l’itinéraire** inclut la marche, le métro et la marche finale. En mode **Toutes**, une correspondance est possible.
 - **Choisir la station de départ.** Pour une adresse, choisis la station de montée dans la liste si tu préfères un autre arrêt. L’application utilise les temps de marche calculés sur les rues. Elle prévoit une minute de marge par défaut, réglable de zéro à cinq minutes. **Démarrer la marche** revient à l’heure actuelle et actualise les indications avec la position de l’appareil.
 - **Consulter les horaires.** Choisis une station sur la carte ou dans le panneau. **Tous les horaires** donne accès aux deux sens, aux jours publiés et aux passages déjà partis. Les étoiles enregistrent des stations favorites. La cloche affiche les perturbations par ligne et les suppressions annoncées.
-- **Explorer la carte.** Clique sur une rame pour voir sa course et choisir où descendre. Les badges avec un point désignent les positions transmises par LETEC. Les autres rames sont positionnées par interpolation sur les tracés, avec les corrections horaires disponibles. Le bouton 2D/3D change l’inclinaison. La boussole recentre la carte.
+- **Explorer la carte.** Clique sur une rame pour voir sa course et choisir où descendre. Les badges avec un point désignent les positions transmises par LETEC. Les autres rames sont positionnées par interpolation sur les tracés, avec les corrections horaires disponibles. Les deux caisses pivotent autour du soufflet. Les bogies s’orientent selon la courbure de la voie. Le bouton 2D/3D change l’inclinaison. La boussole recentre la carte.
 - **Revenir au direct.** Le sélecteur d’heure utilise l’heure de Bruxelles. Hors service, un aperçu du prochain matin est proposé. **Direct** revient au présent. Les positions en aperçu proviennent des horaires. Le bouton de lecture anime l’aperçu.
 
 ### Essayer Waterloo → Fontaine
 
 1. Choisis les **stations** Waterloo et Fontaine puis la ligne **M2**.
 2. Choisis un matin couvert par le calendrier et lance le calcul. Pour l’extrait inclus, le dimanche 13 décembre 2026 à 08 h 15 donne un départ de Waterloo à 08 h 36 et une arrivée prévue à Fontaine à 08 h 55, sous réserve de modification par le TEC.
-3. Dans **Aperçu du suivi à bord**, choisis **Leernes**. Le panneau indique Paradis comme prochain arrêt, puis invite à se préparer à descendre à Fontaine. La lecture accélérée et le curseur permettent de vérifier chaque étape sans autoriser la localisation.
+3. Ouvre **Aperçu du suivi à bord**, puis clique sur **Virage suivant**. Pour le départ indiqué, le premier virage est à 08:36:08 et le second à 08:36:53. Utilise la lecture ou les flèches du clavier sur le curseur pour observer le passage du tram seconde par seconde. Une fois le dernier virage passé, **Premier virage** revient au début de la sélection.
+4. Choisis **Leernes**. Le panneau indique Paradis comme prochain arrêt, puis invite à se préparer à descendre à Fontaine. La lecture accélérée et le curseur permettent de vérifier chaque étape sans autoriser la localisation.
 
 ### Suivre un vrai trajet
 
@@ -50,7 +51,9 @@ Le serveur vérifie périodiquement la version de l’archive GTFS et conserve l
 ## Vie privée et limites
 
 - Seuls les identifiants des stations favorites et la marge de correspondance à pied sont conservés dans le navigateur. Les recherches récentes restent en mémoire pendant la session. MyTEC n’enregistre pas de trace GPS sur disque.
-- Le texte de la recherche d’adresse est transmis aux services [ICAR du SPW](https://geoportail.wallonie.be/servicesweb-traitement) et [Photon](https://github.com/komoot/photon). Le calcul de marche transmet les coordonnées nécessaires à [OSRM, hébergé par FOSSGIS](https://routing.openstreetmap.de/about.html). Les résultats sont temporairement mis en mémoire sur le Mac. La recherche d’itinéraires à pied est limitée aux alentours du réseau, à 60 km maximum.
+- Le texte de la recherche d’adresse est transmis aux services [ICAR du SPW](https://geoportail.wallonie.be/servicesweb-traitement) et [Photon](https://github.com/komoot/photon). Le serveur calcule les chemins à pied sur le Mac dans la région de Charleroi. Si le réseau local de rues ne permet pas le calcul, les coordonnées nécessaires sont envoyées à [OSRM, hébergé par FOSSGIS](https://routing.openstreetmap.de/about.html). Les résultats restent temporairement en mémoire sur le Mac. La recherche d’itinéraires à pied est limitée à 60 km des stations.
+- Les durées de marche sont estimées à partir des distances sur les voies piétonnes, avec une allure plus lente dans les escaliers. Les travaux, les accès fermés et les chemins privés peuvent être mal renseignés. Le détail de marche précise si le chemin commence ou se termine à plus de 30 m du point choisi. Si un tracé détaillé manque après le calcul des durées, les horaires et le reste du trajet restent visibles.
+- Les voies visibles utilisent les courbes d’OpenStreetMap lorsque le parcours correspond aux stations et au sens publiés par le TEC. Un trajet inconnu utilise la trace GTFS. Les rames sont agrandies selon le zoom et leur articulation est une simulation. Un relevé cohérent proche de la voie est replacé dessus pour le dessin. Une position incohérente ou trop éloignée est affichée telle quelle. Les mesures GPS utilisées pour le suivi des arrêts restent inchangées.
 - Le suivi à bord est calculé dans le navigateur. [OpenFreeMap](https://openfreemap.org/) reçoit les requêtes des tuiles des zones consultées. Les indications de marche dépendent des chemins cartographiés et peuvent s’arrêter à proximité d’une entrée de station.
 - Certaines perturbations décrites uniquement en texte demandent de consulter l’avis LETEC. Les courses identifiées comme supprimées et les arrêts signalés non desservis sont exclus du calcul.
 
@@ -66,8 +69,21 @@ Le serveur vérifie périodiquement la version de l’archive GTFS et conserve l
 
 L’interface utilise React, MapLibre GL et Three.js. Le serveur Bun extrait le GTFS, normalise les trois flux GTFS-RT et effectue les recherches de lieux et de trajets piétons. Les calculs de calendrier, d’itinéraire et de progression sont partagés dans `shared/`.
 
+### Actualiser les rues et les voies
+
+Les deux extraits cartographiques sont fournis. Le lancement ordinaire utilise uniquement Bun. Pour les régénérer, télécharge [l’extrait francophone de Wallonie](https://download.openstreetmap.fr/extracts/europe/belgium/wallonia_french_community.osm.pbf) dans `.cache/wallonie.osm.pbf`. Utilise ensuite [uv](https://docs.astral.sh/uv/) pour exécuter l’importateur hors ligne avec le paquet Python pyosmium.
+
+```sh
+uv run --no-project --with osmium==4.4.0 python server/extract_osm.py .cache/wallonie.osm.pbf
+bun run check
+```
+
+Le script extrait les itinéraires ferroviaires M2, M3 et M4 dans les deux sens et les chemins piétons entre 4,17° et 4,62° E et entre 50,33° et 50,55° N. Il exclut notamment les autoroutes, les voies interdites aux piétons et les tronçons isolés. Le calcul conserve les identifiants distincts des intersections et les sens uniques piétons. Vérifie les relations dans le script si le réseau change. Relance le serveur après l’import.
+
 ## Crédits
 
 [LETEC · Open Data](https://data.belgianmobility.io/fr/data.html?agency=tec) · 12 décembre 2026 · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). MyTEC filtre les données du métro, regroupe les quais, simplifie les libellés, combine les horaires et calcule les positions estimées. Application personnelle indépendante de LETEC.
 
-Cartographie et itinéraires © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright), avec [OpenMapTiles](https://openmaptiles.org/), OpenFreeMap et OSRM. Modèle de rame 3D réalisé pour MyTEC.
+Voies et chemins © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright). Les bases dérivées `data/rails.json` et `data/foot.json.gz` sont disponibles sous [licence ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Elles sont issues de [l’extrait de Wallonie d’OpenStreetMap France](https://download.openstreetmap.fr/extracts/europe/belgium/) récupéré le 12 décembre 2026.
+
+Fond de carte avec [OpenMapTiles](https://openmaptiles.org/) et OpenFreeMap. Calcul de marche distant avec OSRM. Modèle de rame 3D réalisé pour MyTEC.

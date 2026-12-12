@@ -148,19 +148,28 @@ export function useRoutes(
     if (!enabled || !origin || !departCoord) return
     const c = new AbortController()
     setDetailError('')
-    Promise.all([
+    Promise.allSettled([
       startWalk ? route(origin.coord, departCoord, c.signal) : undefined,
       destination && arriveCoord && endWalk
         ? route(arriveCoord, destination.coord, c.signal)
         : undefined,
-    ])
-      .then(([toStation, fromStation]) => {
-        if (c.signal.aborted) return
-        setDetails({ toStation, fromStation, key })
+    ]).then(([toStation, fromStation]) => {
+      if (c.signal.aborted) return
+      setDetails({
+        toStation: toStation.status === 'fulfilled' ? toStation.value : undefined,
+        fromStation: fromStation.status === 'fulfilled' ? fromStation.value : undefined,
+        key,
       })
-      .catch((e) => {
-        if (!c.signal.aborted) setDetailError(message(e))
-      })
+      const missing =
+        toStation.status === 'rejected' && fromStation.status === 'rejected'
+          ? 'Les deux chemins à pied sont indisponibles'
+          : toStation.status === 'rejected'
+            ? 'Le chemin à pied vers la station est indisponible'
+            : fromStation.status === 'rejected'
+              ? 'Le chemin à pied depuis la station est indisponible'
+              : ''
+      setDetailError(missing ? missing + '. Les durées de marche sont incluses.' : '')
+    })
     return () => c.abort()
   }, [enabled, key, startWalk, endWalk, version])
   return {
@@ -175,11 +184,9 @@ export function useRoutes(
     details: details?.key === key || walking ? details : undefined,
     selectJourney: setJourneyId,
     selectStation,
-    error: error || detailError,
-    loading:
-      !error &&
-      !detailError &&
-      (!pair || (!!accessPoint && details?.key !== key && !(walking && details))),
+    error,
+    detailError,
+    loading: !error && (!pair || (!!accessPoint && details?.key !== key && !(walking && details))),
     retry: () => {
       setError('')
       setDetailError('')

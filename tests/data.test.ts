@@ -4,7 +4,7 @@ import { createDecoder } from '../server/live'
 import { icarPlace, photonPlace, walk, walkSeconds } from '../server/places'
 import { stationOptions } from '../client/components/Planner'
 import { cityStyle } from '../client/map/style'
-import { railSections } from '../client/map/rails'
+import { buildRails } from '../client/map/railNetwork'
 import { concerns, concernsRide } from '../shared/alerts'
 import { stepText } from '../shared/journey'
 import { Timetable } from '../shared/metro'
@@ -139,7 +139,7 @@ describe('Carte, adresses et marche', () => {
     expect(style.layers.some((v) => v.type === 'fill-extrusion')).toBe(true)
   })
   test('les tronçons partagés ne sont tracés qu’une fois par ligne', () => {
-    const rails = railSections(tt)
+    const rails = buildRails(tt).sections
     expect(rails.every((r) => new Set(r.lines).size === r.lines.length && r.coords.length > 1)).toBe(
       true,
     )

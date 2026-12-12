@@ -10,6 +10,15 @@ function eastWest(a: Coord, b: Coord) {
 }
 export const distance = (a: Coord, b: Coord) => Math.hypot(eastWest(a, b), b[1] - a[1]) * 111195
 export const bearing = (a: Coord, b: Coord) => Math.atan2(eastWest(a, b), b[1] - a[1]) / rad
+/** Signed, shortest rotation between two compass bearings, in degrees. */
+export const turnAngle = (from: number, to: number) => ((((to - from) % 360) + 540) % 360) - 180
+export function move(p: Coord, angle: number, meters: number): Coord {
+  return [
+    p[0] + (Math.sin(angle * rad) * meters) / (111195 * Math.cos(p[1] * rad)),
+    p[1] + (Math.cos(angle * rad) * meters) / 111195,
+  ]
+}
+
 export const inBelgium = (p: unknown): p is Coord =>
   Array.isArray(p) &&
   p.length === 2 &&

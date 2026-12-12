@@ -102,6 +102,9 @@ export function WalkLeg({
             <LocateFixed size={14} />
             Voir le chemin sur la carte
           </button>
+          {path.startGap != null && path.startGap > 30 && (
+            <p className="hint">Le chemin commence à {meters(path.startGap)} du point de départ.</p>
+          )}
           <ol>
             {path.steps.map((s, i) => (
               <li aria-current={gps?.index === i ? 'step' : undefined} key={i}>
@@ -110,13 +113,19 @@ export function WalkLeg({
               </li>
             ))}
           </ol>
+          {path.endGap != null && path.endGap > 30 && (
+            <p className="hint">
+              Le chemin s’arrête à {meters(path.endGap)} du point d’arrivée. Vérifie l’accès sur place.
+            </p>
+          )}
           <a
             className="walking-credit"
             href="https://www.openstreetmap.org/fixthemap"
             target="_blank"
             rel="noreferrer"
           >
-            OSRM · © OpenStreetMap · Corriger la carte <ArrowUpRight size={12} />
+            {path.source === 'local' ? 'Calcul local' : 'OSRM'} · © OpenStreetMap · Corriger la carte{' '}
+            <ArrowUpRight size={12} />
           </a>
         </div>
       )}
@@ -343,6 +352,17 @@ export function JourneyPanel(props: Props) {
         {walking && <WalkingGuide {...{ state, now, gpsError }} />}
         {dest && <DirectionRow a={start} b={dest} />}
         {(dest || error) && <StationChoice {...props} optional />}
+        {!error && !loading && state.detailError && (
+          <div className="note warning" role="status">
+            <TriangleAlert size={18} />
+            <span>
+              {state.detailError}
+              <button type="button" className="text-button" onClick={state.retry}>
+                Réessayer la marche
+              </button>
+            </span>
+          </div>
+        )}
         {recent.length > 0 && (
           <div className="recent-rides">
             <strong>Déjà à bord ?</strong>

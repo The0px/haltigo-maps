@@ -1,0 +1,114 @@
+import { describe, expect, test } from 'bun:test'
+import { FootGraph, localWalk, type StreetData } from '../server/foot'
+import { walk } from '../server/places'
+import { distance, track } from '../shared/geo'
+import { connections } from '../shared/journey'
+import type { Coord, Walk, WalkSummary } from '../shared/types'
+import { morning, tt, network, station } from './network'
+
+const place: Coord = [4.4446, 50.4116],
+  square: Coord = [4.32023, 50.403012]
+function graph(ways: StreetData['ways']) {
+  return new FootGraph({
+    bounds: [4, 50, 5, 51],
+    nodes: [
+      [4400000, 50400000],
+      [4402000, 50400000],
+      [4402000, 50401000],
+      [4400000, 50401000],
+      [4401000, 50399500],
+      [4401000, 50400500],
+    ],
+    ways,
+  })
+}
+function detailed(result: Walk | (WalkSummary | null)[] | undefined) {
+  if (!result || Array.isArray(result)) throw Error('Chemin piéton local attendu')
+  return result
+}
+function table(result: Walk | (WalkSummary | null)[] | undefined) {
+  if (!Array.isArray(result)) throw Error('Durées attendues')
+  return result
+}
+
+describe('Calcul local sur les chemins piétons', () => {
+  test('reproduction avec deux adresses et la ligne M2 imposée sans appel réseau', async () => {
+    async function access(origin: Coord, mode: 'from' | 'to') {
+      const list = tt.closest(origin, 'M2', mode === 'from').slice(0, 7)
+      const result = table(await localWalk({ origin, mode, points: list.map((s) => s.coord) }))
+      return result.flatMap((leg, i) => (leg ? [{ station: list[i], ...leg }] : []))
+    }
+    const start = await access(place, 'from'),
+      end = await access(square, 'to')
+    const [trip] = connections(tt, morning, { start, end, margin: 60, line: 'M2' })
+    expect(trip.rides.map((r) => r.run.line)).toEqual(['M2'])
+    expect(trip.end.station.name).toBe('Fontaine')
+    expect(trip.leave + trip.start.duration + 60).toBe(trip.board)
+    expect(trip.arrival).toBe(trip.rides[0].to.arrival + trip.end.duration)
+    for (const [a, b, leg] of [
+      [place, trip.start.station.coord, trip.start],
+      [trip.end.station.coord, square, trip.end],
+    ] as const) {
+      const result = detailed(await walk({ origin: a, points: [b], mode: 'route' }))
+      expect(result.source).toBe('local')
+      expect(result.duration).toBe(leg.duration)
+      expect(result.distance).toBeCloseTo(leg.distance, 3)
+      expect(result.distance).toBeGreaterThan(distance(a, b))
+      expect(result.path.length).toBeGreaterThan(5)
+      expect(track(result.path).total).toBeCloseTo(result.distance, 1)
+      expect(result.steps.reduce((sum, s) => sum + s.distance, 0)).toBeCloseTo(result.distance, 1)
+      expect(result.steps[0].type).toBe('depart')
+      expect(result.steps.at(-1)?.type).toBe('arrive')
+      expect(distance(result.path[0], a)).toBeLessThan(50)
+      expect(distance(result.path.at(-1)!, b)).toBeLessThan(50)
+    }
+  })
+  test('les 48 stations sont reliées au graphe piéton du Mac', async () => {
+    const center = station('Waterloo')
+    const stations = Object.values(network.stations).filter((s) => s.id !== center.id)
+    const matrix = table(
+      await localWalk({ origin: center.coord, points: stations.map((s) => s.coord), mode: 'from' }),
+    )
+    expect(matrix).toHaveLength(stations.length)
+    expect(matrix.every((v) => v && v.duration > 0 && v.distance > 0)).toBe(true)
+  })
+  test('les sens piétons et les points situés en plein milieu du même tronçon sont respectés', () => {
+    const g = graph([
+      ['Rue A', 'foot', 1, [0, 1]],
+      ['Rue B', 'road', 0, [1, 2, 3, 0]],
+    ])
+    const a: Coord = [4.4005, 50.4],
+      b: Coord = [4.4015, 50.4]
+    const direct = detailed(g.search({ origin: a, points: [b], mode: 'route' }))
+    const detour = detailed(g.search({ origin: b, points: [a], mode: 'route' }))
+    expect(direct.distance).toBeCloseTo(distance(a, b), 2)
+    expect(detour.distance).toBeGreaterThan(direct.distance * 5)
+    expect(detour.steps.some((s) => s.name === 'Rue B')).toBe(true)
+    for (const [origin, endpoint, leg] of [
+      [a, b, direct],
+      [b, a, detour],
+    ] as const) {
+      const forward = table(g.search({ origin, points: [endpoint], mode: 'from' }))
+      const backward = table(g.search({ origin: endpoint, points: [origin], mode: 'to' }))
+      expect(forward[0]?.duration).toBe(leg.duration)
+      expect(backward[0]?.duration).toBe(leg.duration)
+      expect(backward[0]?.distance).toBeCloseTo(leg.distance, 3)
+    }
+  })
+  test('deux voies superposées sans intersection ne créent pas un raccourci', () => {
+    const g = graph([
+      ['Pont', 'foot', 0, [0, 1]],
+      ['Passage', 'foot', 0, [4, 5]],
+    ])
+    const origin: Coord = [4.4, 50.4],
+      b: Coord = [4.401, 50.4005]
+    expect(g.search({ origin, points: [b], mode: 'route' })).toBeUndefined()
+    expect(g.search({ origin, points: [b], mode: 'from' })).toEqual([null])
+  })
+  test('aucun chemin inventé hors de la zone de couverture', async () => {
+    expect(await localWalk({ origin: [4.35, 50.85], points: [place], mode: 'route' })).toBeUndefined()
+    await expect(walk({ origin: place, points: [place, square], mode: 'route' })).rejects.toThrow(
+      'invalides',
+    )
+  })
+})

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Box,
   Check,
@@ -19,7 +19,8 @@ import './map.css'
 import { cityStyle } from './style'
 import { Trams } from './train'
 import { collectMarkers, layoutMarkers, type MarkerRef } from './markers'
-import { attachRails, drawRails, railSections, type Highlight } from './rails'
+import { attachRails, drawRails, type Highlight } from './rails'
+import type { RailNetwork } from './railNetwork'
 import { color, headsign, type Timetable, type Train } from '../../shared/metro'
 import type { Coord, Line, Place, Station } from '../../shared/types'
 import { clamp } from '../../shared/geo'
@@ -48,7 +49,8 @@ type Props = {
   onPick: (p?: Place) => void
   highlights?: Highlight[]
   pins?: Pin[]
-  animate: boolean
+  interval: number
+  rails: RailNetwork
   compact: boolean
   end?: string
   panel: boolean
@@ -120,7 +122,7 @@ export function MetroMap(props: Props) {
   const markers = useRef<MarkerRef[]>([])
   const current = useRef(props)
   current.current = props
-  const railData = useMemo(() => railSections(tt), [tt.data])
+  const railData = props.rails
   const stations = Object.values(tt.data.stations).filter((s) => !line || s.lines.includes(line))
   const draw = () => {
     if (map) layoutMarkers(map, fleet.current, markers.current)
@@ -205,7 +207,7 @@ export function MetroMap(props: Props) {
   }, [])
   useEffect(() => {
     if (!map) return
-    drawRails(map, railData, line, highlights)
+    drawRails(map, railData.sections, line, highlights)
   }, [map, railData, line, highlights])
   useEffect(() => {
     if (!map) return
@@ -215,9 +217,16 @@ export function MetroMap(props: Props) {
   useLayoutEffect(() => {
     if (!map || !marks.current) return
     markers.current = collectMarkers(marks.current, train, station, props.end)
-    fleet.current?.update(trains, train, props.animate && !prefersStill(), draw)
+    fleet.current?.update(
+      trains,
+      railData,
+      !line && !highlights.some((h) => h.line),
+      train,
+      prefersStill() ? 0 : props.interval,
+      draw,
+    )
     draw()
-  }, [map, trains, station, train, pins, line, picked, props.animate, props.end])
+  }, [map, trains, station, train, pins, line, picked, props.interval, props.end, railData, highlights])
   useEffect(() => {
     setPicked(undefined)
     if (map) map.getCanvas().style.cursor = props.pinMode ? 'crosshair' : ''
@@ -238,8 +247,8 @@ export function MetroMap(props: Props) {
             key={s.id}
             data-mark="station"
             data-id={s.id}
-            data-x={s.coord[0]}
-            data-y={s.coord[1]}
+            data-x={railData.station(s)[0]}
+            data-y={railData.station(s)[1]}
             data-side={s.coord[0] < 4.445 ? 'left' : 'right'}
             data-hub={
               s.lines.length >= 2 || ['Monument', 'Soleilmont', 'Faubourg de Bruxelles'].includes(s.name)
@@ -275,6 +284,8 @@ export function MetroMap(props: Props) {
               aria-label={`${t.line} vers ${t.run ? headsign(t.run.pattern) : (t.next?.station.name ?? 'Charleroi')} · ${t.observation ? 'Position TEC' : 'Position estimée'}`}
             >
               {error && <TramFront size={22} className="substitute" />}
+              <span className="car-target" aria-hidden="true" />
+              <span className="car-target" aria-hidden="true" />
               <span className={'vehicle-label ' + t.line} style={{ background: color(t.line) }}>
                 {t.observation && <i />}
                 {t.line}

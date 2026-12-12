@@ -106,6 +106,9 @@ export interface Step {
   coord: Coord
 }
 export interface Walk extends WalkSummary {
+  source?: 'local' | 'osrm'
+  startGap?: number
+  endGap?: number
   path: Coord[]
   steps: Step[]
 }

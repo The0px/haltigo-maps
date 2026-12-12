@@ -1,6 +1,6 @@
 import type { Map as GlMap } from 'maplibre-gl'
 import type { Coord } from '../../shared/types'
-import { modelLength, type Trams } from './train'
+import type { Trams } from './train'
 
 export type MarkerRef = {
   id: string
@@ -9,6 +9,7 @@ export type MarkerRef = {
   kind: 'station' | 'train' | 'pin'
   priority: number
   label?: HTMLElement
+  cars?: HTMLElement[]
   width: number
 }
 type Rect = { x: number; y: number; w: number; h: number }
@@ -41,7 +42,8 @@ export function collectMarkers(root: HTMLElement, train?: string, station?: stri
                 ? 1
                 : 0
     const label = el.querySelector<HTMLElement>('.stop-title,.vehicle-label') ?? undefined
-    const ref = { el, id, kind, point, priority, label, width: 0 }
+    const ref: MarkerRef = { el, id, kind, point, priority, label, width: 0 }
+    if (kind === 'train') ref.cars = Array.from(el.querySelectorAll<HTMLElement>('.car-target'))
     if (kind === 'station' && label) {
       const key = `${innerWidth <= 760}-${id}-${priority}`
       ref.width = labelSizes.get(key) ?? 0
@@ -68,6 +70,7 @@ export function layoutMarkers(map: GlMap, trams: Trams | undefined, marks: Marke
     dots: Rect[] = [],
     vehicles: Rect[] = []
   if (phone) busy.push({ x: w - 31, y: h - (map.getPadding().bottom ?? 0) - 68, w: 52, h: 160 })
+  const pitch = (map.getPitch() * Math.PI) / 180
   const stationLabels: { m: MarkerRef; x: number; y: number; main: boolean; occupied: boolean }[] = []
   const fits = (r: Rect) =>
     r.x - r.w / 2 > 4 &&
@@ -89,16 +92,44 @@ export function layoutMarkers(map: GlMap, trams: Trams | undefined, marks: Marke
     }
     if (m.kind === 'train') {
       const size = phone ? 34 : 43
-      const angle = (((pose?.bearing ?? 0) - map.getBearing()) * Math.PI) / 180
-      const length = modelLength(zoom, phone) * (m.priority === 6 ? 1.19 : 1)
-      const dx = Math.abs(length * Math.sin(angle)) / 2
-      const dy = Math.abs(length * Math.cos(angle) * Math.cos((map.getPitch() * Math.PI) / 180)) / 2
-      const body = { x, y: y - 7, w: 2 * dx + 21, h: 2 * dy + (phone ? 24 : 31) }
+      const a = map.project(pose?.front ?? m.point)
+      const b = map.project(pose?.rear ?? m.point)
+      // Project each half independently. The rear can still cover the station
+      // while the front is already around the corner.
+      const ends = [a, b]
+      const unit = pose
+        ? ends.reduce((n, p) => n + Math.hypot(p.x - x, (p.y - y) / Math.cos(pitch)), 0) / 23.2
+        : 3
+      const side = Math.max(6, 2.25 * unit)
+      const halfHeight = side * Math.cos(pitch)
+      const roof = 6.28 * unit * Math.sin(pitch)
+      const left = Math.min(x, a.x, b.x) - x - side,
+        right = Math.max(x, a.x, b.x) - x + side
+      const top = Math.min(y, a.y, b.y) - y - halfHeight - roof,
+        bottom = Math.max(y, a.y, b.y) - y + halfHeight
+      for (const [i, p] of ends.entries()) {
+        const dx = p.x - x,
+          dy = p.y - y
+        const rect = {
+          x: x + dx / 2,
+          y: y + (dy - roof) / 2,
+          w: Math.abs(dx) + side * 2,
+          h: Math.abs(dy) + 2 * halfHeight + roof,
+        }
+        busy.push(rect)
+        vehicles.push(rect)
+        const car = m.cars?.[i]
+        if (!car) continue
+        car.style.width = Math.hypot(dx, dy) + side * 0.4 + 'px'
+        car.style.height = Math.max(26, 2 * side + roof * 0.6) + 'px'
+        car.style.transform = `translateY(calc(-50% - ${roof * 0.4}px)) rotate(${Math.atan2(dy, dx)}rad)`
+      }
+      const clearance = phone ? 17 : 21
       const options = [
-        [0, -dy - (phone ? 33 : 39)],
-        [dx + size / 2 + 14, -10],
-        [-dx - size / 2 - 14, -10],
-        [0, dy + 25],
+        [0, top - clearance],
+        [right + size / 2 + 7, -roof / 2],
+        [left - size / 2 - 7, -roof / 2],
+        [0, bottom + clearance],
       ].map(([ax, ay]) => ({ x: x + ax, y: y + ay, w: size, h: phone ? 23 : 28 }))
       const slot = options.find(fits)
       m.label!.hidden = !slot && m.priority < 6
@@ -107,8 +138,6 @@ export function layoutMarkers(map: GlMap, trams: Trams | undefined, marks: Marke
         placeLabel(m.label!, target, x, y)
         busy.push(target)
       }
-      busy.push(body)
-      vehicles.push({ x, y, w: Math.min(body.w, 45), h: Math.min(body.h, 35) })
       continue
     }
     const main = m.priority > 1

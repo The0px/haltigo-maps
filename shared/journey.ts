@@ -163,7 +163,7 @@ export function recentRides(tt: Timetable, at: number, start: Access[], end: Acc
   return options.sort((a, b) => b.from.departure - a.from.departure)
 }
 
-export function linePath(tt: Timetable, ride: Ride) {
+export function linePath(tt: Pick<Timetable, 'tracks'>, ride: Ride) {
   const { path, offsets } = tt.tracks[ride.run.trip.pattern]
   return { coords: path.slice(offsets[ride.from.index], offsets[ride.to.index]), line: ride.run.line }
 }
