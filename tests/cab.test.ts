@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 import { gunzipSync } from 'node:zlib'
 import { resolve } from 'node:path'
-import { advance, cameraView, elevation, frame, interpolate, location, point } from '../client/cab/path'
+import {
+  advance,
+  cameraView,
+  elevation,
+  frame,
+  interpolate,
+  location,
+  point,
+  sightDistance,
+} from '../client/cab/path'
 import { makeSection, sectionLength } from '../client/cab/track'
 import { indexScene, neighborhood, type Scenery } from '../client/cab/scenery'
 import { buildRails, underground, railOffset, rideDisplay } from '../client/map/railNetwork'
@@ -58,6 +67,24 @@ describe('Tronçons en souterrain', () => {
 })
 
 describe('Vue du conducteur', () => {
+  test('la cabine masque le décor derrière le tunnel et prépare la ville avant la sortie', () => {
+    const tunnel = sightDistance(620)
+    const near = sightDistance(205)
+    const portal = sightDistance(105)
+    const outside = sightDistance(undefined)
+    expect(tunnel.prepareTown).toBe(false)
+    expect(tunnel.enclosed).toBe(true)
+    expect(tunnel.prepareTrack).toBeGreaterThan(tunnel.far)
+    expect(tunnel.far).toBeGreaterThan(114)
+    expect(near.enclosed).toBe(true)
+    expect(near.prepareTown).toBe(true)
+    expect(near.prepareTrack).toBeGreaterThan(tunnel.prepareTrack)
+    expect(near.prepareTrack).toBeLessThan(portal.prepareTrack)
+    expect(portal.enclosed).toBe(false)
+    expect(portal).toEqual(outside)
+    expect(outside.prepareTrack).toBeGreaterThan(320)
+    expect(outside.far).toBeGreaterThan(outside.prepareTrack)
+  })
   test('la caméra reste sur la voie, regarde vers l’avant et passe les ouvrages sans saut', () => {
     for (const t of tracks) {
       let worstSlope = 0,

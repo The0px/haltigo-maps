@@ -21,7 +21,7 @@ import './map.css'
 import { cityStyle } from './style'
 import { Trams } from './train'
 import type { Drawing } from './motion'
-import { collectMarkers, layoutMarkers, markerObstacles, type MarkerRef } from './markers'
+import { collectMarkers, layoutMarkers, markerObstacles, moveVehicles, type MarkerRef } from './markers'
 import { attachRails, drawRails, tunnelStyle, type Highlight } from './rails'
 import type { MapSettings } from '../preferences'
 import { needsRecentering, safeArea, startZoom, type Layout } from './viewport'
@@ -229,8 +229,10 @@ export function MetroMap(props: Props) {
     manualView.current = true
     current.current.onPan?.()
   }
-  const draw = () => {
-    if (map) layout(map)
+  const draw = (vehiclesOnly = false) => {
+    if (!map) return
+    if (vehiclesOnly && fleet.current) moveVehicles(map, fleet.current, markers.current)
+    else layout(map)
   }
   useEffect(() => {
     let m: GlMap

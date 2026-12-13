@@ -59,7 +59,8 @@ MyTEC est une application web installable. Le direct et les alertes à distance 
 
 - Si le TEC donne une seule heure de passage, l’animation freine puis marque environ 12 secondes à quai avant de repartir. Cette pause est raccourcie sur les tronçons très courts. Les durées d’arrêt publiées sont prioritaires. Les arrêts indiqués comme non desservis sont traversés sans pause.
 - En direct, le dessin s’arrête au quai encore devant lui, même si le TEC annonce déjà la station suivante. Si deux relevés consécutifs encadrent un seul quai proche, la carte et la cabine peuvent reconstituer brièvement l’arrêt. Cette reconstitution ne modifie ni les heures de passage ni les notifications.
-- Les rames bougent sur un calque indépendant de la ville. La cadence dépend de leur vitesse à l’écran et la cabine vise 30 images par seconde. Le suivi recentre la carte lorsque la rame quitte la zone centrale. Un onglet masqué suspend les animations. Les alertes déjà activées sur le serveur continuent.
+- Les rames et la vue cabine visent **60 images par seconde** pendant le mouvement. La carte regroupe les modèles 3D visibles sur un calque séparé et réutilise le fond de ville. Si l’appareil peine à suivre, MyTEC réduit progressivement la résolution de la 3D en préservant la netteté des textes et de la carte. La cadence réelle dépend de l’écran et des performances de l’appareil.
+- Le suivi recentre la carte lorsque la rame quitte la zone centrale. Quand toutes les rames visibles sont immobiles, la 3D se met en pause une fois le décor chargé. Un onglet masqué ou une boîte de dialogue ouverte suspend aussi le rendu. Les alertes déjà activées sur le serveur continuent.
 
 ### Voir le trajet depuis la cabine
 

@@ -6,20 +6,30 @@ import {
   type CustomRenderMethodInput,
 } from 'maplibre-gl'
 import { clamp, move } from '../../shared/geo'
-import { renderLoop, renderScale, tramFrameRate } from '../render'
+import { renderLoop, renderScale } from '../render'
+import { bounds, clipCamera, includeTram, tramRegion, type Region } from './surface'
 import { TramModels } from './tramModel'
 import {
   articulation,
+  sampleMotion,
+  sampleAt,
+  type Samples,
   modelLength,
   poseAt,
   type Articulation,
   type Motion,
   type Drawing,
-  type Pose,
+  laneMargin,
 } from './motion'
 
-type Frame = Articulation & { scale: number; laneScale: number; offset: number }
-type Model = ReturnType<TramModels['create']> & Motion & { frame?: Frame }
+type Model = Motion & {
+  samples?: Samples | null
+  pose?: Articulation
+  visible?: boolean
+  scale: number
+  x: number
+  y: number
+}
 
 // MapLibre supplies the camera, but train motion never invalidates the city.
 // The transparent canvas sits between the map and its clickable HTML labels.
@@ -41,15 +51,20 @@ export class Trams implements CustomLayerInterface {
     .makeTranslation(this.center.x, this.center.y, 0)
     .scale(new Vector3(this.unit, -this.unit, this.unit))
   private selected?: string
-  private layout?: () => void
+  private layout?: (vehiclesOnly?: boolean) => void
   private ready = false
   private suspended = false
   private dirty = false
+  private nextLayout = 0
+  private nextLabel = 0
+  private cameraMatrix = new Matrix4()
+  private region?: Region
   private width = 0
   private height = 0
+  private density = 0
   private ratio = 0
   private lastUpdate = 0
-  private loop = renderLoop((time) => this.paint(time))
+  private loop = renderLoop((time, quality) => this.paint(time, quality))
 
   private refresh = () => {
     if (this.suspended || document.hidden) this.loop.cancel()
@@ -64,7 +79,7 @@ export class Trams implements CustomLayerInterface {
     this.map = map
     const light = new DirectionalLight('#fff8e9', 2.45)
     light.position.set(-30, -45, 60)
-    this.scene.add(new AmbientLight('#f0f7ff', 1.96), light)
+    this.scene.add(new AmbientLight('#f0f7ff', 1.96), light, this.assets.group)
     const canvas = document.createElement('canvas')
     canvas.className = 'tram-canvas'
     canvas.setAttribute('aria-hidden', 'true')
@@ -85,20 +100,20 @@ export class Trams implements CustomLayerInterface {
     parallel: boolean,
     selected: string | undefined,
     interval: number,
-    layout: () => void,
+    layout: (vehiclesOnly?: boolean) => void,
   ) {
     const time = performance.now()
     const animate = interval && this.lastUpdate && time - this.lastUpdate < 3000
     this.lastUpdate = time
+    if (parallel !== this.parallel || selected !== this.selected) this.dirty = true
     this.parallel = parallel
     this.selected = selected
     this.layout = layout
+    this.nextLayout = 0
     for (const [key, { pose: to, fix, pause }] of drawings) {
       const m = this.models.get(key)
       if (!m) {
-        const model = this.assets.create()
-        this.scene.add(model.node)
-        this.models.set(key, { ...model, from: to, to, time, duration: 0 })
+        this.models.set(key, { from: to, to, time, duration: 0, scale: 0, x: 0, y: 0 })
         continue
       }
       if (
@@ -108,7 +123,10 @@ export class Trams implements CustomLayerInterface {
         m.to.coord[1] === to.coord[1] &&
         m.to.bearing === to.bearing
       ) {
-        if (!animate) m.duration = 0
+        if (!animate && m.duration) {
+          m.duration = 0
+          m.samples = undefined
+        }
         continue
       }
       const from = poseAt(m, time)
@@ -118,13 +136,11 @@ export class Trams implements CustomLayerInterface {
       m.to = to
       m.time = time
       m.duration = smooth ? (fix && !pause && delta > 40 ? 2000 : interval) : 0
-      if (!to.rail || from.rail !== to.rail) m.frame = undefined
+      m.samples = undefined
     }
     for (const [key, model] of this.models)
       if (!drawings.has(key)) {
-        if (model.node.visible) this.dirty = true
-        this.scene.remove(model.node)
-        model.dispose()
+        if (model.visible) this.dirty = true
         this.models.delete(key)
       }
     if (!this.suspended) this.loop.request()
@@ -134,91 +150,154 @@ export class Trams implements CustomLayerInterface {
   // container's width between writes to each marker forces repeated layouts.
   pose(key: string) {
     const model = this.models.get(key)
-    const f = model?.frame
-    if (!f || !model.node.visible) return
+    if (!model?.visible || !model.pose) return
+    const f = model.pose
+    const { scale } = model
     return {
       coord: f.coord,
-      front: move(f.coord, f.front, 11.6 * f.scale),
-      rear: move(f.coord, f.rear, -11.6 * f.scale),
+      front: move(f.coord, f.front, 11.6 * scale),
+      rear: move(f.coord, f.rear, -11.6 * scale),
     }
+  }
+
+  position(key: string) {
+    const m = this.models.get(key)
+    return m?.visible ? m.pose?.coord : undefined
   }
 
   render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput) {
     const matrix = input.defaultProjectionData.mainMatrix
     const { clientWidth: width, clientHeight: height } = this.map.getContainer()
     if (!width || !height) return
-    const ratio = renderScale(width, height)
-    if (this.width !== width || this.height !== height || this.ratio !== ratio) {
+    const density = window.devicePixelRatio
+    if (this.width !== width || this.height !== height || this.density !== density) {
       this.width = width
       this.height = height
-      this.ratio = ratio
-      this.renderer.setDrawingBufferSize(width, height, ratio)
+      this.density = density
+      this.region = undefined
       this.dirty = true
     }
     if (this.ready && !this.dirty && this.projection.elements.every((n, i) => n === matrix[i])) return
     this.ready = true
     this.projection.fromArray(matrix)
-    this.camera.projectionMatrix.copy(this.projection).multiply(this.transform)
+    this.cameraMatrix.copy(this.projection).multiply(this.transform)
     this.dirty = true
     if (!this.suspended) this.loop.flush()
   }
 
-  private paint(time: number) {
+  private renderTrams(quality: number, overview: boolean) {
+    const { width, height, cameraMatrix, renderer, assets } = this
+    const area = bounds()
+    assets.begin(this.models.size, overview)
+    for (const m of this.models.values()) {
+      if (!m.visible || !m.pose) continue
+      if (includeTram(area, cameraMatrix, width, height, m.x, m.y, m.scale))
+        assets.add(m.x, m.y, m.scale, m.pose)
+    }
+    const canvas = renderer.domElement
+    const previous = this.region
+    const rect =
+      this.map.isMoving() && area.left < area.right
+        ? { x: 0, y: 0, width, height }
+        : tramRegion(width, height, area, previous)
+    if (!rect.width || !rect.height) {
+      canvas.hidden = true
+      return
+    }
+    if (canvas.hidden) canvas.hidden = false
+    const ratio = renderScale(width, height, this.density, quality)
+    if (rect.width !== previous?.width || rect.height !== previous.height || ratio !== this.ratio) {
+      this.ratio = ratio
+      renderer.setDrawingBufferSize(rect.width, rect.height, ratio)
+      canvas.style.width = rect.width + 'px'
+      canvas.style.height = rect.height + 'px'
+    }
+    if (previous?.x !== rect.x || previous.y !== rect.y)
+      canvas.style.transform = `translate3d(${rect.x}px,${rect.y}px,0)`
+    this.region = rect
+    clipCamera(this.camera.projectionMatrix, cameraMatrix, width, height, rect)
+    assets.finish()
+    renderer.render(this.scene, this.camera)
+  }
+
+  private paint(time: number, quality: number) {
     if (!this.ready || this.suspended) return
     const zoom = this.map.getZoom()
+    const zooming = this.map.isZooming()
     const metersPerPx = 1 / (this.unit * 512 * 2 ** zoom)
     const length = modelLength(zoom, this.width <= 760)
     const baseScale = clamp((length * metersPerPx) / 23, 0.95, 30)
     const laneScale = this.parallel ? metersPerPx : 0
-    const visible = (p: Pose) => {
-      const { x, y } = this.map.project(p.coord)
-      return x >= -160 && x < this.width + 160 && y >= -160 && y < this.height + 160
-    }
+    const view = bounds()
     let speed = 0
+    let redraw = this.dirty
+    let layout = this.dirty || time >= this.nextLayout
     for (const [key, m] of this.models) {
-      const position = poseAt(m, time)
-      const moving = time < m.time + m.duration
-      const shown = visible(position)
-      if (shown !== m.node.visible) this.dirty = true
-      m.node.visible = shown
-      if (moving && (shown || visible(m.to))) {
-        const delta = Math.abs(m.to.offset - m.from.offset)
-        speed = Math.max(speed, (1000 * delta) / (m.duration * metersPerPx))
-      }
-      if (!shown) continue
+      if (!this.dirty && m.samples === null) continue
       const scale = baseScale * (key === this.selected ? 1.19 : 1)
-      const cached = m.frame
-      if (
-        cached &&
-        cached.scale === scale &&
-        cached.laneScale === laneScale &&
-        cached.offset === position.offset
-      )
-        continue
-      const pose = {
-        ...articulation(position, scale, laneScale),
-        scale,
-        laneScale,
-        offset: position.offset,
+      if (this.dirty || !m.samples || m.samples.scale !== scale || m.samples.lane !== laneScale) {
+        // The entire remaining arc fits in a box around its destination
+        // padded by its length. Cull before solving any bogies or folds.
+        const end = MercatorCoordinate.fromLngLat(m.to.coord)
+        const travel = time < m.time + m.duration ? m.to.offset - m.from.offset : 0
+        const shown = includeTram(
+          view,
+          this.cameraMatrix,
+          this.width,
+          this.height,
+          (end.x - this.center.x) / this.unit,
+          (this.center.y - end.y) / this.unit,
+          scale,
+          travel + laneMargin(m.to.rail, laneScale),
+        )
+        if (shown !== m.visible) {
+          layout = true
+          redraw ||= !!m.visible || shown
+        }
+        m.visible = shown
+        if (!shown) {
+          m.samples = null
+          continue
+        }
+        m.scale = scale
+        // Zoom changes the apparent wheelbase on every camera frame. In
+        // that case solve only this pose, not a whole second of travel.
+        if (zooming) m.samples = undefined
+        else if (!m.samples || m.samples.scale !== scale || m.samples.lane !== laneScale)
+          m.samples = sampleMotion(m, scale, laneScale)
       }
-      m.frame = pose
-      this.dirty = true
+      if (!m.visible) continue
+      const pose = m.samples
+        ? sampleAt(m.samples, time)
+        : articulation(poseAt(m, time), scale, laneScale)
+      if (time < m.time + m.duration)
+        speed = Math.max(speed, (1000 * (m.to.offset - m.from.offset)) / (m.duration * metersPerPx))
+      if (pose === m.pose) continue
+      m.pose = pose
+      redraw = true
       const c = MercatorCoordinate.fromLngLat(pose.coord)
-      m.node.position.set((c.x - this.center.x) / this.unit, (this.center.y - c.y) / this.unit, 0)
-      m.node.scale.setScalar(scale)
-      m.setPose(pose)
+      m.x = (c.x - this.center.x) / this.unit
+      m.y = (this.center.y - c.y) / this.unit
     }
-    if (this.dirty) {
-      this.renderer.render(this.scene, this.camera)
+    if (redraw) {
+      this.renderTrams(quality, (baseScale * 23) / metersPerPx < 43)
       this.dirty = false
     }
-    this.layout?.()
-    return tramFrameRate(speed)
+    if (layout || (!speed && redraw)) {
+      this.layout?.()
+      // Revisit collisions after a few pixels or when the camera moves.
+      this.nextLayout = time + clamp(4000 / speed, 60, 1000)
+      this.nextLabel = time + 300 / speed
+    } else if (redraw && time >= this.nextLabel) {
+      // Avoid invalidating DOM styles for tiny subpixel motion at city scale.
+      this.layout?.(true)
+      this.nextLabel = time + 300 / speed
+    }
+    return speed > 0
   }
   onRemove() {
     this.loop.cancel()
     document.removeEventListener('visibilitychange', this.refresh)
-    for (const model of this.models.values()) model.dispose()
     this.assets.dispose()
     this.models.clear()
     if (this.renderer) {

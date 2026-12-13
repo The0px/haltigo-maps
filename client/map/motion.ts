@@ -1,4 +1,4 @@
-import { bearing, clamp, distance, move, turnAngle } from '../../shared/geo'
+import { bearing, clamp, distance, mix, move, turnAngle } from '../../shared/geo'
 import type { Timetable, Train, Visit } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
 import type { Coord } from '../../shared/types'
@@ -187,13 +187,21 @@ function laneAt(rail: Rail, s: number, metersPerPixel: number) {
   return lanes[i]
 }
 
+const laneWidth = (metersPerPixel: number) => Math.min(metersPerPixel, 3.8)
+export function laneMargin(rail: Rail | undefined, metersPerPixel: number) {
+  if (!rail || !metersPerPixel) return 0
+  let widest = 0
+  for (const lane of rail.lanes) widest = Math.max(widest, Math.abs(lane))
+  return widest * laneWidth(metersPerPixel)
+}
+
 // Extend the end tangents so the last bogie remains behind its cab at a terminus.
 export function sample(rail: Rail, s: number, metersPerPixel = 0): Coord {
   const path = rail.path
   const offset = clamp(s, 0, path.total)
   let p = path.at(offset)
   const lateral =
-    metersPerPixel === 0 ? 0 : laneAt(rail, offset, metersPerPixel) * Math.min(metersPerPixel, 3.8)
+    metersPerPixel === 0 ? 0 : laneAt(rail, offset, metersPerPixel) * laneWidth(metersPerPixel)
   if (lateral) p = move(p, path.bearingAt(offset, clamp(Math.abs(lateral) * 2, 5, 50)) + 90, lateral)
   if (s !== offset) p = move(p, path.bearingAt(offset, 5), s - offset)
   return p
@@ -246,6 +254,48 @@ export function articulation(pose: Pose, scale: number, metersPerPixel = 0) {
   }
 }
 export type Articulation = ReturnType<typeof articulation>
+
+// Solve the wheelbase on the real track at short spatial intervals. Between
+// samples a frame only needs a linear blend and shortest-angle rotations.
+export function sampleMotion(m: Motion, scale: number, lane: number) {
+  const rail = m.to.rail
+  const travel = m.to.offset - m.from.offset
+  const steps =
+    rail && rail === m.from.rail && m.duration && travel > 0
+      ? Math.min(Math.ceil(m.duration * 0.06), Math.ceil(travel / clamp(scale * 0.7, 0.75, 3)))
+      : 0
+  const frames: Articulation[] = []
+  for (let i = 0; i < steps; i++) {
+    const pose = i === 0 ? m.from : onRail(rail!, m.from.offset + (i * travel) / steps)
+    frames.push(articulation(pose, scale, lane))
+  }
+  frames.push(articulation(m.to, scale, lane))
+  return { frames, scale, lane, start: m.time, duration: steps ? m.duration : 0 }
+}
+export type Samples = ReturnType<typeof sampleMotion>
+export function sampleAt(s: Samples, now: number): Articulation {
+  const { frames, start, duration } = s
+  if (!duration || now >= start + duration) return frames[frames.length - 1]
+  if (now <= start) return frames[0]
+  const index = ((now - start) / duration) * (frames.length - 1)
+  const i = Math.min(frames.length - 2, Math.floor(index))
+  const a = frames[i],
+    b = frames[i + 1],
+    t = index - i
+  const angle = (x: number, y: number) => x + turnAngle(x, y) * t
+  const heading = angle(a.heading, b.heading)
+  const bend = a.bend + (b.bend - a.bend) * t
+  return {
+    coord: mix(a.coord, b.coord, t),
+    heading,
+    bend,
+    front: heading + bend / 2,
+    rear: heading - bend / 2,
+    frontAxle: angle(a.frontAxle, b.frontAxle),
+    rearAxle: angle(a.rearAxle, b.rearAxle),
+    centerAxle: angle(a.centerAxle, b.centerAxle),
+  }
+}
 
 // Find separated local maxima at the usual onboard zoom, once per preview.
 // This reuses the timetable (including station dwell) and the model's wheelbase.

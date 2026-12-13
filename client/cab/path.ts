@@ -54,6 +54,19 @@ export function cameraView(rail: Rail, s: number) {
   return { camera, target }
 }
 
+// The fog is opaque after 114 m inside a tunnel. Prepare the open-air track
+// gradually before the portal, without rendering the town behind the tunnel.
+export function sightDistance(toExit: number | undefined) {
+  const distance = toExit ?? 0
+  const enclosed = distance > 150
+  return {
+    enclosed,
+    far: enclosed ? 140 : 400,
+    prepareTown: distance <= 260,
+    prepareTrack: clamp(510 - distance, 155, 360),
+  }
+}
+
 export type Travel = { from: number; to: number; start: number; duration: number }
 export function interpolate(t: Travel, now: number) {
   if (!t.duration) return t.to

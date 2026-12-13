@@ -19,6 +19,7 @@ import {
 import { readStored, useNetwork, useClock, useStored } from './data'
 import { preferencesFor, type Preferences } from './preferences'
 import { useReducedMotion, useSlide } from './motion'
+import { useModalOpen } from './components/Modal'
 import { PreferencesModal } from './components/Preferences'
 import { fresh, passage, type Timetable, type Departure, type Train, type Visit } from '../shared/metro'
 import type { Line, Station, Place, Walk } from '../shared/types'
@@ -97,6 +98,7 @@ function Home({
     [tt.data, saved],
   )
   const [showSettings, setShowSettings] = useState(false)
+  const dialogOpen = useModalOpen()
   const defaultStation = useMemo(() => preferencesFor(tt).homeStation, [tt.data])
   const homeFocus = (id: string): Focus =>
     id === defaultStation ? { points: [], home: true } : stationFocus(tt.data.stations[id])
@@ -807,7 +809,7 @@ function Home({
               reading={reading}
               underground={!!tunnel}
               preview={sim}
-              active={mapVisible}
+              active={mapVisible && !dialogOpen}
               interval={reduced ? 0 : sim ? (playing ? frameTime : 0) : 1000}
               stopping={!!drawing?.pause}
               onExit={switchView}
@@ -821,7 +823,7 @@ function Home({
               line={visibleLine}
               trains={trains}
               drawings={drawings}
-              suspended={showSettings || !!showTime}
+              suspended={dialogOpen}
               station={currentStop}
               train={tracked?.run.key}
               focus={focus}

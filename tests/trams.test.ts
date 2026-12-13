@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { InstancedMesh, Matrix4, Texture } from 'three'
 import { bearing, distance, mix, move, track, turnAngle } from '../shared/geo'
 import { linePath } from '../shared/journey'
 import { Timetable, type Train } from '../shared/metro'
@@ -11,11 +12,13 @@ import {
   poseAt,
   previewCurves,
   sample,
+  sampleAt,
+  sampleMotion,
   targetPose,
   type Pose,
 } from '../client/map/motion'
 import { buildRails, railOffset, type Rail } from '../client/map/railNetwork'
-import { bellows } from '../client/map/tramModel'
+import { bellows, jointGeometry, setBend, TramModels } from '../client/map/tramModel'
 import { tt, ride, station, network, morning, vehicle } from './network'
 
 const rails = buildRails(tt)
@@ -85,6 +88,60 @@ describe('Voie commune à la carte, à l’itinéraire et à la rame', () => {
     expect(distance(halfway.coord, mix(from.coord, to.coord, 0.5))).toBeGreaterThan(8)
     expect(poseAt({ ...motion, duration: 0 }, 1200)).toEqual(to)
     expect(poseAt({ ...motion, from: atOffset(rails.tracks[0], 90) }, 1200)).toBe(to)
+  })
+  test('à 60 images par seconde, les poses interpolées restent sur le M2 dans les virages de Waterloo', () => {
+    let drift = 0,
+      rotation = 0,
+      solutions = 0
+    const points = Array.from({ length: 61 }, (_, s) => targetPose(tram(s), rails))
+    for (const [scale, lane] of [
+      [1, 0],
+      [2.4, 0.6],
+      [4.1, 1.025],
+      [10, 2.5],
+      [26, 6.5],
+    ]) {
+      for (let second = 1; second < points.length; second++) {
+        const motion = { from: points[second - 1], to: points[second], time: 1000, duration: 1000 }
+        const cache = sampleMotion(motion, scale, lane)
+        solutions += cache.frames.length
+        for (let i = 0; i < 60; i++) {
+          const time = motion.time + (i * 1000) / 60
+          const exact = articulation(poseAt(motion, time), scale, lane)
+          const rendered = sampleAt(cache, time)
+          drift = Math.max(drift, distance(exact.coord, rendered.coord))
+          rotation = Math.max(
+            rotation,
+            Math.abs(turnAngle(exact.front, rendered.front)),
+            Math.abs(turnAngle(exact.rear, rendered.rear)),
+          )
+        }
+      }
+    }
+    expect(drift).toBeLessThan(0.06)
+    expect(rotation).toBeLessThan(0.15)
+    expect(solutions).toBeLessThan(60 * 5 * 10)
+  })
+  test('les poses en cache passent par le plus petit angle et se figent exactement au quai', () => {
+    const from = targetPose(tram(10), rails),
+      to = targetPose(tram(12), rails)
+    const motion = { from, to, time: 300, duration: 1000 }
+    const cache = sampleMotion(motion, 1, 0)
+    expect(sampleAt(cache, 299)).toBe(cache.frames[0])
+    expect(sampleAt(cache, 1300)).toEqual(articulation(to, 1))
+    expect(sampleAt(cache, 1400)).toBe(sampleAt(cache, 1300))
+    const stopped = sampleMotion({ ...motion, duration: 0 }, 1, 0)
+    expect(stopped.frames).toHaveLength(1)
+    expect(sampleAt(stopped, 300)).toEqual(articulation(to, 1))
+    const frames = [179, -179].map((heading) => ({
+      ...cache.frames[0],
+      heading,
+      bend: 0,
+      frontAxle: heading,
+    }))
+    const halfway = sampleAt({ ...cache, frames }, 800)
+    expect(halfway.front).toBeCloseTo(180, 5)
+    expect(halfway.frontAxle).toBeCloseTo(180, 5)
   })
   test('une rame en mouvement progresse sur la courbe entre deux relevés, sans déplacer la mesure', () => {
     const train = tram(18)
@@ -188,6 +245,61 @@ describe('Articulation des rames', () => {
       expect(distance(angle.coord, path.path.at(s))).toBeCloseTo(5.25, 2)
       expect(sample(path, s, 1.5)[0]).toBeLessThan(a[0])
     }
+  })
+  test('cinq lots suffisent pour toute la flotte, même en changeant d’échelle ou de capacité', () => {
+    const fleet = new TramModels(new Texture())
+    const p = articulation(targetPose(tram(16), rails), 2)
+    function render(count: number, overview = false) {
+      fleet.begin(count, overview)
+      for (let i = 0; i < count; i++) fleet.add(5 * i, -4 * i, 2, p)
+      fleet.finish()
+      const batches: InstancedMesh[] = []
+      fleet.group.traverse((m) => {
+        if (m instanceof InstancedMesh && m.visible) batches.push(m)
+      })
+      expect(batches).toHaveLength(5)
+      expect(batches.map((m) => m.count).sort((a, b) => a - b)).toEqual([
+        count,
+        count,
+        count,
+        2 * count,
+        3 * count,
+      ])
+      const joint = batches.find((m) => m.morphTexture)!
+      const matrix = new Matrix4()
+      joint.getMatrixAt(count - 1, matrix)
+      expect(matrix.elements.slice(12, 15)).toEqual([(count - 1) * 5, -4 * (count - 1), 0])
+      return {
+        version: joint.morphTexture!.version,
+        triangles: batches.reduce((n, m) => n + (m.geometry.index!.count * m.count) / 3, 0),
+      }
+    }
+    const detailed = render(5)
+    expect(render(5)).toEqual(detailed)
+    expect(render(5, true).triangles).toBeLessThan(detailed.triangles / 2)
+    expect(render(22).triangles).toBe((detailed.triangles / 5) * 22)
+    expect(render(5).triangles).toBe(detailed.triangles)
+    fleet.dispose()
+  })
+  test('les deux formes du soufflet utilisées par le GPU reproduisent le pliage à cinq millimètres près', () => {
+    const { mesh, flex } = bellows()
+    const joint = jointGeometry()
+    const samples = joint.morphAttributes.position!
+    const weights = Array<number>(samples.length)
+    let worst = 0
+    for (let bend = -maxBend; bend <= maxBend; bend++) {
+      flex(bend)
+      setBend(weights, bend)
+      expect(weights.filter(Boolean).length).toBeLessThanOrEqual(2)
+      expect(weights.reduce((a, b) => a + b)).toBeCloseTo(1, 8)
+      const exact = mesh.getAttribute('position').array
+      const diff = (i: number) => exact[i] - samples.reduce((v, s, j) => v + s.array[i] * weights[j], 0)
+      for (let i = 0; i < exact.length; i += 3)
+        worst = Math.max(worst, Math.hypot(diff(i), diff(i + 1), diff(i + 2)))
+    }
+    expect(worst).toBeLessThan(0.005)
+    mesh.dispose()
+    joint.dispose()
   })
   test('les soufflets restent attachés et ne se retournent pas aux deux angles limites', () => {
     const { mesh, flex } = bellows()

@@ -1,64 +1,94 @@
 // Bound the backing buffer on high-density screens, both in the cab and
 // on the moving, transparent vehicle layer. Keep the static map sharp.
-export function renderScale(width: number, height: number, ratio = window.devicePixelRatio) {
-  return Math.min(ratio, 2, Math.sqrt(2300000 / (width * height)))
+export function renderScale(
+  width: number,
+  height: number,
+  ratio = window.devicePixelRatio,
+  quality = 1,
+) {
+  const full = Math.min(ratio, 2, Math.sqrt(2300000 / (width * height)))
+  return Math.min(full, Math.max(1, full * quality))
 }
 
-// Numeric animation rates are independent of the screen refresh rate. Sleep
-// between frames and defer the final paint to the browser's compositor.
+// Lower supersampling only after sustained missed frames, with a much slower
+// recovery. Pauses at stations, background tabs and single stalls are idle time.
+export class RenderQuality {
+  private start = 0
+  private previous = -Infinity
+  private frames = 0
+  private good = 0
+  private quality = 1
+
+  sample(now: number) {
+    if (now - this.previous > 150) {
+      this.start = now
+      this.frames = this.good = 0
+    } else {
+      this.frames++
+      const elapsed = now - this.start
+      if (elapsed >= 2000) {
+        const fps = (this.frames * 1000) / elapsed
+        this.good = fps >= 58 ? this.good + 1 : 0
+        if (fps < 54) this.quality = Math.max(0.5, this.quality - 0.125)
+        if (this.good >= 6) {
+          this.quality = Math.min(1, this.quality + 0.125)
+          this.good = 0
+        }
+        this.frames = 0
+        this.start = now
+      }
+    }
+    this.previous = now
+    return this.quality
+  }
+}
+
+// Follow the display clock while an object moves. Accumulate the deadline
+// rather than rounding each frame independently, including on 90/144 Hz displays.
+const frameMs = 1000 / 60
 export function renderLoop(
-  paint: (now: number) => number | void,
+  paint: (now: number, quality: number) => boolean | void,
   host: Pick<
     Window,
-    | 'document'
-    | 'performance'
-    | 'requestAnimationFrame'
-    | 'cancelAnimationFrame'
-    | 'setTimeout'
-    | 'clearTimeout'
+    'document' | 'performance' | 'requestAnimationFrame' | 'cancelAnimationFrame'
   > = window,
 ) {
-  let timer: number | undefined
+  const quality = new RenderQuality()
   let frame: number | undefined
   let due = 0
 
   function cancel() {
     if (frame != null) host.cancelAnimationFrame(frame)
-    if (timer != null) host.clearTimeout(timer)
-    frame = timer = undefined
+    frame = undefined
+    due = 0
   }
-  function queue() {
-    timer = undefined
+  function request() {
     if (frame == null && !host.document.hidden) frame = host.requestAnimationFrame(render)
   }
   function render(now: number) {
     frame = undefined
-    if (host.document.hidden) return
-    if (now < due - 1) return queue()
-    const fps = paint(now)
-    if (!fps) return
-    due = now + 1000 / fps
-    const delay = due - host.performance.now() - 7
-    if (delay > 1) timer = host.setTimeout(queue, delay)
-    else queue()
+    if (host.document.hidden) {
+      due = 0
+      return
+    }
+    // Keep a stable phase between display refreshes. At 120 Hz, a small
+    // timestamp fluctuation must not turn a pair of 16 ms frames into 25 + 8.
+    const late = now - due
+    if (late < -3) return request()
+    if (!paint(now, quality.sample(now))) {
+      due = 0
+      return
+    }
+    // Follow small refresh-rate drift (e.g. 119.88 Hz) slowly. Larger
+    // offsets are normal when 60 does not divide the display refresh rate.
+    const drift = Math.abs(late) < 1.5 ? late / 12 : 0
+    due = (due && late < frameMs ? due + drift : now) + frameMs
+    request()
   }
-  function request() {
-    if (timer != null) host.clearTimeout(timer)
-    due = 0
-    queue()
-  }
-  // Synchronize immediately when the base map has already moved this frame.
+  // MapLibre already moved the camera. Align the overlay before composition.
   function flush() {
     cancel()
-    due = 0
     render(host.performance.now())
   }
   return { request, cancel, flush }
-}
-
-// Aim for subpixel steps at city scale. A close-up needs more frames than
-// an overview where a tram can spend several seconds crossing a single pixel.
-export function tramFrameRate(pixelsPerSecond: number) {
-  if (!(pixelsPerSecond > 0)) return 0
-  return Math.min(24, Math.max(3, Math.ceil(pixelsPerSecond * 1.6)))
 }

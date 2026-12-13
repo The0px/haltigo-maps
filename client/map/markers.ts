@@ -36,6 +36,20 @@ function intersects(a: Rect, b: Rect) {
 function hide(element: HTMLElement, hidden: boolean) {
   if (element.hidden !== hidden) element.hidden = hidden
 }
+const translate = ({ x, y }: { x: number; y: number }) =>
+  `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`
+
+// During steady travel only move the train hit targets. Station labels,
+// car outlines and collision boxes are updated on the slower layout pass.
+export function moveVehicles(map: GlMap, trams: Trams, marks: MarkerRef[]) {
+  for (const m of marks) {
+    if (m.kind !== 'train' || m.el.hidden) continue
+    const coord = trams.position(m.id)
+    if (!coord) continue
+    const point = map.project(coord)
+    m.el.style.transform = translate(point)
+  }
+}
 function placeLabel(label: HTMLElement, target: Rect, x: number, y: number) {
   label.style.transform = `translate(-50%,-50%) translate(${(target.x - x).toFixed(1)}px,${(target.y - y).toFixed(1)}px)`
 }
@@ -118,7 +132,7 @@ export function layoutMarkers(
       continue
     }
     if (m.kind !== 'station') hide(el, false)
-    el.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`
+    el.style.transform = translate({ x, y })
     if (m.kind === 'pin') {
       busy.push({ x, y: y - 12, w: 43, h: 58 })
       continue

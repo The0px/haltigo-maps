@@ -8,19 +8,21 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   Group,
+  InstancedMesh,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
   SRGBColorSpace,
+  type Texture,
   Vector3,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { bogieArm, halfGap, type Articulation } from './motion'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { bogieArm, halfGap, maxBend, type Articulation } from './motion'
 
-function geometry(sign: -1 | 0 | 1) {
+function geometry(sign: -1 | 0 | 1, distant = false) {
   const parts: BufferGeometry[] = []
   const yellow = '#ffbc00',
     sun = '#ffd22c',
@@ -28,7 +30,9 @@ function geometry(sign: -1 | 0 | 1) {
     window = '#243346',
     trim = '#111722'
   function add(g: BufferGeometry, color: string, x: number, y: number, z: number) {
-    const mesh = g.index ? g.toNonIndexed() : g
+    g.deleteAttribute('uv')
+    const mesh = g.index ? g : mergeVertices(g)
+    if (mesh !== g) g.dispose()
     mesh.translate(x, y, z)
     const len = mesh.getAttribute('position').count
     const values = new Float32Array(len * 3)
@@ -38,7 +42,18 @@ function geometry(sign: -1 | 0 | 1) {
     parts.push(mesh)
   }
   function box(w: number, l: number, h: number, c: string, x: number, y: number, z: number, r = 0) {
-    add(r ? new RoundedBoxGeometry(w, l, h, 2, r) : new BoxGeometry(w, l, h), c, x, y, z)
+    // These models are around 100 CSS pixels long. Keep rounded silhouettes
+    // on the bodywork without tessellating subpixel trim and headlights.
+    if (distant && Math.min(w, l, h) < 0.18) return
+    add(
+      !distant && (r >= 0.15 || (r && h > 1))
+        ? new RoundedBoxGeometry(w, l, h, 1, r)
+        : new BoxGeometry(w, l, h),
+      c,
+      x,
+      y,
+      z,
+    )
   }
   function bar(a: Vector3, b: Vector3, r: number, c: string) {
     const dir = b.clone().sub(a)
@@ -53,7 +68,7 @@ function geometry(sign: -1 | 0 | 1) {
     box(3.08, 2.52, 0.62, trim, 0, 0, 0.7, 0.14)
     for (const side of [-1, 1])
       for (const y of [-0.84, 0.84]) {
-        const wheel = new CylinderGeometry(0.56, 0.56, 0.45, 14).rotateZ(Math.PI / 2)
+        const wheel = new CylinderGeometry(0.56, 0.56, 0.45, distant ? 6 : 14).rotateZ(Math.PI / 2)
         add(wheel, trim, side * 1.45, y, 0.57)
       }
   } else {
@@ -100,7 +115,7 @@ function geometry(sign: -1 | 0 | 1) {
   for (const g of parts) g.dispose()
   return geometry
 }
-function shadow() {
+function shadowTexture() {
   const canvas = document.createElement('canvas')
   canvas.width = 128
   canvas.height = 208
@@ -112,10 +127,17 @@ function shadow() {
   ctx.fill()
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
-  return new Mesh(
-    new PlaneGeometry(10.7, 17.34),
-    new MeshBasicMaterial({ map: texture, transparent: true, side: DoubleSide, depthWrite: false }),
-  )
+  return texture
+}
+function shadow(texture: Texture) {
+  const material = new MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    side: DoubleSide,
+    depthWrite: false,
+  })
+  material.forceSinglePass = true
+  return new Mesh(new PlaneGeometry(10.7, 17.34), material)
 }
 
 const radians = Math.PI / 180
@@ -135,9 +157,7 @@ const profile = [
 export function bellows() {
   const mesh = new BufferGeometry()
   const count = profile.length
-  const positions = new BufferAttribute(new Float32Array(count * rings * 3), 3).setUsage(
-    DynamicDrawUsage,
-  )
+  const positions = new BufferAttribute(new Float32Array(count * rings * 3), 3)
   const colors = new Float32Array(count * rings * 3)
   const index: number[] = []
   for (let i = 0; i < rings; i++) {
@@ -182,47 +202,154 @@ export function bellows() {
   return { mesh, flex }
 }
 
-export class TramModels {
-  private front = geometry(1)
-  private rear = geometry(-1)
-  private bogie = geometry(0)
-  private material = new MeshStandardMaterial({ vertexColors: true, metalness: 0.1, roughness: 0.65 })
-  private shade = shadow()
-  create() {
-    const node = new Group()
-    const makeCar = (body: BufferGeometry, sign: number) => {
-      const group = new Group()
-      const shadow = this.shade.clone()
-      shadow.position.set(0.56, sign * 5.81, 0.1)
-      const axle = new Mesh(this.bogie, this.material)
-      axle.position.y = sign * bogieArm
-      group.add(shadow, new Mesh(body, this.material), axle)
-      node.add(group)
-      return { group, axle }
-    }
-    const front = makeCar(this.front, 1),
-      rear = makeCar(this.rear, -1)
-    const center = new Mesh(this.bogie, this.material)
-    const joint = bellows()
-    node.add(center, new Mesh(joint.mesh, this.material))
-    function setPose(p: Articulation) {
-      node.rotation.z = -p.heading * radians
-      front.group.rotation.z = (-p.bend * radians) / 2
-      rear.group.rotation.z = (p.bend * radians) / 2
-      front.axle.rotation.z = (p.front - p.frontAxle) * radians
-      rear.axle.rotation.z = (p.rear - p.rearAxle) * radians
-      center.rotation.z = (p.heading - p.centerAxle) * radians
-      joint.flex(p.bend)
-    }
-    return { node, setPose, dispose: () => joint.mesh.dispose() }
+// Bake the folds once. The GPU blends two adjacent shapes independently for
+// each tram, including in turns where the cars bend in opposite directions.
+const steps = 8
+export function jointGeometry() {
+  const { mesh, flex } = bellows()
+  mesh.morphAttributes.position = []
+  mesh.morphAttributes.normal = []
+  for (let i = 0; i <= steps; i++) {
+    flex(maxBend * ((2 * i) / steps - 1))
+    mesh.morphAttributes.position.push(mesh.getAttribute('position').clone())
+    mesh.morphAttributes.normal.push(mesh.getAttribute('normal').clone())
   }
+  flex(0)
+  return mesh
+}
+export function setBend(weights: number[], bend: number) {
+  const t = Math.min(steps, Math.max(0, ((1 + bend / maxBend) * steps) / 2))
+  const i = Math.min(steps - 1, Math.floor(t))
+  weights.fill(0)
+  weights[i + 1] = t - i
+  weights[i] = 1 - weights[i + 1]
+}
+
+type Parts = Record<'front' | 'rear' | 'axles' | 'joints' | 'shadows', Mesh>
+
+function layers(capacity: number, sources: Parts) {
+  const group = new Group()
+  const items: InstancedMesh[] = []
+  function layer({ geometry, material }: Mesh, copies = 1) {
+    const mesh = new InstancedMesh(geometry, material, capacity * copies)
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+    // Visibility is already checked per vehicle in map space.
+    mesh.frustumCulled = false
+    mesh.matrixAutoUpdate = false
+    group.add(mesh)
+    items.push(mesh)
+    return mesh
+  }
+  const front = layer(sources.front),
+    rear = layer(sources.rear)
+  const axles = layer(sources.axles, 3),
+    joints = layer(sources.joints),
+    shadows = layer(sources.shadows, 2)
+  // Allocate the morph texture before varying the visible instance count.
+  joints.setMorphAt(0, sources.joints)
+  const bends = new Float32Array(capacity).fill(Infinity)
+  return { group, items, capacity, front, rear, axles, joints, shadows, bends }
+}
+
+export class TramModels {
+  private material = new MeshStandardMaterial({ vertexColors: true, metalness: 0.1, roughness: 0.65 })
+  private parts
+  private batch
+  private overview?: { front: BufferGeometry; rear: BufferGeometry; axles: BufferGeometry }
+  private matrix = new Matrix4()
+  private bendsChanged = false
+  readonly group = new Group()
+
+  constructor(texture: Texture = shadowTexture()) {
+    this.parts = {
+      front: new Mesh(geometry(1), this.material),
+      rear: new Mesh(geometry(-1), this.material),
+      axles: new Mesh(geometry(0), this.material),
+      joints: new Mesh(jointGeometry(), this.material),
+      shadows: shadow(texture),
+    }
+    this.batch = layers(16, this.parts)
+    this.group.add(this.batch.group)
+  }
+
+  begin(count: number, distant: boolean) {
+    if (count > this.batch.capacity) {
+      this.batch.group.removeFromParent()
+      for (const mesh of this.batch.items) mesh.dispose()
+      this.batch = layers(Math.max(count, this.batch.capacity * 2), this.parts)
+      this.group.add(this.batch.group)
+    }
+    // At network scale a whole tram can be less than 15 pixels long.
+    // Share its lighting, articulation and shadows, omitting subpixel trim.
+    if (distant)
+      this.overview ??= { front: geometry(1, true), rear: geometry(-1, true), axles: geometry(0, true) }
+    for (const part of ['front', 'rear', 'axles'] as const) {
+      this.batch[part].geometry = distant ? this.overview![part] : this.parts[part].geometry
+    }
+    this.bendsChanged = false
+    for (const mesh of this.batch.items) mesh.count = 0
+  }
+
+  private place(mesh: InstancedMesh, heading: number, scale: number, x: number, y: number, z = 0) {
+    const s = Math.sin(heading * radians) * scale,
+      c = Math.cos(heading * radians) * scale
+    this.matrix.set(c, s, 0, x, -s, c, 0, y, 0, 0, scale, z, 0, 0, 0, 1)
+    mesh.setMatrixAt(mesh.count++, this.matrix)
+  }
+
+  add(x: number, y: number, scale: number, p: Articulation) {
+    const { front, rear, axles, joints, shadows, bends } = this.batch
+    for (let i = 0; i < 2; i++) {
+      const sign = i ? -1 : 1
+      const angle = i ? p.rear : p.front
+      this.place(i ? rear : front, angle, scale, x, y)
+      const c = this.matrix.elements[0],
+        s = this.matrix.elements[4]
+      this.place(
+        axles,
+        i ? p.rearAxle : p.frontAxle,
+        scale,
+        x + sign * bogieArm * s,
+        y + sign * bogieArm * c,
+      )
+      this.place(
+        shadows,
+        angle,
+        scale,
+        x + 0.56 * c + sign * 5.81 * s,
+        y - 0.56 * s + sign * 5.81 * c,
+        0.1 * scale,
+      )
+    }
+    this.place(axles, p.centerAxle, scale, x, y)
+    // A turn below 0.05° moves the edge of a fold by less than a hundredth
+    // of a pixel at normal scale. Skip the texture upload on straight track.
+    if (Math.abs(bends[joints.count] - p.bend) >= 0.05) {
+      bends[joints.count] = p.bend
+      const joint = this.parts.joints
+      setBend(joint.morphTargetInfluences!, p.bend)
+      joints.setMorphAt(joints.count, joint)
+      this.bendsChanged = true
+    }
+    this.place(joints, p.heading, scale, x, y)
+  }
+
+  finish() {
+    for (const mesh of this.batch.items) {
+      mesh.visible = mesh.count > 0
+      if (!mesh.visible) continue
+      mesh.instanceMatrix.needsUpdate = true
+    }
+    if (this.bendsChanged) this.batch.joints.morphTexture!.needsUpdate = true
+  }
+
   dispose() {
-    this.front.dispose()
-    this.rear.dispose()
-    this.bogie.dispose()
+    this.group.removeFromParent()
+    for (const mesh of this.batch.items) mesh.dispose()
+    for (const part of Object.values(this.parts)) part.geometry.dispose()
+    if (this.overview) for (const geometry of Object.values(this.overview)) geometry.dispose()
     this.material.dispose()
-    this.shade.geometry.dispose()
-    this.shade.material.map?.dispose()
-    this.shade.material.dispose()
+    this.parts.shadows.material.map?.dispose()
+    this.parts.shadows.material.dispose()
   }
 }

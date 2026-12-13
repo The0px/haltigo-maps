@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { renderLoop, renderScale, tramFrameRate } from '../client/render'
+import { Matrix4, PerspectiveCamera, Vector3 } from 'three'
+import { bounds, clipCamera, includeTram, tramRegion } from '../client/map/surface'
+import { renderLoop, renderScale, RenderQuality } from '../client/render'
 import { needsRecentering, safeArea } from '../client/map/viewport'
 
 function screen(refresh = 120) {
   let time = 0,
     seq = 0
   const frames = new Map<number, FrameRequestCallback>()
-  const timers = new Map<number, { at: number; fn: () => void }>()
   const document = { hidden: false }
   const host = {
     document,
@@ -18,56 +19,89 @@ function screen(refresh = 120) {
     cancelAnimationFrame(id: number) {
       frames.delete(id)
     },
-    setTimeout(fn: () => void, delay: number) {
-      timers.set(++seq, { at: time + delay, fn })
-      return seq
-    },
-    clearTimeout(id: number) {
-      timers.delete(id)
-    },
   } as unknown as Parameters<typeof renderLoop>[1]
-  function step(n: number) {
+  function step(n: number, jitter = 0) {
     for (let i = 0; i < n; i++) {
       time += 1000 / refresh
-      for (const [id, timer] of timers) {
-        if (time < timer.at) continue
-        timers.delete(id)
-        timer.fn()
-      }
       const pending = [...frames.values()]
       frames.clear()
-      for (const paint of pending) paint(time)
+      for (const paint of pending) paint(time + ((i % 3) - 1) * jitter)
     }
   }
-  return { host, document, step, pending: () => frames.size + timers.size }
+  return {
+    host,
+    document,
+    step,
+    stall: (ms: number) => {
+      time += ms
+    },
+    pending: () => frames.size,
+  }
 }
 
 describe('Consommation du rendu 3D', () => {
-  test('une cabine à 30 images/seconde reste plafonnée sur écran 60 ou 120 Hz', () => {
-    for (const hz of [60, 120]) {
+  test('carte et cabine visent 60 images par seconde sur écran 60, 90, 120 et 144 Hz', () => {
+    for (const hz of [60, 90, 120, 144]) {
       const clock = screen(hz)
       let count = 0
       const loop = renderLoop(() => {
         count++
-        return 30
+        return true
       }, clock.host)
       loop.request()
       loop.request()
       expect(clock.pending()).toBe(1)
       clock.step(hz)
-      expect(count).toBe(30)
+      expect(count).toBe(60)
       loop.cancel()
       expect(clock.pending()).toBe(0)
       clock.step(hz)
-      expect(count).toBe(30)
+      expect(count).toBe(60)
     }
+  })
+  test('une horloge irrégulière ne double pas les dessins après un blocage', () => {
+    const clock = screen(120)
+    const stamps: number[] = []
+    const loop = renderLoop((time) => {
+      stamps.push(time)
+      return true
+    }, clock.host)
+    loop.request()
+    clock.step(240, 1.3)
+    expect(stamps).toHaveLength(120)
+    clock.stall(650)
+    clock.step(120, 1.3)
+    expect(stamps).toHaveLength(180)
+    expect(stamps.every((n, i) => !i || n - stamps[i - 1] > 14)).toBe(true)
+    loop.flush()
+    loop.request()
+    expect(clock.pending()).toBe(1)
+    loop.cancel()
+    expect(clock.pending()).toBe(0)
+  })
+  test('la cadence suit une dalle à 119,88 Hz sans dérive au fil des minutes', () => {
+    const clock = screen(119.88)
+    let count = 0,
+      last = 0,
+      longest = 0
+    const loop = renderLoop((time) => {
+      count++
+      longest = Math.max(longest, time - last)
+      last = time
+      return true
+    }, clock.host)
+    loop.request()
+    clock.step(14386, 0.9)
+    loop.cancel()
+    expect(count).toBe(7193)
+    expect(longest).toBeLessThan(19)
   })
   test('le rendu s’endort à quai et en arrière-plan, une interaction réveille un seul dessin', () => {
     const clock = screen()
     let count = 0
     const loop = renderLoop(() => {
       count++
-      return count < 2 ? 24 : 0
+      return count < 2
     }, clock.host)
     loop.request()
     clock.step(1)
@@ -85,16 +119,81 @@ describe('Consommation du rendu 3D', () => {
     expect(count).toBe(2)
     expect(clock.pending()).toBe(0)
   })
-  test('une rame lente utilise moins de dessins et la résolution du calque reste bornée', () => {
-    expect(tramFrameRate(0)).toBe(0)
-    expect(tramFrameRate(1)).toBe(3)
-    expect(tramFrameRate(8)).toBeGreaterThan(tramFrameRate(4))
-    expect(tramFrameRate(1000)).toBe(24)
+  test('seul un ralentissement durable réduit la densité de la 3D qui remonte progressivement', () => {
+    const budget = new RenderQuality()
+    let time = 0
+    const frames = (n: number, fps: number) => {
+      let value = 0
+      for (let i = 0; i < n; i++) value = budget.sample((time += 1000 / fps))
+      return value
+    }
+    expect(frames(100, 1)).toBe(1)
+    expect(frames(40, 30)).toBe(1)
+    time += 20000
+    expect(frames(65, 30)).toBe(0.875)
+    expect(frames(200, 60)).toBe(0.875)
+    expect(frames(700, 60)).toBe(1)
+    expect(frames(410, 25)).toBe(0.5)
+    expect(renderScale(390, 590, 3, 0.5)).toBe(1)
+    expect(renderScale(1280, 720, 1, 0.5)).toBe(1)
+  })
+  test('la résolution du calque reste bornée sur écrans à haute densité', () => {
     expect(renderScale(390, 590, 4)).toBe(2)
     expect(renderScale(1280, 720, 1)).toBe(1)
     const w = 3840,
       h = 2160
     expect(renderScale(w, h, 3) ** 2 * w * h).toBeCloseTo(2300000, 1)
+  })
+  test('le recadrage 3D conserve la projection de la carte, même inclinée', () => {
+    const w = 1280,
+      h = 720
+    const camera = new PerspectiveCamera(65, w / h, 0.1, 1000)
+    camera.position.set(0, -180, 90)
+    camera.lookAt(0, 0, 0)
+    camera.updateMatrixWorld()
+    const full = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse)
+    const area = bounds()
+    for (const x of [-55, 10]) includeTram(area, full, w, h, x, 20, 1.5)
+    const region = tramRegion(w, h, area)
+    expect(region.width * region.height).toBeLessThan(w * h * 0.4)
+    const cropped = clipCamera(new Matrix4(), full, w, h, region)
+    for (const x of [-79, -55, -31, -14, 10, 34])
+      for (const y of [-4, 44])
+        for (const z of [0, 9.6]) {
+          const p = new Vector3(x, y, z)
+          const before = p.clone().applyMatrix4(full)
+          const after = p.applyMatrix4(cropped)
+          expect(Math.abs(after.x)).toBeLessThanOrEqual(1)
+          expect(Math.abs(after.y)).toBeLessThanOrEqual(1)
+          expect(region.x + ((1 + after.x) * region.width) / 2).toBeCloseTo(((1 + before.x) * w) / 2, 6)
+          expect(region.y + ((1 - after.y) * region.height) / 2).toBeCloseTo(((1 - before.y) * h) / 2, 6)
+          expect(after.z).toBeCloseTo(before.z, 7)
+        }
+  })
+  test('le calque garde ses marges sans réallocation et se vide hors champ', () => {
+    const area = { left: 104, right: 201, top: 51, bottom: 130 }
+    const a = tramRegion(800, 600, area)
+    expect(tramRegion(800, 600, { ...area, right: 205 }, a)).toBe(a)
+    expect(tramRegion(800, 600, area, { x: 0, y: 0, width: 800, height: 600 })).toEqual(a)
+    expect(tramRegion(800, 600, bounds(), a).width).toBe(0)
+    expect(tramRegion(800, 600, { ...area, left: 805, right: 940 }, a).height).toBe(0)
+    const edge = bounds()
+    const perspective = new PerspectiveCamera().projectionMatrix
+    expect(includeTram(edge, perspective, 800, 600, 0, 0, 1)).toBe(false)
+    perspective.multiply(new Matrix4().makeTranslation(0, 0, -2))
+    expect(includeTram(edge, perspective, 800, 600, 0, 0, 1)).toBe(true)
+    expect(tramRegion(800, 600, edge, a)).toEqual({ x: 0, y: 0, width: 800, height: 600 })
+  })
+  test('les rames hors champ ne modifient pas le calque sauf si leur trajet rejoint l’écran', () => {
+    const area = bounds()
+    const camera = new Matrix4().makeScale(0.01, 0.01, 0.01)
+    expect(includeTram(area, camera, 800, 600, 135, 0, 1)).toBe(false)
+    expect(includeTram(area, camera, 800, 600, -145, 0, 1)).toBe(false)
+    expect(area).toEqual(bounds())
+    expect(includeTram(area, camera, 800, 600, 135, 0, 1, 25)).toBe(true)
+    const region = tramRegion(800, 600, area)
+    expect(region.width).toBeGreaterThan(0)
+    expect(region.x + region.width).toBe(800)
   })
   test('la caméra suit la rame sans déplacer le fond pour un changement minime', () => {
     const area = safeArea({ clientWidth: 390, clientHeight: 550 }, { screen: 'map', onboard: true })

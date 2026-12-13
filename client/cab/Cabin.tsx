@@ -90,11 +90,11 @@ export default function Cabin(props: Props) {
       loop.cancel()
       fail(true)
     }
-    function paint(now: number) {
+    function paint(now: number, quality: number) {
       if (!visible || !travel || stopped) return
       try {
-        world.draw(interpolate(travel, now))
-        if (now < travel.start + travel.duration) return 30
+        const loading = world.draw(interpolate(travel, now), quality)
+        return loading || now < travel.start + travel.duration
       } catch {
         halt()
       }

@@ -24,26 +24,27 @@ export class Batch {
   private positions: number[] = []
   private shades: number[] = []
   private indices: number[] = []
-  quad(a: Vec, b: Vec, c: Vec, d: Vec, hex: string, light = 1, far = light) {
+  quad(a: Vec, b: Vec, c: Vec, d: Vec | null, hex: string, light = 1, far = light) {
     const i = this.positions.length / 3,
       color = tint(hex)
-    this.positions.push(...a, ...b, ...c, ...d)
     const { r, g, b: blue } = color
-    this.shades.push(
-      r * light,
-      g * light,
-      blue * light,
-      r * light,
-      g * light,
-      blue * light,
-      r * far,
-      g * far,
-      blue * far,
-      r * far,
-      g * far,
-      blue * far,
-    )
-    this.indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
+    const rl = r * light,
+      gl = g * light,
+      bl = blue * light,
+      rf = r * far,
+      gf = g * far,
+      bf = blue * far
+    this.positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2])
+    this.shades.push(rl, gl, bl, rl, gl, bl, rf, gf, bf)
+    this.indices.push(i, i + 1, i + 2)
+    if (d) {
+      this.positions.push(d[0], d[1], d[2])
+      this.shades.push(rf, gf, bf)
+      this.indices.push(i, i + 2, i + 3)
+    }
+  }
+  triangle(a: Vec, b: Vec, c: Vec, hex: string, light = 1, far = light) {
+    this.quad(a, b, c, null, hex, light, far)
   }
   strip(
     a: Frame,

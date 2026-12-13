@@ -1,8 +1,26 @@
-import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import type { LucideIcon } from 'lucide-react'
 import { Close } from './Common'
 import './modals.css'
+
+// All dialogs already make the app inert, including nested selectors.
+// Let both WebGL views sleep until the last dialog releases the app.
+function watchBackdrop(listener: () => void) {
+  const observer = new MutationObserver(listener)
+  observer.observe(document.getElementById('root')!, { attributes: true, attributeFilter: ['inert'] })
+  return () => observer.disconnect()
+}
+export function useModalOpen() {
+  return useSyncExternalStore(watchBackdrop, () => !!document.getElementById('root')?.inert)
+}
 
 export function useModal(close: () => void) {
   const layer = useRef<HTMLDivElement>(null)

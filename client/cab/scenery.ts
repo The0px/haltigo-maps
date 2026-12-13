@@ -78,7 +78,7 @@ function surface(g: Batch, path: number[], h: number, color: string) {
   const shape: Vector2[] = []
   for (let i = 0; i < path.length; i += 2) shape.push(new Vector2(path[i], path[i + 1]))
   const v = (i: number): Vec => [shape[i].x, h, shape[i].y]
-  for (const [a, b, c] of ShapeUtils.triangulateShape(shape, [])) g.quad(v(a), v(b), v(c), v(c), color)
+  for (const [a, b, c] of ShapeUtils.triangulateShape(shape, [])) g.triangle(v(a), v(b), v(c), color)
 }
 
 function avenue(g: Batch, path: number[], kind: Kind) {
@@ -144,11 +144,11 @@ function tree(g: Batch, x: number, z: number, seed: number) {
       -0.35,
       shadow[2] + r * Math.cos((j * Math.PI * 2) / 7),
     ]
-    g.quad(shadow, shadow, tip(i), tip(i + 1), '#82a467', 0.36, 0.87)
+    g.triangle(tip(i), tip(i + 1), shadow, '#82a467', 0.87, 0.36)
     const l = 0.68 + 0.34 * Math.cos(i)
     g.quad(p(i, 0.58, 0.34), p(i + 1, 0.58, 0.34), p(i + 1, 1, 0.61), p(i, 1, 0.61), shade, l * 0.45, l)
     g.quad(p(i, 1, 0.61), p(i + 1, 1, 0.61), p(i + 1, 0.52, 0.97), p(i, 0.52, 0.97), shade, l, l * 1.35)
-    g.quad(p(i, 0.52, 0.97), p(i + 1, 0.52, 0.97), p(0, 0, 1.08), p(0, 0, 1.08), shade, 1.25)
+    g.triangle(p(i, 0.52, 0.97), p(i + 1, 0.52, 0.97), p(0, 0, 1.08), shade, 1.25)
   }
 }
 
@@ -162,8 +162,8 @@ function roofTop(g: Batch, path: number[], h: number, rise: number, roof: string
   const ridge = (p: Vec, q: Vec): Vec => [(p[0] + q[0]) / 2, h + rise, (p[2] + q[2]) / 2]
   const u = ridge(a, b),
     v = ridge(c, d)
-  g.quad(a, b, u, u, wall, 0.69, 0.8)
-  g.quad(c, d, v, v, wall, 0.78, 0.9)
+  g.triangle(a, b, u, wall, 0.69, 0.8)
+  g.triangle(c, d, v, wall, 0.78, 0.9)
   g.quad(b, c, v, u, roof, 0.66, 0.82)
   g.quad(d, a, u, v, roof, 1, 1.15)
 }
