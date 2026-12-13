@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { Raycaster, Vector3 } from 'three'
+import { Box3, Raycaster, Vector3, type Mesh } from 'three'
 import { point } from '../client/city/space'
 import { atPigesMouth } from '../client/city/piges'
 import { Timetable, headsign } from '../shared/metro'
@@ -16,6 +16,37 @@ import { at as localTime, feeds, network, ride, tt, visit } from './network'
 const tracks = buildRails(tt)
   .tracks.map(cabRoute)
   .filter((t) => t.names?.includes('Waterloo'))
+
+// Consecutive faces of a section tend to belong to the same fixture.
+// Discard only batches that cannot meet the chord's bounds, then run
+// Three's exact double-sided raycast with the original vertex and index data.
+function clearanceProbe(mesh: Mesh) {
+  const geo = mesh.geometry
+  const indices = geo.index!
+  const batchSize = 3 * 48
+  const batches: { start: number; count: number; bounds: Box3 }[] = []
+  const vertex = new Vector3()
+  for (let start = 0; start < indices.count; start += batchSize) {
+    const end = Math.min(start + batchSize, indices.count)
+    const bounds = new Box3()
+    for (let i = start; i < end; i++)
+      bounds.expandByPoint(vertex.fromBufferAttribute(geo.attributes.position, indices.getX(i)))
+    batches.push({ start, count: end - start, bounds })
+  }
+  const span = new Box3()
+  return {
+    hit(ray: Raycaster, end: Vector3) {
+      span.makeEmpty().expandByPoint(ray.ray.origin).expandByPoint(end).expandByScalar(1e-5)
+      for (const { start, count, bounds } of batches) {
+        if (!bounds.intersectsBox(span)) continue
+        geo.setDrawRange(start, count)
+        if (ray.intersectObject(mesh, false).length) return true
+      }
+      return false
+    },
+    dispose: () => geo.dispose(),
+  }
+}
 
 describe('Waterloo et Palais', () => {
   test('les deux voies desservent les mêmes quais fixes dans les six sens de circulation', () => {
@@ -98,6 +129,34 @@ describe('Waterloo et Palais', () => {
       mesh.geometry.dispose()
     }
   })
+  test('les contrôles par lots détectent les mêmes obstacles que le lancer de rayons complet', () => {
+    const rail = tracks[0]
+    for (const stop of stationPlans(rail).filter((s) => s.hall)) {
+      const { mesh } = makeSection(rail, Math.floor(stop.s / sectionLength))
+      const probe = clearanceProbe(mesh)
+      const f = frame(rail, stop.s)
+      const origin = new Vector3(...point(f, 0, 2.38))
+      let hits = 0
+      for (const [x, y, d] of [
+        [0, 12, 0],
+        [0, -1, 0],
+        [22, 2.38, 0],
+        [-22, 2.38, 0],
+        [0, 2.38, -2],
+        [0, 2.38, 2],
+      ]) {
+        const end = new Vector3(...point(f, x, y, d))
+        const ray = new Raycaster(origin, end.clone().sub(origin).normalize(), 0, end.distanceTo(origin))
+        mesh.geometry.setDrawRange(0, Infinity)
+        const hit = ray.intersectObject(mesh, false).length > 0
+        if (hit) hits++
+        expect(probe.hit(ray, end)).toBe(hit)
+      }
+      expect(hits).toBeGreaterThanOrEqual(2)
+      expect(hits).toBeLessThan(6)
+      probe.dispose()
+    }
+  })
   test('la cabine et les angles du tram passent sous les quais couverts et le terril des Piges', () => {
     const seen = new Set<string>()
     for (const rail of tracks) {
@@ -118,11 +177,11 @@ describe('Waterloo et Palais', () => {
         const end = stop.s + dir * (stop.piges ? 222 : stop.half + 24)
         const first = Math.floor(Math.min(start, end) / sectionLength)
         const last = Math.floor(Math.max(start, end) / sectionLength)
-        const meshes = []
+        const sections = []
         for (let i = first; i <= last; i++) {
           const { mesh } = makeSection(rail, i)
           expect(mesh.geometry.attributes.position.count).toBeLessThan(40000)
-          meshes.push(mesh)
+          sections.push(clearanceProbe(mesh))
         }
         // Short chords follow the bend through the junction and pick up
         // small obstructions that sampling the rail centre alone would miss.
@@ -139,12 +198,12 @@ describe('Waterloo et Palais', () => {
             const target = at(d),
               delta = target.clone().sub(origin)
             const ray = new Raycaster(origin, delta.clone().normalize(), 0, delta.length())
-            if (ray.intersectObjects(meshes, false).length)
+            if (sections.some((probe) => probe.hit(ray, target)))
               throw Error(`Obstacle ${key} à ${d} m, x=${x}, y=${y}`)
             origin = target
           }
         }
-        for (const mesh of meshes) mesh.geometry.dispose()
+        for (const probe of sections) probe.dispose()
       }
     }
     expect(seen.size).toBe(8)
