@@ -1,8 +1,17 @@
 import { describe, expect, test } from 'bun:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { passage, Timetable, type Train, type Visit } from '../shared/metro'
 import { journeyNotice, rideProgress } from '../shared/tracking'
+import { RunPanel } from '../client/components/RunPanel'
 import { buildRails, railOffset, rideDisplay } from '../client/map/railNetwork'
-import { trainDrawing, targetPose, livePose } from '../client/map/motion'
+import {
+  estimatedPlatform,
+  trainDrawing,
+  targetPose,
+  livePose,
+  type Drawing,
+} from '../client/map/motion'
 import { day, network, ride, tt, vehicle, visit } from './network'
 
 const rails = buildRails(tt)
@@ -118,9 +127,13 @@ describe('Dessin entre les rapports TEC', () => {
     const departure = rideDisplay(track, near, platform + 35)
     expect(departure.station.name).toBe('Paradis')
     expect(departure.stop).toBeUndefined()
-    const between = rideProgress(tt, ride, time, undefined, observed(-75, time).observation)
+    const train = observed(-75, time, 10)
+    const between = rideProgress(tt, ride, time + 20, undefined, train.observation)
     expect(between.observed).toBe(true)
-    const estimate = rideDisplay(track, between, platform)
+    expect(rideDisplay(track, between, platform).estimatedStop).toBe(leernes)
+    expect(rideDisplay(track, between, platform - 55, leernes).estimatedStop).toBeUndefined()
+    const drawing = trainDrawing(train, rails, time + 20, true)
+    const estimate = rideDisplay(track, between, drawing.pose.offset, estimatedPlatform(train, drawing))
     expect(estimate.estimatedStop).toBe(leernes)
     expect(estimate.distance).toBe(0)
     expect(journeyNotice(ride, between, 'all')).toBeUndefined()
@@ -131,6 +144,7 @@ describe('Dessin entre les rapports TEC', () => {
     for (const animate of [true, false]) {
       const target = trainDrawing(train, rails, time + 7, animate)
       expect(target.pose.offset).toBe(platform)
+      expect(estimatedPlatform(train, target)).toBeUndefined()
       expect(train.observation?.coord).toEqual(raw)
       expect(train.position).toEqual(raw)
     }
@@ -144,7 +158,9 @@ describe('Dessin entre les rapports TEC', () => {
     expect(held.base.offset).toBeGreaterThan(platform)
     const p = rideProgress(tt, ride, time + 1, undefined, fresh.observation)
     expect(p.current).toBeUndefined()
-    expect(rideDisplay(track, p, held.pose.offset, held.pause?.visit).estimatedStop).toBe(leernes)
+    expect(rideDisplay(track, p, held.pose.offset, estimatedPlatform(fresh, held)).estimatedStop).toBe(
+      leernes,
+    )
     expect(journeyNotice(ride, p, 'all')).toBeUndefined()
     const still = trainDrawing(fresh, rails, time + 3, true, held)
     expect(still.pose.offset).toBe(platform)
@@ -165,5 +181,51 @@ describe('Dessin entre les rapports TEC', () => {
       expect(drawing.pose.offset).toBeGreaterThan(platform)
       expect(drawing.pause).toBeUndefined()
     }
+  })
+})
+
+function details(train: Train, drawing: Drawing) {
+  const action = () => {}
+  return renderToStaticMarkup(
+    createElement(RunPanel, {
+      tt,
+      ride,
+      train,
+      at: drawing.time,
+      now: drawing.time,
+      preview: false,
+      estimatedStop: estimatedPlatform(train, drawing),
+      back: action,
+      board: action,
+      chooseRide: action,
+      cabin: action,
+      focus: action,
+    }),
+  )
+}
+
+describe('Détail de la rame', () => {
+  test('la fiche et sa liste marquent le quai pendant la pause, puis passent au suivant', () => {
+    const prior = trainDrawing(observed(-68, time - 15), rails, time, true)
+    const fresh = observed(85, time + 1, 7)
+    const held = trainDrawing(fresh, rails, time + 1, true, prior)
+    const html = details(fresh, held)
+    expect(html).toContain('Arrêt estimé · Leernes')
+    expect(html.match(/aria-current="step".*?<\/button>/)?.[0]).toContain('Leernes')
+    const resumed = trainDrawing(fresh, rails, time + 5, true, held)
+    const moved = details(fresh, resumed)
+    expect(moved).not.toContain('Arrêt estimé')
+    expect(moved).toContain('Prochain arrêt · Paradis')
+  })
+
+  test('une arrivée projetée est estimée, une position contradictoire ne valide aucun quai', () => {
+    const near = { ...observed(-21, time, 10), current: leernes, next: visit('Paradis') }
+    const arrival = trainDrawing(near, rails, time + 7, true)
+    expect(details(near, arrival)).toContain('Arrêt estimé · Leernes')
+    const conflict = { ...near, inconsistent: true }
+    const html = details(conflict, trainDrawing(conflict, rails, time + 7, true))
+    expect(html).toContain('Position et arrêt TEC incohérents')
+    expect(html).not.toContain('aria-current="step"')
+    expect(html).not.toContain('Arrêt estimé')
   })
 })

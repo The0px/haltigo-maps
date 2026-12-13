@@ -217,7 +217,7 @@ export function RidePanel({
                     : 'Descends ici.'
                   : 'Arrivée prévue. Vérifie le nom de la station.'
                 : reading.estimatedStop
-                  ? 'Passage reconstitué entre deux relevés TEC.'
+                  ? 'Position estimée à partir des relevés TEC.'
                   : approaching && !spectator
                     ? 'Prépare-toi à descendre à ' + to.station.name + '.'
                     : atStop && p.next

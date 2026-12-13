@@ -233,6 +233,10 @@ export function underground(rail: Rail, offset: number) {
   return inSpan(rail.tunnels, offset)
 }
 
+export function platformAt(rail: Rail, offset: number, ...visits: (Visit | undefined)[]) {
+  return visits.find((v) => v && !v.skipped && Math.abs(rail.offsets[v.index] - offset) < 0.01)
+}
+
 // Panels and instruments measure the distance along the physical track.
 // Stop detection and notifications keep the original GPS/TEC progress.
 export function rideDisplay(rail: Rail, p: Progress, offset: number, waypoint?: Visit) {
@@ -244,9 +248,7 @@ export function rideDisplay(rail: Rail, p: Progress, offset: number, waypoint?: 
   const current = Math.abs(gap) <= 2 ? p.current : undefined
   const next = gap > 2 ? p.current : p.next
   const ahead = next ? Math.max(0, rail.offsets[next.index] - offset) : 0
-  const estimatedStop = projected
-    ? (waypoint ?? (next && Math.abs(rail.offsets[next.index] - offset) < 0.01 ? next : undefined))
-    : undefined
+  const estimatedStop = projected ? platformAt(rail, offset, waypoint, next) : undefined
   const stop = estimatedStop ?? current
   const visit = stop ?? (uncertain ? p.last : next) ?? p.last
   return {

@@ -34,7 +34,7 @@ import { rideProgress, type Progress } from '../shared/tracking'
 import { arrivalMinute, clock, today } from '../shared/time'
 import type { Focus, Pin } from './map/MetroMap'
 import { buildRails, railOffset, rideDisplay, underground } from './map/railNetwork'
-import { previewCurves, targetPose, trainDrawing, type Drawing } from './map/motion'
+import { estimatedPlatform, previewCurves, targetPose, trainDrawing, type Drawing } from './map/motion'
 import type { Highlight } from './map/rails'
 import { Board } from './components/Board'
 import { Header, TimeChip } from './components/Common'
@@ -250,6 +250,7 @@ function Home({
   }, [drawings])
   const drawing = tracked && drawings.get(tracked.run.key)
   const position = drawing?.pose
+  const estimatedStop = train && drawing && estimatedPlatform(train, drawing)
   const offset =
     track && progress && (progress.source !== 'tec' || position?.rail !== track)
       ? railOffset(track, progress.offset)
@@ -257,9 +258,7 @@ function Home({
         ? position.offset
         : undefined
   const reading =
-    track && progress && offset != null
-      ? rideDisplay(track, progress, offset, drawing?.pause?.visit)
-      : undefined
+    track && progress && offset != null ? rideDisplay(track, progress, offset, estimatedStop) : undefined
   const tunnel =
     tracked && track && offset != null && underground(track, offset) && progress?.source !== 'outside'
       ? track
@@ -464,7 +463,9 @@ function Home({
     push('run')
     const t = timeline.find((t) => t.key === r.run.key)
     setFocus(
-      t ? { points: [targetPose(t, rails).coord], zoom: 16.6 } : { points: linePath(rails, r).coords },
+      t
+        ? { points: [(drawings.get(t.key)?.pose ?? targetPose(t, rails)).coord], zoom: 16.6 }
+        : { points: linePath(rails, r).coords },
     )
   }
   function depart(d: Departure) {
@@ -557,7 +558,7 @@ function Home({
       setFocus(stationFocus(v.station))
       return
     }
-    const point = followPoint ?? train?.position
+    const point = followPoint ?? position?.coord ?? train?.position
     if (point) {
       follow(onboard)
       setFocus({ points: [point], zoom: 16.5 })
@@ -736,7 +737,7 @@ function Home({
   const currentStop = onboard
     ? reading?.stop?.station.id
     : tracked
-      ? tracked.from.station.id
+      ? (estimatedStop?.station.id ?? tracked.from.station.id)
       : current === 'routes'
         ? state.accessPoint?.station.id
         : station.id
@@ -1086,6 +1087,7 @@ function Home({
                       ride={ride}
                       back={back}
                       train={train}
+                      estimatedStop={estimatedStop}
                       board={board}
                       chooseRide={chooseRide}
                       cabin={() => board(ride, undefined, true)}

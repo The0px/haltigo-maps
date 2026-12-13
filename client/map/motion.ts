@@ -2,7 +2,7 @@ import { bearing, clamp, distance, move, turnAngle } from '../../shared/geo'
 import type { Timetable, Train, Visit } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
 import type { Coord } from '../../shared/types'
-import { railOffset, type Rail, type RailNetwork } from './railNetwork'
+import { platformAt, railOffset, type Rail, type RailNetwork } from './railNetwork'
 
 export const bogieArm = 8.64
 export const halfGap = 1.32
@@ -96,6 +96,16 @@ export type Drawing = {
   time: number
   fix?: Train['observation']
   pause?: { visit: Visit; until: number }
+}
+
+// A projected arrival and a reconstructed passage both describe the drawing.
+// Neither one changes the last location or the stop reported by the vehicle.
+export function estimatedPlatform(train: Train, drawing: Drawing) {
+  const { pose, base, pause } = drawing
+  const { rail, offset } = pose
+  if (!rail || !train.observation || train.inconsistent) return
+  if (pause) return pause.visit
+  if (offset > base.offset) return platformAt(rail, offset, train.current, train.next)
 }
 
 // The map, camera and cab share one visual target per vehicle. Keep that

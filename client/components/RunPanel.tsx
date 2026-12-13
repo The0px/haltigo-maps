@@ -96,6 +96,7 @@ export function RunPanel({
   now,
   back,
   train,
+  estimatedStop,
   board,
   chooseRide,
   cabin,
@@ -108,6 +109,7 @@ export function RunPanel({
   now: number
   back: () => void
   train?: Train
+  estimatedStop?: Visit
   board: (r: Ride) => void
   chooseRide: (r: Ride) => void
   cabin: () => void
@@ -120,6 +122,7 @@ export function RunPanel({
   const ended = run.last < at
   const next = train?.next
   const obs = train?.observation
+  const step = train?.inconsistent ? undefined : (estimatedStop ?? train?.current ?? next)?.index
   return (
     <>
       <Header
@@ -157,6 +160,8 @@ export function RunPanel({
             </b>
             {train.inconsistent ? (
               <small>Position et arrêt TEC incohérents</small>
+            ) : estimatedStop ? (
+              <small>Arrêt estimé · {estimatedStop.station.name}</small>
             ) : train.current ? (
               <small>
                 {obs ? 'Dernier relevé à ' : 'À '}
@@ -194,8 +199,8 @@ export function RunPanel({
         <StopList
           visits={run.visits}
           line={run.line}
-          highlight={train?.current?.index ?? next?.index ?? from.index}
-          passed={train?.current?.index ?? next?.index}
+          highlight={train?.inconsistent ? undefined : (step ?? from.index)}
+          passed={step}
           select={(v) => focus(v)}
         />
       </div>
