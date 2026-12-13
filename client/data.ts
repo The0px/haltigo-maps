@@ -72,7 +72,7 @@ export function useNetwork(now: number) {
       }
     }
     async function update() {
-      if (document.hidden || running || Date.now() - last < 26000) return
+      if (document.hidden || running || Date.now() - last < 18000) return
       running = true
       last = Date.now()
       try {
@@ -89,7 +89,7 @@ export function useNetwork(now: number) {
     }
     void load()
     void update()
-    const timer = setInterval(update, 30000)
+    const timer = setInterval(update, 20000)
     document.addEventListener('visibilitychange', update)
     return () => {
       session.removeEventListener('expired', expired)

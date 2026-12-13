@@ -156,7 +156,10 @@ export function RunPanel({
             {train.inconsistent ? (
               <small>Position et arrêt TEC incohérents</small>
             ) : train.current ? (
-              <small>À {train.current.station.name}</small>
+              <small>
+                {obs ? 'Dernier relevé à ' : 'À '}
+                {train.current.station.name}
+              </small>
             ) : (
               next && <small>Prochain arrêt · {next.station.name}</small>
             )}

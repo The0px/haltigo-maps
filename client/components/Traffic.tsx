@@ -168,12 +168,13 @@ export function About({ tt, now, back, offline }: InfoProps) {
             </div>
           ))}
         <p>
-          Les badges avec un point indiquent une position transmise par le TEC. Les autres rames sont
-          estimées selon les horaires, éventuellement corrigés des retards annoncés.
+          Un point indique une rame suivie par le TEC. Entre deux relevés, le mouvement sur la voie est
+          estimé d’après sa vitesse, au plus jusqu’au prochain arrêt. En cas de signal figé entre deux
+          stations, MyTEC revient à une estimation. Les rames sans point suivent les horaires corrigés.
         </p>
         <p>
           {live?.standard
-            ? 'Accès Standard. Vérification des positions et des horaires toutes les 30 secondes, des alertes toutes les 90 secondes.'
+            ? 'Accès Standard. Positions vérifiées environ toutes les 20 secondes, horaires toutes les 30 à 40 secondes et perturbations toutes les 90 à 100 secondes.'
             : 'Accès anonyme avec rafraîchissement limité. Configure la clé personnelle sur le serveur pour un suivi régulier.'}
         </p>
         <h3>Vie privée</h3>

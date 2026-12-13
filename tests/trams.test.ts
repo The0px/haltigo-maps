@@ -7,6 +7,7 @@ import {
   articulation,
   bogieArm,
   maxBend,
+  livePose,
   poseAt,
   previewCurves,
   sample,
@@ -83,6 +84,42 @@ describe('Voie commune à la carte, à l’itinéraire et à la rame', () => {
     expect(distance(halfway.coord, mix(from.coord, to.coord, 0.5))).toBeGreaterThan(8)
     expect(poseAt({ ...motion, duration: 0 }, 1200)).toEqual(to)
     expect(poseAt({ ...motion, from: atOffset(rails.tracks[0], 90) }, 1200)).toBe(to)
+  })
+  test('une rame en mouvement progresse sur la courbe entre deux relevés, sans déplacer la mesure', () => {
+    const train = tram(3)
+    const base = targetPose(train, rails)
+    const { coord } = base
+    const fix = { ...vehicle(ride.from), coord, status: 0, speed: 9, bearing: base.bearing }
+    const observed = { ...train, observation: fix }
+    const frame = (seconds: number) => livePose(observed, base, fix.time + seconds)
+    expect(frame(5).offset - base.offset).toBeCloseTo(45, 2)
+    expect(frame(12).offset).toBeGreaterThan(frame(5).offset)
+    expect(route.path.project(frame(12).coord).distance).toBeLessThan(0.01)
+    expect(frame(46)).toEqual(frame(95))
+    expect(observed.observation.coord).toEqual(coord)
+    expect(frame(36).offset - base.offset).toBeLessThanOrEqual(300)
+    const next = route.offsets[train.next!.index]
+    const near = atOffset(route, next - 30)
+    expect(
+      livePose({ ...observed, observation: { ...fix, bearing: near.bearing } }, near, fix.time + 60)
+        .offset,
+    ).toBeLessThanOrEqual(next)
+  })
+  test('immobile, à quai, hors de la voie ou de sens incertain, le tram reste sur la mesure', () => {
+    const train = tram(6)
+    const base = targetPose(train, rails)
+    const fix = { ...vehicle(ride.from), coord: base.coord, status: 0, speed: 10 }
+    const observed = { ...train, observation: fix }
+    for (const t of [
+      train,
+      { ...observed, inconsistent: true },
+      { ...observed, next: undefined },
+      ...[{ speed: 0 }, { speed: undefined }, { status: 1 }, { bearing: base.bearing + 180 }].map(
+        (patch) => ({ ...observed, observation: { ...fix, ...patch } }),
+      ),
+    ])
+      expect(livePose(t, base, fix.time + 20)).toBe(base)
+    expect(livePose(observed, base, fix.time - 1)).toBe(base)
   })
   test('les relevés proches suivent la voie sans déplacer le GPS original ni forcer les écarts', () => {
     const real = targetPose(tram(8), rails)

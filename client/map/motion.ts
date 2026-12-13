@@ -42,6 +42,39 @@ export function targetPose(train: Train, network: RailNetwork): Pose {
   return result
 }
 
+// Extrapolate only the drawing between sparse TEC fixes. The raw point remains
+// authoritative for station detection, navigation and notification delivery.
+export function livePose(train: Train, measured: Pose, now: number): Pose {
+  const { rail, offset } = measured
+  const { observation: fix, next, run } = train
+  if (
+    !rail ||
+    !run ||
+    !fix ||
+    !next ||
+    !fix.speed ||
+    fix.speed < 0.6 ||
+    fix.status === 1 ||
+    train.inconsistent ||
+    now <= fix.time ||
+    (fix.bearing != null && Math.abs(turnAngle(fix.bearing, measured.bearing)) > 85)
+  )
+    return measured
+  const stop = rail.offsets[next.index]
+  const remaining = Math.min(300, stop - offset)
+  if (!(remaining > 0)) return measured
+  // Slow near the next platform or the end of the prediction window. Freeze
+  // there until a new measurement arrives, including after a dropped update.
+  const age = Math.min(46, now - fix.time)
+  const elapsed = age <= 12 ? age : 12 + (age - 12) * 0.75 * (1 - (age - 12) / 68)
+  const projected = elapsed * Math.min(fix.speed, 20)
+  const braking = Math.min(65, remaining / 2)
+  const cruise = remaining - braking
+  const advance =
+    projected <= cruise ? projected : remaining - braking * Math.exp((cruise - projected) / braking)
+  return onRail(rail, offset + advance)
+}
+
 // Interpolate distance along the route, never a chord across the inside of a bend.
 export function poseAt(m: Motion, now: number) {
   const { from, to } = m

@@ -17,7 +17,7 @@ type Entity = {
     timestamp?: Numeric
     trip?: Descriptor
     vehicle?: { id?: string }
-    position?: { latitude: number; longitude: number; bearing?: number }
+    position?: { latitude: number; longitude: number; bearing?: number; speed?: number }
     currentStatus?: number
     stopId?: string
   }
@@ -65,7 +65,9 @@ export function createDecoder(network: Network) {
   const trips = new Map(network.trips.map((t) => [t.id, network.patterns[t.pattern].line]))
   const route = (r?: string) => r && (network.routes[r] || network.routes['gr:tec:' + r])
   const getLine = (t?: Descriptor) => route(t?.routeId) || (t?.tripId ? trips.get(t.tripId) : undefined)
+  let lastStopped = new Map<string, number>()
   function vehicles(payload: Payload): Observation[] {
+    const stopped = new Map<string, number>()
     const items: Observation[] = []
     for (const { vehicle: v, id } of payload.entity) {
       const line = getLine(v?.trip)
@@ -77,18 +79,32 @@ export function createDecoder(network: Network) {
         !(pos.longitude > 2 && pos.longitude < 7 && pos.latitude > 49 && pos.latitude < 52)
       )
         continue
+      const time = numberValue(v.timestamp) || numberValue(payload.header.timestamp)!
+      let unchangedSince: number | undefined
+      if (pos.speed === 0 && pos.bearing === 0 && v.currentStatus !== 1) {
+        const key = [v.vehicle?.id || id, v.trip?.tripId, pos.longitude, pos.latitude].join('/')
+        unchangedSince = Math.min(time, lastStopped.get(key) ?? time)
+        stopped.set(key, unchangedSince)
+      }
       items.push({
         id: v.vehicle?.id || id,
         line,
         trip: v.trip?.tripId ?? '',
         date: date(v.trip?.startDate),
         coord: [pos.longitude, pos.latitude],
-        time: numberValue(v.timestamp) || numberValue(payload.header.timestamp)!,
+        time,
+        unchangedSince,
         bearing: pos.bearing,
+        // The TEC JSON feed reports km/h. Only the renderer uses this speed, in m/s.
+        speed:
+          typeof pos.speed === 'number' && pos.speed >= 0 && pos.speed <= 100
+            ? pos.speed / 3.6
+            : undefined,
         stop: v.stopId,
         status: v.currentStatus,
       })
     }
+    lastStopped = stopped
     return items
   }
   function updates(payload: Payload): Update[] {
@@ -213,7 +229,7 @@ function feed<T>(
 
 export function liveService(network: Network) {
   const decoder = createDecoder(network)
-  const positions = feed('vehicle-position', decoder.vehicles, standard ? 29 : 2400)
+  const positions = feed('vehicle-position', decoder.vehicles, standard ? 19 : 2400)
   const trips = feed('trip-update', decoder.updates, standard ? 29 : 2400)
   const alerts = feed('alert', decoder.alerts, standard ? 89 : 3600)
   return async (): Promise<Live> => {

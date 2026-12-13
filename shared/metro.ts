@@ -254,10 +254,29 @@ export class Timetable {
       for (const o of this.observations) {
         const key = (o.date ? isoDay(o.date) : today(at)) + ':' + o.trip
         const run = byRun.get(key)
-        if (run?.cancelled) continue
-        const fix = run ? trainFix(this, run, o) : { bearing: o.bearing ?? 0 }
+        if (run?.cancelled || at - o.time > 70 || o.time - at > 5) continue
+        const fix = run ? trainFix(this, run, o) : undefined
+        // Some tunnel reports repeat a GPS point with new timestamps. Only
+        // drop it between platforms, once the corrected service has moved on.
+        if (
+          run &&
+          fix?.next &&
+          !fix.current &&
+          o.unchangedSince != null &&
+          o.time - o.unchangedSince >= 45 &&
+          o.time > fix.next.arrival + 15
+        )
+          continue
         const id = o.trip ? key : 'vehicle:' + o.id
-        trains.set(id, { key: id, line: o.line, position: o.coord, run, observation: o, ...fix })
+        trains.set(id, {
+          key: id,
+          line: o.line,
+          position: o.coord,
+          run,
+          observation: o,
+          bearing: o.bearing ?? 0,
+          ...fix,
+        })
       }
     for (const run of runs) {
       if (run.cancelled || trains.has(run.key) || run.first > at || run.last <= at) continue

@@ -7,9 +7,18 @@ import {
 } from 'maplibre-gl'
 import type { Train } from '../../shared/metro'
 import { clamp, move } from '../../shared/geo'
+import { nowSeconds } from '../../shared/time'
 import { TramModels } from './tramModel'
 import type { RailNetwork } from './railNetwork'
-import { articulation, modelLength, poseAt, targetPose, type Articulation, type Motion } from './motion'
+import {
+  articulation,
+  livePose,
+  modelLength,
+  poseAt,
+  targetPose,
+  type Articulation,
+  type Motion,
+} from './motion'
 
 type Frame = Articulation & { scale: number; laneScale: number; offset: number }
 type Model = ReturnType<TramModels['create']> & Motion & { frame?: Frame }
@@ -32,6 +41,7 @@ export class Trams implements CustomLayerInterface {
   private selected?: string
   private frame?: () => void
   private move = 0
+  private repaint?: number
   onAdd(map: GlMap, gl: WebGL2RenderingContext) {
     this.map = map
     const light = new DirectionalLight('#fff8e9', 2.45)
@@ -49,6 +59,7 @@ export class Trams implements CustomLayerInterface {
     frame: () => void,
   ) {
     const time = performance.now()
+    const at = nowSeconds()
     this.parallel = parallel
     this.selected = selected
     this.frame = frame
@@ -56,7 +67,8 @@ export class Trams implements CustomLayerInterface {
     for (const train of trains) {
       const key = train.key
       seen.add(key)
-      const to = targetPose(train, network)
+      const base = targetPose(train, network)
+      const to = interval ? livePose(train, base, at) : base
       const m = this.models.get(key)
       if (!m) {
         const model = this.assets.create()
@@ -80,7 +92,11 @@ export class Trams implements CustomLayerInterface {
       m.from = from
       m.to = to
       m.time = time
-      m.duration = smooth ? (train.observation ? 1900 : interval) : 0
+      m.duration = smooth
+        ? train.observation && Math.abs(to.offset - from.offset) > 40
+          ? 2000
+          : interval
+        : 0
       m.frame = undefined
       this.move = Math.max(this.move, time + m.duration)
     }
@@ -125,11 +141,13 @@ export class Trams implements CustomLayerInterface {
   render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput) {
     const time = performance.now()
     const { clientWidth: w, clientHeight: h } = this.map.getContainer()
+    let visibleMotion = false
     for (const [key, m] of this.models) {
       const pose = this.frameFor(key, m, time)
       const p = this.map.project(pose.coord)
       m.node.visible = p.x >= -160 && p.x < w + 160 && p.y >= -160 && p.y < h + 160
       if (!m.node.visible) continue
+      if (time < m.time + m.duration) visibleMotion = true
       const c = MercatorCoordinate.fromLngLat(pose.coord)
       m.node.position.set((c.x - this.center.x) / this.unit, (this.center.y - c.y) / this.unit, 0)
       m.node.scale.setScalar(pose.scale)
@@ -143,11 +161,19 @@ export class Trams implements CustomLayerInterface {
     this.renderer.render(this.scene, this.camera)
     if (this.move) {
       this.frame?.()
-      if (time < this.move) this.map.triggerRepaint()
-      else this.move = 0
+      if (!visibleMotion || document.hidden) this.move = 0
+      else if (w > 760) this.map.triggerRepaint()
+      else if (this.repaint == null) {
+        // Leave the phone GPU idle between frames. Map gestures still repaint immediately.
+        this.repaint = window.setTimeout(() => {
+          this.repaint = undefined
+          if (!document.hidden) this.map.triggerRepaint()
+        }, 24)
+      }
     }
   }
   onRemove() {
+    window.clearTimeout(this.repaint)
     for (const model of this.models.values()) model.dispose()
     this.assets.dispose()
     this.renderer?.dispose()

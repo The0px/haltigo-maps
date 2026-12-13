@@ -47,6 +47,8 @@ export interface Observation {
   coord: Coord
   time: number
   bearing?: number
+  speed?: number
+  unchangedSince?: number
   stop?: string
   status?: number
 }

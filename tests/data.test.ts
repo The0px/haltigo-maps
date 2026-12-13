@@ -20,7 +20,7 @@ describe('Flux GTFS-RT', () => {
     const [longitude, latitude] = position(stop)
     const v = {
       trip,
-      position: { longitude, latitude, bearing: 278 },
+      position: { longitude, latitude, bearing: 278, speed: 36 },
       timestamp: { low: stop.arrival, high: 0 },
       currentStatus: 1,
       stopId: stop.platform,
@@ -41,7 +41,45 @@ describe('Flux GTFS-RT', () => {
       date: day,
       stop: stop.platform,
       bearing: 278,
+      speed: 10,
     })
+  })
+  test('le point répété en tunnel perd son badge quand la course aurait dû progresser', () => {
+    const decode = createDecoder(network)
+    const v = visit('Leernes')
+    const when = v.arrival + 40
+    const [longitude, latitude] = tt.tracks[ride.run.trip.pattern].path.at(
+      tt.tracks[ride.run.trip.pattern].offsets[v.index] - 160,
+    )
+    function read(timestamp: number, speed = 0, currentStatus = 0) {
+      const feed = feeds(timestamp)
+      feed.vehicles.items = decode.vehicles({
+        header: { timestamp },
+        entity: [
+          {
+            id: 'm',
+            vehicle: {
+              trip,
+              position: { longitude, latitude, speed, bearing: 0 },
+              timestamp,
+              currentStatus,
+              stopId: v.platform,
+            },
+          },
+        ],
+      })
+      const t = new Timetable(network, feed, timestamp)
+      return t.trains(timestamp, false).filter((train) => train.key === ride.run.key)
+    }
+    expect(read(when - 60)[0].observation).toBeDefined()
+    expect(read(when - 20)[0].observation).toBeDefined()
+    const estimated = read(when)
+    expect(estimated).toHaveLength(1)
+    expect(estimated[0].observation).toBeUndefined()
+    expect(estimated[0].position).toEqual(tt.estimate(ride.run, when).position)
+    expect(read(when + 2, 0, 1)[0].observation).toBeDefined()
+    expect(read(when + 5, 12)[0].observation).toBeDefined()
+    expect(read(when + 7)[0].observation?.unchangedSince).toBe(when + 7)
   })
   test('une suppression prévaut sur les mises à jour en double', () => {
     const cancelled = { trip: { ...trip, scheduleRelationship: 3 } }
