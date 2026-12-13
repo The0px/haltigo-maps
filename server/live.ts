@@ -1,6 +1,15 @@
-import type { Alert, Feed, Live, Network, Observation, Update } from '../shared/types'
-import { isoDay, nowSeconds } from '../shared/time'
-import { standard, tecFetch } from './bmc'
+import type {
+  Alert,
+  Feed,
+  Live,
+  LiveStatus,
+  Network,
+  Observation,
+  Polling,
+  Update,
+} from '../shared/types'
+import { isoDay } from '../shared/time'
+import { retryDelay, tec } from './bmc'
 
 type Numeric = number | string | { low: number; high: number }
 type Descriptor = {
@@ -188,21 +197,30 @@ export function createDecoder(network: Network) {
 }
 
 function feed<T>(
-  resource: Parameters<typeof tecFetch>[0],
+  source: typeof tec,
+  resource: Parameters<typeof tec.request>[0],
   decode: (payload: Payload) => T[],
-  interval: number,
+  interval: 'positions' | 'updates' | 'alerts',
 ) {
   let last: Feed<T> = { timestamp: 0, items: [] }
-  let next = 0
+  let etag: string | undefined
+  let checked = -Infinity
+  let retryAt = 0
   let pending: Promise<Feed<T>> | undefined
+  function due(plan: Polling) {
+    return Math.max(retryAt, checked + plan[interval] * 1000)
+  }
   async function request() {
-    const now = nowSeconds()
-    next = now + interval
+    checked = source.now()
     try {
-      const r = await tecFetch(resource)
+      const r = await source.request(resource, etag)
+      if (r.status === 304 && last.timestamp) {
+        if (last.error) last = { timestamp: last.timestamp, items: last.items }
+        return last
+      }
       if (!r.ok) {
-        next = now + Math.max(interval, Number(r.headers.get('retry-after')) || 60)
-        if (r.status === 401 || r.status === 403) next = now + 900
+        const now = source.now()
+        retryAt = now + retryDelay(r, now)
         return (last = {
           ...last,
           error: r.status === 429 ? 'quota' : [401, 403].includes(r.status) ? 'access' : 'network',
@@ -210,30 +228,56 @@ function feed<T>(
       }
       const payload = (await r.json()) as Payload
       const timestamp = numberValue(payload.header.timestamp)
-      if (!timestamp || !Array.isArray(payload.entity)) throw new Error('Données GTFS-RT invalides')
-      last = { timestamp, items: decode(payload) }
+      if (!timestamp || timestamp < last.timestamp || !Array.isArray(payload.entity))
+        throw new Error('Données GTFS-RT invalides')
+      const tag = r.headers.get('etag') ?? undefined
+      if (timestamp !== last.timestamp || tag !== etag || last.error) {
+        last = { timestamp, items: decode(payload) }
+        etag = tag
+      }
     } catch {
+      retryAt = source.now() + 15_000
       last = { ...last, error: 'network' }
     }
     return last
   }
-  return () => {
+  function read(plan: Polling) {
     if (pending) return pending
-    if (nowSeconds() < next) return Promise.resolve(last)
+    if (source.now() < due(plan)) return last
     pending = request().finally(() => {
       pending = undefined
     })
     return pending
   }
+  return { read, due }
 }
 
-export function liveService(network: Network) {
+export function liveService(network: Network, source = tec) {
   const decoder = createDecoder(network)
-  const positions = feed('vehicle-position', decoder.vehicles, standard ? 19 : 2400)
-  const trips = feed('trip-update', decoder.updates, standard ? 29 : 2400)
-  const alerts = feed('alert', decoder.alerts, standard ? 89 : 3600)
-  return async (): Promise<Live> => {
-    const [v, t, a] = await Promise.all([positions(), trips(), alerts()])
-    return { vehicles: v, updates: t, alerts: a, standard }
+  const positions = feed(source, 'vehicle-position', decoder.vehicles, 'positions')
+  const trips = feed(source, 'trip-update', decoder.updates, 'updates')
+  const alerts = feed(source, 'alert', decoder.alerts, 'alerts')
+  let previous: Live | undefined
+  let revision = ''
+  return async (): Promise<Live & LiveStatus> => {
+    const plan = source.status()
+    const [v, t, a] = await Promise.all([positions.read(plan), trips.read(plan), alerts.read(plan)])
+    if (v !== previous?.vehicles || t !== previous.updates || a !== previous.alerts) {
+      previous = { vehicles: v, updates: t, alerts: a, standard: source.standard }
+      revision = crypto.randomUUID()
+    }
+    const polling = source.status()
+    // Group nearly simultaneous deadlines even when network latency shifts the five-second cycle.
+    const positionDue = positions.due(polling)
+    const earliest = Math.min(positionDue, trips.due(polling), alerts.due(polling))
+    const due = positionDue - earliest < 1500 ? positionDue : earliest
+    const nextPollMs = Math.max(500, Math.min(60_000, due - source.now()))
+    return { ...previous, published: network.published, revision, nextPollMs, polling }
   }
+}
+
+export function liveReply(data: Live & LiveStatus, revision: string | null) {
+  if (revision !== data.revision) return data
+  const { published, nextPollMs, polling } = data
+  return { published, nextPollMs, polling, revision }
 }

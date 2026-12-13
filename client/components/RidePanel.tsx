@@ -16,7 +16,7 @@ import { destinationArrival, type ArrivalTarget, type Ride } from '../../shared/
 import type { Progress } from '../../shared/tracking'
 import type { RideDisplay } from '../map/railNetwork'
 import { journeyNotice } from '../../shared/tracking'
-import { arrivalMinute, clock, meters, minutes } from '../../shared/time'
+import { arrivalMinute, clock, meters, minutes, preciseClock } from '../../shared/time'
 import { useWakeLock } from '../location'
 import { useRidePush, type SavedWatch } from '../push'
 import { Header } from './Common'
@@ -84,7 +84,7 @@ export function RidePanel({
 }: Props) {
   const { run, from, to } = ride
   const nextCurve = curves.find((t) => t > at)
-  const time = clock(at) + ':' + String(Math.floor(at) % 60).padStart(2, '0')
+  const time = preciseClock(at)
   const [settings, setSettings] = useState(() =>
     supportedRideSettings(
       resumed

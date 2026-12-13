@@ -25,6 +25,8 @@ const dayFull = new Intl.DateTimeFormat('fr-BE', {
 })
 export const today = (epoch: number) => dateParts.format(epoch * 1000)
 export const clock = (epoch: number) => hours.format(epoch * 1000).replace(/\D+/, ':')
+export const preciseClock = (epoch: number) =>
+  clock(epoch) + ':' + String(Math.floor(epoch) % 60).padStart(2, '0')
 export const nowSeconds = () => Math.floor(Date.now() / 1000)
 export const plusDay = (day: string, delta = 1) =>
   new Date(Date.parse(day + 'T12:00:00Z') + delta * 86400000).toISOString().slice(0, 10)

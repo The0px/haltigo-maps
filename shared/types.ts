@@ -89,6 +89,23 @@ export interface Live {
   alerts: Feed<Alert>
   standard: boolean
 }
+export interface Polling {
+  scope: 'vps' | 'local' | 'anonymous'
+  used: number
+  limit: number
+  positions: number
+  updates: number
+  alerts: number
+  paused?: 'quota' | 'access'
+}
+export interface LiveStatus {
+  published: number
+  revision: string
+  nextPollMs: number
+  polling: Polling
+}
+export type LiveReply = LiveStatus | (LiveStatus & Live)
+
 export interface Place {
   name: string
   detail: string

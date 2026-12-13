@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 import { serviceCalendar } from '../server/import'
 import { distance, inBelgium, track } from '../shared/geo'
-import { clock, hhmm, isoDay, localTime, plusDay, startOfService, today } from '../shared/time'
+import {
+  clock,
+  hhmm,
+  isoDay,
+  localTime,
+  plusDay,
+  preciseClock,
+  startOfService,
+  today,
+} from '../shared/time'
 import {
   connections,
   linePath,
@@ -43,6 +52,7 @@ describe('Calendrier wallon', () => {
   test('Bruxelles, passage à minuit et jours de changement d’heure', () => {
     expect(isoDay('20261213')).toBe(day)
     expect(clock(at('08:15'))).toBe('08:15')
+    expect(preciseClock(at('08:15') + 5.9)).toBe('08:15:05')
     expect(today(startOfService(day) + hhmm('25:15:00'))).toBe(plusDay(day))
     expect(plusDay('2026-12-31')).toBe('2027-01-01')
     for (const d of ['2026-03-29', '2026-10-25']) {

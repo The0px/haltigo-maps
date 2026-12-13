@@ -22,7 +22,7 @@ import { useReducedMotion, useSlide } from './motion'
 import { useModalOpen } from './components/Modal'
 import { PreferencesModal } from './components/Preferences'
 import { fresh, passage, type Timetable, type Departure, type Train, type Visit } from '../shared/metro'
-import type { Line, Station, Place, Walk } from '../shared/types'
+import type { Line, Station, Place, Walk, Polling } from '../shared/types'
 import {
   linePath,
   requiresPreview,
@@ -81,11 +81,13 @@ const reduce = (a: string[], id: string) => (a.includes(id) ? a.filter((s) => s 
 
 function Home({
   tt,
+  polling,
   now,
   offline,
   needsLogin,
 }: {
   tt: Timetable
+  polling?: Polling
   now: number
   offline: boolean
   needsLogin: boolean
@@ -1053,7 +1055,9 @@ function Home({
                       info={() => push('about')}
                     />
                   )}
-                  {current === 'about' && <About tt={tt} now={now} offline={offline} back={back} />}
+                  {current === 'about' && (
+                    <About tt={tt} polling={polling} now={now} offline={offline} back={back} />
+                  )}
                   {current === 'routes' && (
                     <JourneyPanel
                       {...actionProps}
@@ -1301,7 +1305,7 @@ function Home({
 }
 export default function App() {
   const now = useClock()
-  const { timetable, offline, needsLogin, error, retry } = useNetwork(now)
+  const { timetable, polling, offline, needsLogin, error, retry } = useNetwork(now)
   if (!timetable)
     return (
       <div className="splash">
@@ -1319,5 +1323,5 @@ export default function App() {
         )}
       </div>
     )
-  return <Home tt={timetable} now={now} offline={offline} needsLogin={needsLogin} />
+  return <Home tt={timetable} polling={polling} now={now} offline={offline} needsLogin={needsLogin} />
 }

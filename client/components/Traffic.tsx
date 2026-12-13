@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { ArrowUpRight, CheckCircle2, ChevronRight, Info, Radio, TriangleAlert } from 'lucide-react'
-import { clock, dayLabel, localTime, today } from '../../shared/time'
+import { clock, dayLabel, localTime, preciseClock, today } from '../../shared/time'
 import { fresh, headsign, type Timetable } from '../../shared/metro'
 import { concerns } from '../../shared/alerts'
-import type { Line } from '../../shared/types'
+import type { Line, Polling } from '../../shared/types'
 import { Badge, Header, Lines } from './Common'
 
 type InfoProps = { tt: Timetable; now: number; back: () => void; offline: boolean }
@@ -118,7 +118,7 @@ export function Traffic({ tt, now, back, offline, info }: InfoProps & { info: ()
     </>
   )
 }
-export function About({ tt, now, back, offline }: InfoProps) {
+export function About({ tt, now, back, offline, polling }: InfoProps & { polling?: Polling }) {
   const live = tt.live
   const stamp = dateFormatting(tt.data.published)
   return (
@@ -163,7 +163,7 @@ export function About({ tt, now, back, offline }: InfoProps) {
                     ? 'Quota atteint'
                     : offline || feed.error || !fresh({ timestamp: feed.timestamp, items: [] }, now, age)
                       ? 'Indisponible'
-                      : clock(feed.timestamp)}
+                      : preciseClock(feed.timestamp)}
               </b>
             </div>
           ))}
@@ -172,11 +172,40 @@ export function About({ tt, now, back, offline }: InfoProps) {
           estimé d’après sa vitesse, au plus jusqu’au prochain arrêt. En cas de signal figé entre deux
           stations, MyTEC revient à une estimation. Les rames sans point suivent les horaires corrigés.
         </p>
-        <p>
-          {live?.standard
-            ? 'Accès Standard. Positions vérifiées environ toutes les 20 secondes, horaires toutes les 30 à 40 secondes et perturbations toutes les 90 à 100 secondes.'
-            : 'Accès anonyme avec rafraîchissement limité. Configure la clé personnelle sur le serveur pour un suivi régulier.'}
-        </p>
+        {live?.standard && polling && (
+          <>
+            <h3>Accès Standard</h3>
+            <div className="sub-heading">
+              <span>Appels sur 24 h · {polling.scope === 'vps' ? 'VPS' : 'Mac'}</span>
+              <b>
+                {polling.used.toLocaleString('fr-FR')} / {polling.limit.toLocaleString('fr-FR')}
+              </b>
+            </div>
+            <p>
+              {polling.paused === 'access' ? (
+                'Vérifications suspendues. Le TEC refuse la clé.'
+              ) : polling.paused === 'quota' ? (
+                'Vérifications en pause pour respecter le quota.'
+              ) : (
+                <>
+                  MyTEC vérifie les positions toutes les {polling.positions} s environ, les horaires
+                  toutes les {polling.updates} s et les perturbations toutes les {polling.alerts} s.
+                  L’heure affichée change à chaque nouveau relevé du TEC.
+                </>
+              )}
+            </p>
+            <p>
+              Ce compteur couvre les appels de cette installation. MyTEC ralentit automatiquement à
+              l’approche du plafond.
+            </p>
+          </>
+        )}
+        {live && !live.standard && (
+          <p>
+            Accès anonyme avec rafraîchissement limité. Configure la clé personnelle sur le serveur pour
+            un suivi régulier.
+          </p>
+        )}
         <h3>Carte et cabine</h3>
         <p>
           Les tunnels et les viaducs proviennent d’OpenStreetMap. La cabine est une reconstitution en 3D.

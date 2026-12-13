@@ -1,7 +1,7 @@
 import { gunzipSync } from 'node:zlib'
 import { resolve, sep } from 'node:path'
 import { refresh, cachedNetwork, bundledNetwork } from './import'
-import { liveService } from './live'
+import { liveReply, liveService } from './live'
 import { PushService } from './push'
 import { Timetable } from '../shared/metro'
 import { accessPolicy, acceptsOrigin } from './access'
@@ -81,7 +81,7 @@ export async function serve(port: number, dev = false) {
     push = alerts
     setInterval(() => {
       void alerts.tick().catch(() => console.warn('Actualisation des notifications indisponible.'))
-    }, 3000).unref()
+    }, 2500).unref()
   } catch {
     console.warn('Notifications à distance indisponibles. Vérifie le volume de données.')
   }
@@ -130,7 +130,7 @@ export async function serve(port: number, dev = false) {
               return r
             }
             if (path === '/api/live')
-              return respond({ ...(await state.live()), published: state.network.published })
+              return respond(liveReply(await state.live(), url.searchParams.get('revision')))
           }
           if (req.method === 'POST' && req.headers.get('content-type')?.startsWith('application/json')) {
             const data = await req.json().catch(() => null)

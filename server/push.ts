@@ -1,6 +1,5 @@
-import { Database } from 'bun:sqlite'
-import { closeSync, mkdirSync, openSync } from 'node:fs'
-import { dirname } from 'node:path'
+import type { Database } from 'bun:sqlite'
+import { privateDatabase } from './storage'
 import { generateVAPIDKeys, type PushSubscription, type VapidKeys } from 'web-push'
 import { requiresPreview } from '../shared/journey'
 import type { Timetable } from '../shared/metro'
@@ -54,14 +53,8 @@ export class PushService {
     deliver?: Sender,
     private clock: () => number = nowSeconds,
   ) {
-    if (path !== ':memory:') {
-      mkdirSync(dirname(path), { recursive: true })
-      closeSync(openSync(path, 'a', 0o600))
-    }
-    const db = (this.db = new Database(path))
+    const db = (this.db = privateDatabase(path))
     db.exec(`
-      PRAGMA busy_timeout=3000;
-      PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS vapid (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS jobs (
         id TEXT PRIMARY KEY, device TEXT NOT NULL, kind TEXT NOT NULL, expires INTEGER NOT NULL,
