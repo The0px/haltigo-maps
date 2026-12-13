@@ -6,6 +6,7 @@ import { meters } from '../../shared/time'
 import type { Progress } from '../../shared/tracking'
 import type { Rail, RideDisplay } from '../map/railNetwork'
 import { advance, interpolate, type Travel } from './path'
+import { renderLoop } from '../render'
 import { cabWorld } from './world'
 import './cab.css'
 
@@ -19,12 +20,14 @@ type Props = {
   preview: boolean
   active: boolean
   interval: number
+  stopping: boolean
   onExit: () => void
 }
 
-function Dashboard({ ride: { run }, source, reading: { station, distance } }: Props) {
-  const label =
-    source === 'preview'
+function Dashboard({ ride: { run }, source, reading: { station, distance, estimatedStop } }: Props) {
+  const label = estimatedStop
+    ? 'Estimation'
+    : source === 'preview'
       ? 'Aperçu'
       : source === 'tec'
         ? 'Tram TEC'
@@ -66,32 +69,32 @@ function Dashboard({ ride: { run }, source, reading: { station, distance } }: Pr
 export default function Cabin(props: Props) {
   const { rail, ride, offset, active, interval, preview, onExit } = props
   const ref = useRef<HTMLCanvasElement>(null)
-  const update = useRef<((target: number, duration: number, active: boolean) => void) | undefined>(
-    undefined,
-  )
+  const update = useRef<
+    ((target: number, duration: number, active: boolean, stopping: boolean) => void) | undefined
+  >(undefined)
   const [unavailable, fail] = useState(false)
   const [sceneryFailed, hideCity] = useState(false)
   useLayoutEffect(() => {
     const canvas = ref.current!
     let world: ReturnType<typeof cabWorld>
-    let ticket = 0,
-      visible = false,
+    let visible = false,
       stopped = false
     let travel: Travel | undefined
+    const loop = renderLoop(paint)
     const request = () => {
-      if (!stopped && !ticket && visible && !document.hidden) ticket = requestAnimationFrame(paint)
+      if (!stopped && visible && !document.hidden) loop.request()
+      else loop.cancel()
     }
     function halt() {
       stopped = true
-      cancelAnimationFrame(ticket)
+      loop.cancel()
       fail(true)
     }
     function paint(now: number) {
-      ticket = 0
-      if (!visible || !travel || document.hidden || stopped) return
+      if (!visible || !travel || stopped) return
       try {
         world.draw(interpolate(travel, now))
-        if (now < travel.start + travel.duration) request()
+        if (now < travel.start + travel.duration) return 30
       } catch {
         halt()
       }
@@ -117,15 +120,15 @@ export default function Cabin(props: Props) {
     canvas.addEventListener('webglcontextlost', halt)
     document.addEventListener('visibilitychange', request)
     resize()
-    update.current = (target, duration, show) => {
-      travel = advance(travel, target, performance.now(), visible ? duration : 0, preview)
+    update.current = (target, duration, show, stopping) => {
+      travel = advance(travel, target, performance.now(), visible ? duration : 0, preview || stopping)
       visible = show
       request()
     }
     return () => {
       stopped = true
       update.current = undefined
-      cancelAnimationFrame(ticket)
+      loop.cancel()
       observer.disconnect()
       document.removeEventListener('visibilitychange', request)
       canvas.removeEventListener('webglcontextlost', halt)
@@ -133,8 +136,8 @@ export default function Cabin(props: Props) {
     }
   }, [rail, ride.run.key, preview])
   useLayoutEffect(() => {
-    update.current?.(offset, interval, active)
-  }, [rail, ride.run.key, preview, offset, interval, active])
+    update.current?.(offset, interval, active, props.stopping)
+  }, [rail, ride.run.key, preview, offset, interval, active, props.stopping])
   return (
     <section
       className="cab"

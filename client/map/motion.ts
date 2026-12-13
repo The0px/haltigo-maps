@@ -1,5 +1,5 @@
 import { bearing, clamp, distance, move, turnAngle } from '../../shared/geo'
-import type { Timetable, Train } from '../../shared/metro'
+import type { Timetable, Train, Visit } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
 import type { Coord } from '../../shared/types'
 import { railOffset, type Rail, type RailNetwork } from './railNetwork'
@@ -23,6 +23,15 @@ export function targetPose(train: Train, network: RailNetwork): Pose {
   if (rail && !observation && train.offset != null) return onRail(rail, railOffset(rail, train.offset))
   const raw = { coord: position, bearing, offset: 0 }
   if (!observation || train.inconsistent) return raw
+  const platform = train.current
+  if (
+    rail &&
+    platform &&
+    !platform.skipped &&
+    (observation.status === 1 || (observation.speed ?? 0) < 0.6) &&
+    distance(position, rail.path.at(rail.offsets[platform.index])) < (observation.status === 1 ? 95 : 65)
+  )
+    return onRail(rail, rail.offsets[platform.index])
   let best = Infinity,
     result: Pose = raw
   for (const candidate of rail ? [rail] : network.tracks) {
@@ -46,12 +55,12 @@ export function targetPose(train: Train, network: RailNetwork): Pose {
 // authoritative for station detection, navigation and notification delivery.
 export function livePose(train: Train, measured: Pose, now: number): Pose {
   const { rail, offset } = measured
-  const { observation: fix, next, run } = train
+  const { observation: fix, current, next, run } = train
   if (
     !rail ||
     !run ||
     !fix ||
-    !next ||
+    (!next && !current) ||
     !fix.speed ||
     fix.speed < 0.6 ||
     fix.status === 1 ||
@@ -60,7 +69,12 @@ export function livePose(train: Train, measured: Pose, now: number): Pose {
     (fix.bearing != null && Math.abs(turnAngle(fix.bearing, measured.bearing)) > 85)
   )
     return measured
-  const stop = rail.offsets[next.index]
+  // Inside the platform radius the feed can already name the following stop.
+  // Never extrapolate through the platform we are still approaching.
+  const approaching =
+    current && !current.skipped && rail.offsets[current.index] > offset ? current : next
+  if (!approaching || approaching.skipped) return measured
+  const stop = rail.offsets[approaching.index]
   const remaining = Math.min(300, stop - offset)
   if (!(remaining > 0)) return measured
   // Slow near the next platform or the end of the prediction window. Freeze
@@ -68,11 +82,77 @@ export function livePose(train: Train, measured: Pose, now: number): Pose {
   const age = Math.min(46, now - fix.time)
   const elapsed = age <= 12 ? age : 12 + (age - 12) * 0.75 * (1 - (age - 12) / 68)
   const projected = elapsed * Math.min(fix.speed, 20)
-  const braking = Math.min(65, remaining / 2)
+  const braking = Math.min(65, remaining / 2, fix.speed * 3)
   const cruise = remaining - braking
-  const advance =
-    projected <= cruise ? projected : remaining - braking * Math.exp((cruise - projected) / braking)
-  return onRail(rail, offset + advance)
+  if (projected <= cruise) return onRail(rail, offset + projected)
+  // Reach the exact platform with zero speed so drawing can stop.
+  const rest = Math.max(0, 1 - (projected - cruise) / (2 * braking))
+  return onRail(rail, Math.min(stop, offset + 300) - braking * rest * rest)
+}
+
+export type Drawing = {
+  pose: Pose
+  base: Pose
+  time: number
+  fix?: Train['observation']
+  pause?: { visit: Visit; until: number }
+}
+
+// The map, camera and cab share one visual target per vehicle. Keep that
+// target separate from the GPS coordinates used for alerts and routing.
+export function trainDrawing(
+  train: Train,
+  network: RailNetwork,
+  time: number,
+  animate: boolean,
+  last?: Drawing,
+): Drawing {
+  const { observation: fix, run } = train
+  const rail = run && network.tracks[run.trip.pattern]
+  const base =
+    fix && fix === last?.fix && last.base.rail === rail ? last.base : targetPose(train, network)
+  const pose = animate ? livePose(train, base, time) : base
+  const drawing: Drawing = { pose, base, time, fix }
+  if (
+    !animate ||
+    !rail ||
+    !run ||
+    !fix ||
+    pose.rail !== rail ||
+    train.inconsistent ||
+    !last?.fix ||
+    last.pose.rail !== rail ||
+    time - last.time > 3 ||
+    time < last.time ||
+    (train.current && fix.status === 1)
+  )
+    return drawing
+
+  // Two consecutive reports can straddle a platform. Include the missing
+  // waypoint briefly during catch-up, without replaying a jump after tab sleep.
+  let pause = last.pause
+  if (
+    pause &&
+    (pause.until <= time || last.fix.time !== fix.time || run.visits[pause.visit.index]?.skipped)
+  )
+    pause = undefined
+  if (
+    !pause &&
+    fix.time > last.fix.time &&
+    fix.time - last.fix.time <= 50 &&
+    base.offset > last.pose.offset &&
+    base.offset - last.pose.offset <= 380
+  ) {
+    const crossed = run.visits.filter(
+      (v) =>
+        !v.skipped &&
+        rail.offsets[v.index] > last.pose.offset + 0.01 &&
+        rail.offsets[v.index] < base.offset - 0.01,
+    )
+    if (crossed.length === 1) pause = { visit: crossed[0], until: time + 3 }
+  }
+  if (pause) return { ...drawing, pause, pose: onRail(rail, rail.offsets[pause.visit.index]) }
+  return drawing
 }
 
 // Interpolate distance along the route, never a chord across the inside of a bend.

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   ChevronUp,
@@ -34,7 +34,7 @@ import { rideProgress, type Progress } from '../shared/tracking'
 import { arrivalMinute, clock, today } from '../shared/time'
 import type { Focus, Pin } from './map/MetroMap'
 import { buildRails, railOffset, rideDisplay, underground } from './map/railNetwork'
-import { livePose, previewCurves, targetPose } from './map/motion'
+import { previewCurves, targetPose, trainDrawing, type Drawing } from './map/motion'
 import type { Highlight } from './map/rails'
 import { Board } from './components/Board'
 import { Header, TimeChip } from './components/Common'
@@ -238,15 +238,28 @@ function Home({
     () => (sim && ride && track ? previewCurves(tt, ride, track) : []),
     [sim, ride, track, tt],
   )
-  const measured = tracked && train && track ? targetPose(train, rails) : undefined
-  const position = train && measured && !reduced ? livePose(train, measured, at) : measured
+  const lastDrawings = useRef(new Map<string, Drawing>())
+  const drawings = useMemo(() => {
+    const targets = new Map<string, Drawing>()
+    for (const t of trains)
+      targets.set(t.key, trainDrawing(t, rails, at, !reduced, lastDrawings.current.get(t.key)))
+    return targets
+  }, [trains, rails, at, reduced])
+  useLayoutEffect(() => {
+    lastDrawings.current = drawings
+  }, [drawings])
+  const drawing = tracked && drawings.get(tracked.run.key)
+  const position = drawing?.pose
   const offset =
     track && progress && (progress.source !== 'tec' || position?.rail !== track)
       ? railOffset(track, progress.offset)
       : position?.rail && position.rail === track
         ? position.offset
         : undefined
-  const reading = track && progress && offset != null ? rideDisplay(track, progress, offset) : undefined
+  const reading =
+    track && progress && offset != null
+      ? rideDisplay(track, progress, offset, drawing?.pause?.visit)
+      : undefined
   const tunnel =
     tracked && track && offset != null && underground(track, offset) && progress?.source !== 'outside'
       ? track
@@ -611,7 +624,17 @@ function Home({
       if (state.details?.fromStation) paths.push({ coords: state.details.fromStation.path })
     }
     return paths
-  }, [tt, tracked, current, state.selected?.id, state.details, continuation, transfer])
+  }, [
+    rails,
+    tracked?.run.trip.pattern,
+    tracked?.from.index,
+    tracked?.to.index,
+    current,
+    state.selected?.id,
+    state.details,
+    continuation?.walk,
+    !!transfer,
+  ])
   const key = state.selected?.id ?? state.accessPoint?.station.id
   function frameJourney() {
     if (current !== 'routes' || !state.details || !state.accessPoint) return
@@ -623,9 +646,9 @@ function Home({
   }
   useEffect(frameJourney, [current, key, state.details?.key, state.atStation])
   useEffect(() => {
-    if (!followPoint || !following) return
-    setFocus({ points: [followPoint], zoom: 16.3 })
-  }, [!!followPoint, followPoint?.[0], followPoint?.[1], following])
+    if (!followPoint || !following || inCab || screen === 'panel') return
+    setFocus({ points: [followPoint], zoom: 16.3, tracking: true })
+  }, [!!followPoint, followPoint?.[0], followPoint?.[1], following, inCab, screen])
   usePanelScroll(
     sidebar,
     screen,
@@ -642,14 +665,24 @@ function Home({
       setPlaying(false)
       return
     }
-    const id = setInterval(() => {
+    const step = () => {
       if (sim && ride)
         setSimulation((t) =>
           Math.min((t ?? ride.from.departure) + (rate * frameTime) / 1000, ride.to.arrival),
         )
       else setPreview((a) => (a ? a + 2 : null))
-    }, frameTime)
-    return () => clearInterval(id)
+    }
+    let timer: number | undefined
+    const resume = () => {
+      window.clearInterval(timer)
+      if (!document.hidden) timer = window.setInterval(step, frameTime)
+    }
+    resume()
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', resume)
+    }
   }, [
     playing,
     sim,
@@ -701,7 +734,7 @@ function Home({
   }
   const actionProps = { tt, at, now }
   const currentStop = onboard
-    ? progress?.current?.station.id
+    ? reading?.stop?.station.id
     : tracked
       ? tracked.from.station.id
       : current === 'routes'
@@ -775,6 +808,7 @@ function Home({
               preview={sim}
               active={mapVisible}
               interval={reduced ? 0 : sim ? (playing ? frameTime : 0) : 1000}
+              stopping={!!drawing?.pause}
               onExit={switchView}
             />
           ) : (
@@ -785,6 +819,8 @@ function Home({
               setView={(threeD) => storeSettings({ ...settings, threeD })}
               line={visibleLine}
               trains={trains}
+              drawings={drawings}
+              suspended={showSettings || !!showTime}
               station={currentStop}
               train={tracked?.run.key}
               focus={focus}

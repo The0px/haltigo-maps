@@ -20,10 +20,11 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './map.css'
 import { cityStyle } from './style'
 import { Trams } from './train'
+import type { Drawing } from './motion'
 import { collectMarkers, layoutMarkers, markerObstacles, type MarkerRef } from './markers'
 import { attachRails, drawRails, tunnelStyle, type Highlight } from './rails'
 import type { MapSettings } from '../preferences'
-import { safeArea, startZoom, type Layout } from './viewport'
+import { needsRecentering, safeArea, startZoom, type Layout } from './viewport'
 import type { Rail, RailNetwork } from './railNetwork'
 import { color, headsign, type Timetable, type Train } from '../../shared/metro'
 import type { Coord, Line, Place, Station } from '../../shared/types'
@@ -36,6 +37,7 @@ export type Focus = {
   maxZoom?: number
   instant?: boolean
   home?: boolean
+  tracking?: boolean
 }
 export type Pin = { coord: Coord; kind: 'start' | 'end' | 'you' | 'target'; label?: string }
 type Props = Layout & {
@@ -43,6 +45,8 @@ type Props = Layout & {
   setView: (threeD: boolean) => void
   tt: Timetable
   trains: Train[]
+  drawings: ReadonlyMap<string, Drawing>
+  suspended: boolean
   line?: Line
   station?: string
   train?: string
@@ -73,7 +77,7 @@ function moveTo(
 ) {
   const area = safeArea(map.getContainer(), layout)
   const phone = layout.screen !== 'desktop'
-  const duration = settings.reduceMotion || focus.instant ? 0 : 650
+  const duration = settings.reduceMotion || focus.instant ? 0 : focus.tracking ? 320 : 650
   if (focus.home) {
     map.easeTo({
       center: HOME,
@@ -193,6 +197,21 @@ export function MetroMap(props: Props) {
     if (moved) manualView.current = false
     if (resized) m.resize()
     if (focus && !manualView.current && (moved || resized)) {
+      if (
+        focus.tracking &&
+        !resized &&
+        !switched &&
+        !view &&
+        prev?.focus?.tracking &&
+        !needsRecentering(
+          m.project(focus.points[0]),
+          m.project(m.getCenter()),
+          width,
+          height,
+          safeArea(m.getContainer(), current.current),
+        )
+      )
+        return
       moveTo(
         m,
         resized || switched ? { ...focus, instant: true } : focus,
@@ -251,7 +270,9 @@ export function MetroMap(props: Props) {
     m.on('zoomstart', (ev) => {
       if (ev.originalEvent) pan()
     })
-    m.on('move', () => layout(m))
+    m.on('move', () => {
+      if (!fleet.current) layout(m)
+    })
     m.on('rotate', () => setBearing(m.getBearing()))
     m.on('pitchend', () => setThreeD(m.getPitch() > 5))
     m.on('error', (e) => {
@@ -315,20 +336,24 @@ export function MetroMap(props: Props) {
     return () => observer.disconnect()
   }, [map, screen, onboard, !!trains.length, !!props.tunnel])
   useLayoutEffect(() => {
-    if (!map || !marks.current || screen === 'panel') return
+    fleet.current?.setSuspended(screen === 'panel' || props.suspended)
+  }, [screen, props.suspended, map])
+  useLayoutEffect(() => {
+    if (!map || !marks.current || screen === 'panel' || props.suspended) return
     markers.current = collectMarkers(marks.current, train, station, props.end)
-    fleet.current?.update(
-      trains,
-      railData,
+    if (!fleet.current) return draw()
+    fleet.current.update(
+      props.drawings,
       !line && !highlights.some((h) => h.line),
       train,
       still ? 0 : props.interval,
       draw,
     )
-    draw()
   }, [
     map,
     screen,
+    props.suspended,
+    props.drawings,
     trains,
     station,
     train,

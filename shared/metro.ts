@@ -131,6 +131,52 @@ export function passage(visit: Visit, run: Run) {
   return visit.arrival
 }
 
+// Interpolate only between served platforms. LETEC usually publishes one
+// timestamp per stop. Split a short dwell around it, within the time budget
+// of each leg. Keep explicit arrival/departure intervals and trip times intact.
+function scheduledPosition(run: Run, offsets: number[], at: number) {
+  let origin: Visit | undefined, target: Visit | undefined
+  for (const visit of run.visits) {
+    if (visit.skipped) continue
+    if (origin && passage(visit, run) > at) {
+      target = visit
+      break
+    }
+    origin = visit
+  }
+  if (!origin) return { offset: offsets[0], current: undefined, next: undefined }
+  const start = offsets[origin.index]
+  if (!target) return { offset: start, current: origin, next: undefined }
+
+  const departure = Math.max(passage(origin, run), origin.departure)
+  const arrival = passage(target, run)
+  const allowance = clamp((arrival - departure) * 0.15, 0, 6)
+  const leave = departure + (origin.index && origin.arrival === origin.departure ? allowance : 0)
+  const reach = arrival - (target.arrival === target.departure ? allowance : 0)
+  const end = offsets[target.index]
+  if (at <= leave) return { offset: start, current: origin, next: target }
+  if (at >= reach) {
+    const next = run.visits.find((v) => v.index > target.index && !v.skipped)
+    return { offset: end, current: target, next }
+  }
+  // Constant acceleration, cruise, then symmetric braking to zero speed.
+  const duration = reach - leave
+  const ramp = Math.min(7, duration / 4)
+  const elapsed = at - leave
+  const remaining = reach - at
+  const travelled =
+    elapsed < ramp
+      ? elapsed ** 2 / (2 * ramp)
+      : remaining < ramp
+        ? duration - ramp - remaining ** 2 / (2 * ramp)
+        : elapsed - ramp / 2
+  return {
+    offset: start + ((end - start) * travelled) / (duration - ramp),
+    current: undefined,
+    next: target,
+  }
+}
+
 export function trainFix(tt: Timetable, run: Run, observation: Observation) {
   const { path, offsets } = tt.tracks[run.trip.pattern]
   const projected = path.project(observation.coord)
@@ -286,15 +332,7 @@ export class Timetable {
   }
   estimate(run: Run, at: number) {
     const { path, offsets } = this.tracks[run.trip.pattern]
-    const visits = run.visits
-    const i = visits.findIndex((v, i) => i > 0 && passage(v, run) > at)
-    const target = visits[i] ?? visits.at(-1)!
-    const previous = visits[target.index - 1]
-    const departure = Math.max(passage(previous, run), previous.departure)
-    const fraction = clamp((at - departure) / Math.max(1, passage(target, run) - departure), 0, 1)
-    const offset = offsets[previous.index] + fraction * (offsets[target.index] - offsets[previous.index])
-    const current = visits.find((v) => !v.skipped && Math.abs(offsets[v.index] - offset) < 40)
-    const next = visits.find((v) => !v.skipped && v.index >= target.index && v.index !== current?.index)
+    const { offset, current, next } = scheduledPosition(run, offsets, at)
     return { position: path.at(offset), bearing: path.bearingAt(offset, 25), offset, next, current }
   }
   servicePreview(now: number) {

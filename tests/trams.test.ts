@@ -77,16 +77,17 @@ describe('Voie commune à la carte, à l’itinéraire et à la rame', () => {
   })
   test('le point intermédiaire suit la courbe au lieu de couper entre deux relevés', () => {
     const from = targetPose(tram(0), rails),
-      to = targetPose(tram(16), rails)
+      to = targetPose(tram(23), rails)
     const motion = { from, to, time: 1000, duration: 1900 }
     const halfway = poseAt(motion, 1950)
-    expect(distance(halfway.coord, targetPose(tram(8), rails).coord)).toBeLessThan(0.01)
+    const middle = route.path.at((from.offset + to.offset) / 2)
+    expect(distance(halfway.coord, middle)).toBeLessThan(0.01)
     expect(distance(halfway.coord, mix(from.coord, to.coord, 0.5))).toBeGreaterThan(8)
     expect(poseAt({ ...motion, duration: 0 }, 1200)).toEqual(to)
     expect(poseAt({ ...motion, from: atOffset(rails.tracks[0], 90) }, 1200)).toBe(to)
   })
   test('une rame en mouvement progresse sur la courbe entre deux relevés, sans déplacer la mesure', () => {
-    const train = tram(3)
+    const train = tram(18)
     const base = targetPose(train, rails)
     const { coord } = base
     const fix = { ...vehicle(ride.from), coord, status: 0, speed: 9, bearing: base.bearing }
@@ -106,7 +107,7 @@ describe('Voie commune à la carte, à l’itinéraire et à la rame', () => {
     ).toBeLessThanOrEqual(next)
   })
   test('immobile, à quai, hors de la voie ou de sens incertain, le tram reste sur la mesure', () => {
-    const train = tram(6)
+    const train = tram(19)
     const base = targetPose(train, rails)
     const fix = { ...vehicle(ride.from), coord: base.coord, status: 0, speed: 10 }
     const observed = { ...train, observation: fix }
@@ -122,9 +123,9 @@ describe('Voie commune à la carte, à l’itinéraire et à la rame', () => {
     expect(livePose(observed, base, fix.time - 1)).toBe(base)
   })
   test('les relevés proches suivent la voie sans déplacer le GPS original ni forcer les écarts', () => {
-    const real = targetPose(tram(8), rails)
+    const real = targetPose(tram(16), rails)
     const position = move(real.coord, real.bearing + 90, 6)
-    const observed = { ...tram(8), position, observation: { ...vehicle(ride.from), coord: position } }
+    const observed = { ...tram(16), position, observation: { ...vehicle(ride.from), coord: position } }
     const fixed = targetPose(observed, rails)
     expect(distance(fixed.coord, real.coord)).toBeLessThan(2)
     expect(distance(observed.position, real.coord)).toBeCloseTo(6, 2)
@@ -138,7 +139,8 @@ describe('Voie commune à la carte, à l’itinéraire et à la rame', () => {
 describe('Articulation des rames', () => {
   test('le raccourci de l’aperçu s’arrête au sommet des virages du trajet', () => {
     const times = previewCurves(tt, ride, route)
-    expect(times[0] - ride.from.departure).toBe(8)
+    // The first bend is reached after the dwell at Waterloo and acceleration.
+    expect(times[0] - ride.from.departure).toBe(16)
     expect(times.length).toBeGreaterThan(3)
     expect(
       times.every(
@@ -150,7 +152,7 @@ describe('Articulation des rames', () => {
     ).toBe(true)
   })
   test('les trois bogies du M2 reposent sur la voie à plusieurs échelles dans le virage de Waterloo', () => {
-    const here = targetPose(tram(8), rails)
+    const here = targetPose(tram(16), rails)
     for (const scale of [1, 2.4, 4.1, 7]) {
       const car = articulation(here, scale)
       expect(car.bend).toBeLessThan(-10)

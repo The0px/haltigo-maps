@@ -11,6 +11,7 @@ import {
   SRGBColorSpace,
   WebGLRenderer,
 } from 'three'
+import { renderScale } from '../render'
 import { color } from '../../shared/metro'
 import { clamp } from '../../shared/geo'
 import { underground, type Rail } from '../map/railNetwork'
@@ -156,7 +157,7 @@ export function cabWorld(
   }
   function resize(w: number, h: number) {
     if (w < 1 || h < 1) return
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2, Math.sqrt(2300000 / (w * h))))
+    renderer.setPixelRatio(renderScale(w, h))
     renderer.setSize(w, h, false)
     camera.aspect = w / h
     camera.fov = clamp(77 - 16 * camera.aspect, 49, 73)

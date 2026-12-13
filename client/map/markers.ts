@@ -33,8 +33,11 @@ export function markerObstacles(container: HTMLElement, controls: Element[]): Re
 function intersects(a: Rect, b: Rect) {
   return Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.y - b.y) * 2 < a.h + b.h
 }
+function hide(element: HTMLElement, hidden: boolean) {
+  if (element.hidden !== hidden) element.hidden = hidden
+}
 function placeLabel(label: HTMLElement, target: Rect, x: number, y: number) {
-  label.style.transform = `translate(-50%,-50%) translate(${target.x - x}px,${target.y - y}px)`
+  label.style.transform = `translate(-50%,-50%) translate(${(target.x - x).toFixed(1)}px,${(target.y - y).toFixed(1)}px)`
 }
 const labelSizes = new Map<string, number>()
 export function collectMarkers(root: HTMLElement, train?: string, station?: string, end?: string) {
@@ -103,11 +106,18 @@ export function layoutMarkers(
     !busy.some((b) => intersects(r, b))
   for (const m of marks) {
     const pose = m.kind === 'train' ? trams?.pose(m.id) : undefined
+    if (m.kind === 'train' && trams && !pose) {
+      hide(m.el, true)
+      continue
+    }
     const { x, y } = map.project(pose?.coord ?? m.point)
     const hidden = x < -90 || x > w + 90 || y < -90 || y > h + 90
     const el = m.el
-    el.hidden = hidden
-    if (hidden) continue
+    if (hidden) {
+      hide(el, true)
+      continue
+    }
+    if (m.kind !== 'station') hide(el, false)
     el.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`
     if (m.kind === 'pin') {
       busy.push({ x, y: y - 12, w: 43, h: 58 })
@@ -143,9 +153,9 @@ export function layoutMarkers(
         vehicles.push(rect)
         const car = m.cars?.[i]
         if (!car) continue
-        car.style.width = Math.hypot(dx, dy) + side * 0.4 + 'px'
-        car.style.height = Math.max(26, 2 * side + roof * 0.6) + 'px'
-        car.style.transform = `translateY(calc(-50% - ${roof * 0.4}px)) rotate(${Math.atan2(dy, dx)}rad)`
+        car.style.width = Math.ceil(Math.hypot(dx, dy) + side * 0.4) + 'px'
+        car.style.height = Math.ceil(Math.max(26, 2 * side + roof * 0.6)) + 'px'
+        car.style.transform = `translateY(calc(-50% - ${(roof * 0.4).toFixed(1)}px)) rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`
       }
       const clearance = phone ? 17 : 21
       const options = [
@@ -155,7 +165,7 @@ export function layoutMarkers(
         [0, bottom + clearance],
       ].map(([ax, ay]) => ({ x: x + ax, y: y + ay, w: size, h: phone ? 23 : 28 }))
       const slot = options.find(fits)
-      m.label!.hidden = !slot && m.priority < 6
+      hide(m.label!, !slot && m.priority < 6)
       if (!m.label!.hidden) {
         const target = slot ?? options[0]
         placeLabel(m.label!, target, x, y)
@@ -166,9 +176,10 @@ export function layoutMarkers(
     const main = m.priority > 1
     const dot = { x, y, w: main ? 24 : 15, h: main ? 24 : 15 }
     if (!main && dots.some((b) => intersects(b, dot))) {
-      el.hidden = true
+      hide(el, true)
       continue
     }
+    hide(el, false)
     const occupied = vehicles.some((b) => intersects(b, dot))
     el.classList.toggle('occupied', occupied)
     el.classList.toggle('distant', zoom < 12.9)
@@ -179,7 +190,7 @@ export function layoutMarkers(
     const width = m.width
     const label = m.label!
     if (!main && !stationLabelsEnabled) {
-      label.hidden = true
+      hide(label, true)
       continue
     }
     const offset = main ? 21 : zoom > 13.3 ? 14 : 11
@@ -205,7 +216,7 @@ export function layoutMarkers(
     const choice = boxes
       .slice(0, main || occupied ? boxes.length : 4)
       .find((r) => fits(r) && !dots.some((b) => intersects(r, b)))
-    label.hidden = (!choice && !main) || (zoom < 11.8 && !main && m.el.dataset.hub !== 'true')
+    hide(label, (!choice && !main) || (zoom < 11.8 && !main && m.el.dataset.hub !== 'true'))
     if (!label.hidden) {
       const fallback = boxes[occupied ? 4 : 0]
       const box = choice ?? {

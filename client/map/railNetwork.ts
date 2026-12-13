@@ -1,6 +1,6 @@
 import surveyed from '../../data/rails.json'
 import type { Station, Coord, Line } from '../../shared/types'
-import type { Timetable } from '../../shared/metro'
+import type { Timetable, Visit } from '../../shared/metro'
 import type { Progress } from '../../shared/tracking'
 import { bearing, clamp, distance, mix, move, track, turnAngle, type Track } from '../../shared/geo'
 
@@ -235,13 +235,26 @@ export function underground(rail: Rail, offset: number) {
 
 // Panels and instruments measure the distance along the physical track.
 // Stop detection and notifications keep the original GPS/TEC progress.
-export function rideDisplay(rail: Rail, p: Progress, offset: number) {
+export function rideDisplay(rail: Rail, p: Progress, offset: number, waypoint?: Visit) {
   const uncertain = ['waiting', 'outside', 'conflict', 'lost'].includes(p.source)
-  const ahead = p.next ? Math.max(0, rail.offsets[p.next.index] - offset) : 0
-  const atStop = !!p.current && !uncertain
+  // A TEC fix can be inside the detection radius while the drawing is
+  // approaching the platform, or already departing from it.
+  const projected = p.source === 'tec' && !p.completed
+  const gap = projected && p.current ? rail.offsets[p.current.index] - offset : 0
+  const current = Math.abs(gap) <= 2 ? p.current : undefined
+  const next = gap > 2 ? p.current : p.next
+  const ahead = next ? Math.max(0, rail.offsets[next.index] - offset) : 0
+  const estimatedStop = projected
+    ? (waypoint ?? (next && Math.abs(rail.offsets[next.index] - offset) < 0.01 ? next : undefined))
+    : undefined
+  const stop = estimatedStop ?? current
+  const visit = stop ?? (uncertain ? p.last : next) ?? p.last
   return {
-    station: (p.current ?? (uncertain ? p.last : p.next) ?? p.last).station,
-    distance: uncertain ? undefined : atStop ? 0 : ahead,
+    station: visit.station,
+    visit,
+    stop,
+    distance: uncertain ? undefined : stop ? 0 : ahead,
+    estimatedStop,
   }
 }
 export type RideDisplay = ReturnType<typeof rideDisplay>

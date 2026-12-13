@@ -103,7 +103,7 @@ export function RidePanel({
   const lost =
     p.source === 'outside' || p.source === 'lost' || p.source === 'conflict' || p.source === 'waiting'
   const approaching = p.remaining === 1 && !lost
-  const atStop = p.current && !lost
+  const atStop = !!reading.stop && !lost
   const displayedStation = reading.station
   const reason = preview
     ? 'Aperçu du trajet'
@@ -201,7 +201,7 @@ export function RidePanel({
               {p.completed
                 ? 'Destination'
                 : atStop
-                  ? p.source === 'timetable'
+                  ? p.source === 'timetable' || reading.estimatedStop
                     ? 'Arrêt estimé'
                     : p.source === 'tec'
                       ? 'Position de la rame'
@@ -216,11 +216,16 @@ export function RidePanel({
                     ? 'Fin du trajet de la rame.'
                     : 'Descends ici.'
                   : 'Arrivée prévue. Vérifie le nom de la station.'
-                : approaching && !spectator
-                  ? 'Prépare-toi à descendre à ' + to.station.name + '.'
-                  : atStop && p.next
-                    ? 'Prochain arrêt · ' + p.next.station.name
-                    : 'Depuis ' + p.last.station.name + ' · ' + meters(reading.distance ?? p.toNext)}
+                : reading.estimatedStop
+                  ? 'Passage reconstitué entre deux relevés TEC.'
+                  : approaching && !spectator
+                    ? 'Prépare-toi à descendre à ' + to.station.name + '.'
+                    : atStop && p.next
+                      ? 'Prochain arrêt · ' + p.next.station.name
+                      : (reading.visit.index === p.last.index
+                          ? 'À '
+                          : 'Depuis ' + p.last.station.name + ' · ') +
+                        meters(reading.distance ?? p.toNext)}
             </p>
           </>
         )}
@@ -352,9 +357,9 @@ export function RidePanel({
         <StopList
           visits={stops}
           line={run.line}
-          highlight={lost ? undefined : (p.current?.index ?? p.next?.index)}
+          highlight={lost ? undefined : reading.visit.index}
           autoScroll={!finished || !lastWalk}
-          passed={p.current?.index ?? p.next?.index}
+          passed={reading.visit.index}
           select={(v) => {
             if (preview) seek(v.index === to.index ? to.arrival : Math.max(passage(v, run), v.departure))
             focus(v)

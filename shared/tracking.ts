@@ -113,7 +113,9 @@ export function rideProgress(
     if (missing) continue
     const d = observed ? platformDistance(v) : Math.abs(along - offset)
     const stopped = source === 'tec' && tec?.status === 1 && tec.stop === v.platform
-    const radius = observed ? (stopped ? 80 : clamp(34 + (accuracy ?? 16) * 0.46, 36, 57)) : 52
+    // Only measured locations need a tolerance. A simulated tram has an exact platform position.
+    if (!observed && d !== 0) continue
+    const radius = stopped ? 80 : clamp(34 + (accuracy ?? 16) * 0.46, 36, 57)
     const threshold =
       previous?.current?.index === v.index && previous.source === source ? radius + 20 : radius
     if (d <= threshold && d < near) {

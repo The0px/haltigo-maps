@@ -15,6 +15,21 @@ export function safeArea(container: MapSize, { screen, onboard }: Layout) {
   const bottom = screen === 'home' ? 90 : screen === 'pick' ? 24 : 48
   return { left: 0, right: 0, top: Math.min(edge, top), bottom: Math.min(edge, bottom) }
 }
+// Follow within the central part of the unobstructed map. Recentring on
+// every metre would keep MapLibre animating even while the rider reads.
+export function needsRecentering(
+  point: { x: number; y: number },
+  center: { x: number; y: number },
+  width: number,
+  height: number,
+  padding: ReturnType<typeof safeArea>,
+) {
+  return (
+    Math.abs(point.x - center.x) > (width - padding.left - padding.right) * 0.12 ||
+    Math.abs(point.y - center.y) > (height - padding.top - padding.bottom) * 0.12
+  )
+}
+
 export function startZoom(container: MapSize, layout: Layout) {
   const pad = safeArea(container, layout)
   const available = Math.min(
