@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { MapPin, LocateFixed, Radio, TramFront, TriangleAlert } from 'lucide-react'
 import { requiresPreview, type Ride } from '../../shared/journey'
 import { color, headsign, type Run, type Timetable, type Train, type Visit } from '../../shared/metro'
@@ -28,17 +28,25 @@ export function StopList({
     const changed = previous.current != null && previous.current !== highlight
     previous.current = highlight
     if (!active.current) return
-    const root = active.current.closest('.content-scroll')
+    const row = active.current
+    if (!row.getClientRects().length) return
+    const panel = row.closest('[data-screen="panel"] .page')
+    const root = panel ?? row.closest('.content-scroll')
     if (!root) return
     if (!autoScroll) {
       root.scrollTop = 0
       return
     }
-    const node = active.current.getBoundingClientRect(),
+    // On a phone the journey header, stops and actions share one scroll area.
+    // Keep the summary visible until the rider starts reading the list.
+    if (panel && !root.scrollTop) return
+    const top = panel?.querySelector('.page-head')?.getBoundingClientRect().height ?? 0
+    const bottom = panel?.querySelector('.bottom-actions')?.getBoundingClientRect().height ?? 0
+    const node = row.getBoundingClientRect(),
       display = root.getBoundingClientRect()
-    if (node.bottom > display.bottom || node.top < display.top)
+    if (node.bottom > display.bottom - bottom || node.top < display.top + top)
       root.scrollTo({
-        top: root.scrollTop + node.top - display.top - 65,
+        top: root.scrollTop + node.top - display.top - top - 65,
         behavior: changed && !motionReduced() ? 'smooth' : 'instant',
       })
   }, [highlight, autoScroll])
@@ -89,6 +97,7 @@ export function RunPanel({
   back,
   train,
   board,
+  chooseRide,
   focus,
   preview,
 }: {
@@ -99,12 +108,11 @@ export function RunPanel({
   back: () => void
   train?: Train
   board: (r: Ride) => void
+  chooseRide: (r: Ride) => void
   focus: (v?: Visit) => void
   preview: boolean
 }) {
-  const { run, from } = ride
-  const [index, select] = useState(ride.to.index)
-  const to = run.visits[index] ?? ride.to
+  const { run, from, to } = ride
   const cancelled = run.cancelled || from.skipped || to.skipped
   const platform = tt.data.platforms[from.platform]?.label
   const ended = run.last < at
@@ -114,6 +122,7 @@ export function RunPanel({
     <>
       <Header
         title="Détail du métro"
+        onMap={train ? () => focus() : undefined}
         onBack={back}
         actions={
           train && (
@@ -168,8 +177,8 @@ export function RunPanel({
             label="Station de descente"
             icon={MapPin}
             search="Rechercher un arrêt"
-            value={index}
-            onChange={select}
+            value={to.index}
+            onChange={(index) => chooseRide({ ...ride, to: run.visits[index] })}
             options={run.visits
               .filter((v) => v.index > from.index && v.alight)
               .map((v) => ({ value: v.index, label: v.station.name, detail: clock(v.arrival) }))}
@@ -193,11 +202,9 @@ export function RunPanel({
             </span>
             <b>{duration(to.arrival - from.departure)}</b>
           </div>
-          <button className="primary" onClick={() => board({ run, from, to })}>
+          <button className="primary" onClick={() => board(ride)}>
             <TramFront size={18} />
-            {requiresPreview({ run, from, to }, now, preview)
-              ? 'Aperçu du suivi à bord'
-              : 'Suivre à bord'}
+            {requiresPreview(ride, now, preview) ? 'Aperçu du suivi à bord' : 'Suivre à bord'}
           </button>
         </div>
       )}

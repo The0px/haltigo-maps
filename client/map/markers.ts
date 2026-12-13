@@ -13,6 +13,23 @@ export type MarkerRef = {
   width: number
 }
 type Rect = { x: number; y: number; w: number; h: number }
+// Measure overlays on layout changes only. Panning and live updates use these
+// cached rectangles so names never compete with the map controls for space.
+export function markerObstacles(container: HTMLElement, controls: Element[]): Rect[] {
+  const box = container.getBoundingClientRect()
+  return controls.flatMap((control) => {
+    const rect = control.getBoundingClientRect()
+    if (!rect.width || !rect.height) return []
+    return [
+      {
+        x: rect.left - box.left + rect.width / 2,
+        y: rect.top - box.top + rect.height / 2,
+        w: rect.width + 10,
+        h: rect.height + 10,
+      },
+    ]
+  })
+}
 function intersects(a: Rect, b: Rect) {
   return Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.y - b.y) * 2 < a.h + b.h
 }
@@ -21,6 +38,7 @@ function placeLabel(label: HTMLElement, target: Rect, x: number, y: number) {
 }
 const labelSizes = new Map<string, number>()
 export function collectMarkers(root: HTMLElement, train?: string, station?: string, end?: string) {
+  const phone = document.documentElement.hasAttribute('data-phone')
   const refs: MarkerRef[] = []
   const pending: { key: string; ref: MarkerRef }[] = []
   for (const el of root.querySelectorAll<HTMLElement>('[data-mark]')) {
@@ -45,7 +63,7 @@ export function collectMarkers(root: HTMLElement, train?: string, station?: stri
     const ref: MarkerRef = { el, id, kind, point, priority, label, width: 0 }
     if (kind === 'train') ref.cars = Array.from(el.querySelectorAll<HTMLElement>('.car-target'))
     if (kind === 'station' && label) {
-      const key = `${innerWidth <= 760}-${id}-${priority}`
+      const key = `${phone}-${id}-${priority}`
       ref.width = labelSizes.get(key) ?? 0
       if (!ref.width) {
         el.hidden = false
@@ -67,14 +85,14 @@ export function layoutMarkers(
   trams: Trams | undefined,
   marks: MarkerRef[],
   stationLabelsEnabled = true,
+  obstacles?: Rect[],
 ) {
   const { clientWidth: w, clientHeight: h } = map.getContainer()
   const zoom = map.getZoom(),
-    phone = w <= 760
-  const busy: Rect[] = [],
+    phone = !!obstacles
+  const busy: Rect[] = obstacles?.slice() ?? [],
     dots: Rect[] = [],
     vehicles: Rect[] = []
-  if (phone) busy.push({ x: w - 31, y: h - (map.getPadding().bottom ?? 0) - 68, w: 52, h: 160 })
   const pitch = (map.getPitch() * Math.PI) / 180
   const stationLabels: { m: MarkerRef; x: number; y: number; main: boolean; occupied: boolean }[] = []
   const fits = (r: Rect) =>

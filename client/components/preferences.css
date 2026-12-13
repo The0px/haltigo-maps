@@ -104,11 +104,6 @@
   padding: 11px 3px;
   font-size: 14px;
 }
-@media (max-width: 520px) {
-  .modal-layer .preferences-modal {
-    width: 100%;
-  }
-}
 @media (max-height: 635px) {
   .preference-content {
     min-height: 326px;
@@ -118,17 +113,5 @@
   }
   .preference-content .toggle {
     padding-block: 11px;
-  }
-}
-@media (max-width: 355px) {
-  .preference-block .lines {
-    gap: 6px;
-  }
-  .preference-block .lines button {
-    min-width: 0;
-    padding: 0 10px;
-  }
-  .preferences-modal .modal-footer .soft-btn {
-    font-size: 12px;
   }
 }

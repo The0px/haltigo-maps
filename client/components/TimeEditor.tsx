@@ -1,5 +1,6 @@
 import { useId, useRef } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { phoneLayout } from '../mobile'
 import { padTime, pastedTime } from '../calendar'
 
 type TimeProps = { label: string; value: string; onChange: (next: string) => void }
@@ -33,6 +34,7 @@ export function TimeEditor({ label, value, onChange }: TimeProps) {
         <input
           type="text"
           inputMode="numeric"
+          enterKeyHint={i ? 'done' : 'next'}
           role="spinbutton"
           ref={(node) => {
             inputs.current[i] = node
@@ -74,7 +76,8 @@ export function TimeEditor({ label, value, onChange }: TimeProps) {
           }}
           onKeyDown={(e) => {
             const step = i ? 5 : 1
-            if (e.key === 'ArrowUp') shift(i, 1)
+            if (!i && e.key === 'Enter' && phoneLayout()) inputs.current[1]?.focus()
+            else if (e.key === 'ArrowUp') shift(i, 1)
             else if (e.key === 'ArrowDown') shift(i, -1)
             else if (e.key === 'PageUp') shift(i, step)
             else if (e.key === 'PageDown') shift(i, -step)

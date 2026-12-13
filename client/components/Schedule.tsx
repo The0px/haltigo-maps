@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { MapAction } from '../mobile'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   ChevronRight,
@@ -6,6 +7,7 @@ import {
   LocateFixed,
   MapPinned,
   Search,
+  SlidersHorizontal,
   Star,
   TramFront,
 } from 'lucide-react'
@@ -141,6 +143,9 @@ export function Schedule({
   onFrom,
   onFocus,
 }: ScheduleProps) {
+  const mobileMap = useContext(MapAction)
+  const [filters, setFilters] = useState(false)
+  const star = <Favorite active={favorite} onClick={toggle} />
   const [day, setDay] = useState(() => tt.nextAt(station.id, at, line, 1)[0]?.run.date ?? today(at))
   const [direction, setDirection] = useState('')
   const [all, setAll] = useState(false)
@@ -160,29 +165,29 @@ export function Schedule({
     setDirection('')
     setAll(false)
   }, [station.id, line])
+  useEffect(() => setFilters(false), [station.id])
   return (
     <>
-      <Header
-        title="Tous les horaires"
-        onBack={onBack}
-        actions={<Favorite active={favorite} onClick={toggle} />}
-      />
+      <Header title="Tous les horaires" onBack={onBack} actions={star} onMap={onFocus} />
       <div className="schedule-station">
         <div>
           <StationPicker station={station} onClick={onChoose} />
           <p>{station.city}</p>
         </div>
-        <button
-          className="icon-btn"
-          title="Centrer sur la station"
-          aria-label="Centrer sur la station"
-          onClick={onFocus}
-        >
-          <LocateFixed size={19} />
-        </button>
+        {mobileMap ? (
+          star
+        ) : (
+          <button
+            className="icon-btn"
+            title="Centrer sur la station"
+            aria-label="Centrer sur la station"
+            onClick={onFocus}
+          >
+            <LocateFixed size={19} />
+          </button>
+        )}
       </div>
       <div className="sub-filters">
-        <Lines value={line} lines={station.lines} onChange={onLine} />
         <div className="quick-picks">
           <button onClick={onFrom}>
             <MapPinned size={16} />
@@ -191,29 +196,49 @@ export function Schedule({
           <button onClick={onTo}>
             <ArrowRight size={16} />Y aller
           </button>
+          {mobileMap && (
+            <button
+              aria-expanded={filters}
+              aria-controls="schedule-filters"
+              onClick={() => setFilters(!filters)}
+              aria-label="Filtres des horaires"
+            >
+              <SlidersHorizontal size={17} /> Filtres
+            </button>
+          )}
         </div>
-        <div className="date-direction">
-          <DateField
-            label="Jour des horaires"
-            day={day}
-            min={tt.days[0]}
-            max={tt.days.at(-1)!}
-            now={now}
-            onChange={(date) => {
-              setDay(date)
-              setDirection('')
-              setAll(false)
-            }}
-          />
-          <ChoiceField
-            label="Direction"
-            value={direction}
-            onChange={setDirection}
-            options={[
-              { value: '', label: 'Tous les sens' },
-              ...[...directions].map(([value, label]) => ({ value, label })),
-            ]}
-          />
+        {mobileMap && !filters && (line || direction) && (
+          <button className="active-filters" onClick={() => setFilters(true)}>
+            {line && <Badge line={line} />}
+            <span>{direction ? 'Vers ' + directions.get(direction) : 'Toutes les directions'}</span>
+            <ChevronRight size={17} />
+          </button>
+        )}
+        <div id="schedule-filters" className="schedule-filters" hidden={!!mobileMap && !filters}>
+          <Lines value={line} lines={station.lines} onChange={onLine} />
+          <div className="date-direction">
+            <DateField
+              label="Jour des horaires"
+              day={day}
+              min={tt.days[0]}
+              max={tt.days.at(-1)!}
+              now={now}
+              onChange={(date) => {
+                setDay(date)
+                setDirection('')
+                setAll(false)
+              }}
+            />
+            <ChoiceField
+              label="Direction"
+              value={direction}
+              onChange={setDirection}
+              options={[
+                { value: '', label: 'Tous les sens' },
+                ...[...directions].map(([value, label]) => ({ value, label })),
+              ]}
+            />
+          </div>
         </div>
       </div>
       <div className="sub-heading">

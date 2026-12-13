@@ -420,33 +420,6 @@
 .time-hint.has-error {
   color: #a63b1b;
 }
-@media (max-width: 520px) {
-  .modal-layer {
-    padding: 0;
-    align-items: end;
-  }
-  .modal {
-    --inset: 20px;
-    width: 100%;
-    max-height: calc(100dvh - 12px - env(safe-area-inset-top));
-    border-radius: 24px 24px 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .choice-filter input {
-    font-size: 16px;
-  }
-  .choice-filter + .choice-body {
-    height: min(44dvh, calc(var(--rows) * var(--option-height) + 4px));
-  }
-  .modal-footer {
-    padding-top: 12px;
-    padding-bottom: 14px;
-  }
-  .modal-header {
-    padding-top: 17px;
-    padding-bottom: 14px;
-  }
-}
 @media (max-height: 730px) {
   .calendar-grid {
     --week: 32px;
@@ -465,28 +438,6 @@
   .modal-footer {
     padding-top: 12px;
     padding-bottom: 12px;
-  }
-}
-@media (max-width: 355px) {
-  .modal {
-    --inset: 16px;
-  }
-  .modal-header h2 {
-    font-size: 20px;
-  }
-  .modal-header .modal-emblem {
-    width: 33px;
-    height: 33px;
-    border-radius: 11px;
-  }
-  .time-part input {
-    width: 48px;
-  }
-  .time-editor h3 {
-    font-size: 14px;
-  }
-  .modal-footer .soft-btn {
-    padding: 8px 10px;
   }
 }
 @media (max-height: 635px) {

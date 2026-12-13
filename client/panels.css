@@ -137,7 +137,11 @@
   gap: 13px;
   margin: 17px 0 14px;
 }
+.schedule-filters {
+  display: contents;
+}
 .sub-filters .lines {
+  order: -1;
   justify-content: flex-start;
 }
 .schedule-station {
@@ -860,113 +864,5 @@
   }
   .top-card .helper {
     display: none;
-  }
-}
-@media (max-width: 760px) {
-  .app.inner-page:not(.compact) {
-    --sheet-space: min(55dvh, 520px);
-  }
-  .app .sidebar .card.page {
-    min-height: 0;
-    height: auto;
-    flex: 1 0 auto;
-    padding-bottom: 12px;
-    overflow: visible;
-  }
-  .app .sidebar .content-scroll {
-    overflow: visible;
-    flex: none;
-  }
-  .app .sidebar .page-head {
-    margin-bottom: 10px;
-  }
-  .app .sidebar .sub-filters {
-    margin: 11px 0;
-    gap: 10px;
-  }
-  .app .sidebar .current-stop {
-    position: sticky;
-    top: 23px;
-    z-index: 2;
-    margin-top: 9px;
-    padding: 13px 16px;
-  }
-  .app .sidebar .current-stop .progress-source {
-    margin-bottom: 7px;
-  }
-  .app .sidebar .current-stop h2 {
-    font-size: 25px;
-  }
-  .app .ride-info {
-    margin-bottom: 6px;
-  }
-  .app .sidebar .bottom-actions {
-    position: sticky;
-    bottom: -1px;
-    background: white;
-    z-index: 2;
-    padding: 10px 0 8px;
-  }
-  .app.compact .sidebar .page > :not(.expand-view) {
-    display: none;
-  }
-  .expand-view {
-    gap: 8px;
-    font-size: 16px;
-    font-weight: 680;
-    justify-content: space-between;
-    min-height: 35px;
-  }
-  .app .data-link {
-    font-size: 8px;
-    bottom: var(--sheet-space);
-    left: auto;
-    right: 0;
-    line-height: 1;
-    padding: 3px;
-  }
-  .app .data-link svg {
-    display: none;
-  }
-  .app .toast {
-    left: 50%;
-    bottom: auto;
-    top: calc(65px + env(safe-area-inset-top));
-    width: max-content;
-    max-width: 90vw;
-  }
-  .app .mobile-handle {
-    height: 23px;
-    flex-shrink: 0;
-    position: sticky;
-    top: 0;
-    background: white;
-    z-index: 4;
-  }
-  .app .filter-field input {
-    font-size: 16px;
-  }
-  .inner-page .map-tools button[aria-label='Voir tout le réseau'] {
-    display: none;
-  }
-}
-@media (max-height: 700px) and (max-width: 760px) {
-  .app .sidebar .content-scroll {
-    height: auto;
-  }
-  .app .sidebar .current-stop {
-    position: static;
-  }
-  .app .sidebar .bottom-actions {
-    position: static;
-  }
-}
-@media (max-width: 360px) {
-  .line-picker .lines button {
-    min-width: 0;
-    padding: 0 9px;
-  }
-  .locations input {
-    font-size: 14px;
   }
 }

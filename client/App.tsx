@@ -15,13 +15,15 @@ import {
   type Ride,
 } from '../shared/journey'
 import { rideProgress, type Progress } from '../shared/tracking'
-import { clock, today } from '../shared/time'
+import { arrivalMinute, clock, today } from '../shared/time'
 import type { Focus, Pin } from './map/MetroMap'
 import { buildRails, railOffset } from './map/railNetwork'
 import { previewCurves, targetPose } from './map/motion'
 import type { Highlight } from './map/rails'
 import { Board } from './components/Board'
-import { TimeChip } from './components/Common'
+import { Header, TimeChip } from './components/Common'
+import { Grip, MapDock, MapReturn } from './components/MobileSheet'
+import { MapAction, phoneView, usePanelScroll, usePhoneLayout } from './mobile'
 import { Planner, stationPlace, type Field, type Fields } from './components/Planner'
 import { Stations, Schedule } from './components/Schedule'
 import { Traffic, About } from './components/Traffic'
@@ -35,8 +37,17 @@ import { asPlace, locate, useLocation, useReroute } from './location'
 import './panels.css'
 
 const MetroMap = lazy(() => import('./map/MetroMap').then((m) => ({ default: m.MetroMap })))
-type Page = 'home' | 'timetable' | 'stations' | 'saved' | 'run' | 'routes' | 'ride' | 'traffic' | 'about'
-const isMobile = () => window.matchMedia('(max-width:760px)').matches
+type Page =
+  | 'home'
+  | 'planner'
+  | 'timetable'
+  | 'stations'
+  | 'saved'
+  | 'run'
+  | 'routes'
+  | 'ride'
+  | 'traffic'
+  | 'about'
 const previewTick = 500
 const reduce = (a: string[], id: string) => (a.includes(id) ? a.filter((s) => s !== id) : [id, ...a])
 
@@ -69,7 +80,8 @@ function Home({
   const [active, setActive] = useState<Field>()
   const [picking, setPicking] = useState<Field>()
   const [fields, setFields] = useState<Fields>({})
-  const [compact, setCompact] = useState(false)
+  const phone = usePhoneLayout()
+  const [minimized, minimize] = useState(false)
   const [focus, setFocus] = useState<Focus | undefined>(() =>
     settings.homeStation === defaultStation
       ? undefined
@@ -98,7 +110,22 @@ function Home({
   const reduced = useReducedMotion(settings.reduceMotion)
   const sidebar = useSlide<HTMLElement>(history.length)
   const current = history.at(-1)!
+  const homePage = current === 'home' || current === 'planner'
+  const editing = phone && (current === 'planner' || (current === 'home' && !!active))
   const onboard = current === 'ride'
+  const guidance = onboard || (current === 'routes' && walking)
+  const screen = phoneView({
+    phone,
+    picking: !!picking,
+    home: current === 'home',
+    minimized,
+    searching: !!active,
+  })
+  const mapOnly = screen === 'map'
+  const showMap = () => {
+    if (phone) minimize(true)
+  }
+  const expand = () => minimize(false)
   const sim = onboard && simulation !== undefined
   const inRoutes = history.includes('routes')
   const station = tt.data.stations[stationId] ?? Object.values(tt.data.stations)[0]
@@ -191,13 +218,13 @@ function Home({
   function push(p: Page) {
     setShowTime(undefined)
     setActive(undefined)
-    setCompact(false)
+    minimize(p === 'ride')
     setPlaying(false)
     pages((prev) => (prev.at(-1) === p ? prev : [...prev, p]))
   }
   function back() {
     setShowTime(undefined)
-    setCompact(false)
+    expand()
     setActive(undefined)
     setPlaying(false)
     follow(false)
@@ -215,7 +242,7 @@ function Home({
     setPlaying(false)
     setShowTime(undefined)
     setActive(undefined)
-    setCompact(false)
+    expand()
     setWalking(false)
     follow(false)
     if (clear) {
@@ -226,6 +253,10 @@ function Home({
       setFields({})
       setLocated(undefined)
     }
+  }
+  function planFromHome() {
+    home()
+    if (phone) pages(['home', 'planner'])
   }
   function applySettings(value: Preferences) {
     const next = preferencesFor(tt, value)
@@ -255,13 +286,15 @@ function Home({
     setPlaying(false)
     state.selectJourney('')
     if (current === 'run' || current === 'timetable') {
-      if (inRoutes && fields.destination) pages((h) => h.slice(0, h.lastIndexOf('routes') + 1))
+      if (inRoutes && fields.destination) {
+        pages((h) => h.slice(0, h.lastIndexOf('routes') + 1))
+        expand()
+      } else if (by) planFromHome()
       else home()
-    }
-    if (by && current === 'routes' && !fields.destination) {
-      home()
+    } else if (by && current === 'routes' && !fields.destination) {
+      planFromHome()
       setActive('destination')
-    }
+    } else if (by && current === 'home' && phone) push('planner')
     if (t !== null && walking && !by) setWalking(false)
   }
   function changeLine(l?: Line) {
@@ -279,19 +312,20 @@ function Home({
       return
     }
     if (picking) return
+    expand()
     setStationId(s.id)
     if (line && !s.lines.includes(line)) setLine(undefined)
     if (current === 'stations' || current === 'saved') {
       const prev = history.slice(0, -1)
       pages(prev.at(-1) === 'timetable' ? prev : [...prev, 'timetable'])
-    } else if (current === 'home') {
-      setCompact(false)
+    } else if (homePage) {
       setActive(undefined)
-      if (isMobile()) push('timetable')
+      if (phone) push('timetable')
     } else if (current !== 'timetable') push('timetable')
     setFocus(stationFocus(s))
   }
   function choose(f: Field, p: Place) {
+    expand()
     setFields((v) => ({ ...v, [f]: p }))
     setActive(undefined)
     setPicking(undefined)
@@ -305,7 +339,7 @@ function Home({
     setFocus({ points: other ? [p.coord, other.coord] : [p.coord], zoom: 15.8 })
   }
   function useStation(field: Field) {
-    home()
+    planFromHome()
     choose(field, stationPlace(station))
     const other = field === 'origin' ? 'destination' : 'origin'
     if (!fields[other]) setActive(other)
@@ -425,6 +459,7 @@ function Home({
     }
   }
   function boardFocus(v?: Visit) {
+    showMap()
     if (v) {
       follow(sim)
       setFocus(stationFocus(v.station))
@@ -449,8 +484,10 @@ function Home({
       if (start) setFocus({ points: start.path, maxZoom: 17 })
     }
     setWalking(!walking)
+    minimize(!walking)
   }
-  function focusWalk(w: Walk) {
+  function focusWalk(w: Walk, reveal = false) {
+    if (reveal) showMap()
     setFocus({ points: w.path, maxZoom: 17 })
   }
   const markers = useMemo(() => {
@@ -460,8 +497,8 @@ function Home({
         list.push({ coord: progress.coord, kind: 'you' })
       return list
     }
-    if (located && current === 'home') list.push({ coord: located.coord, kind: 'you' })
-    if (['home', 'routes'].includes(current)) {
+    if (located && homePage) list.push({ coord: located.coord, kind: 'you' })
+    if (homePage || current === 'routes') {
       if (fields.origin && !fields.origin.station) {
         const livePosition = walking && fix && state.walkState?.source === 'gps'
         list.push({
@@ -497,21 +534,29 @@ function Home({
     return paths
   }, [tt, tracked, current, state.selected?.id, state.details, continuation, transfer])
   const key = state.selected?.id ?? state.accessPoint?.station.id
-  useEffect(() => {
+  function frameJourney() {
     if (current !== 'routes' || !state.details || !state.accessPoint) return
     const points = highlights.flatMap((h) => h.coords)
     if (points.length && !walking) setFocus({ points, maxZoom: 16.7 })
     if (walking && state.atStation) setFocus(stationFocus(state.accessPoint.station))
     else if (points.length && walking && state.details.toStation) focusWalk(state.details.toStation)
     if (!points.length) setFocus(stationFocus(state.accessPoint.station))
-  }, [current, key, state.details?.key, state.atStation])
+  }
+  useEffect(frameJourney, [current, key, state.details?.key, state.atStation])
   useEffect(() => {
     if (!followPoint || !following) return
     setFocus({ points: [followPoint], zoom: 16.3 })
   }, [!!followPoint, followPoint?.[0], followPoint?.[1], following])
+  usePanelScroll(
+    sidebar,
+    screen,
+    history.length,
+    current === 'timetable' ? current + station.id : current,
+    !!active,
+  )
   useEffect(() => {
-    sidebar.current?.scrollTo(0, 0)
-  }, [current, active, compact])
+    if (!phone) expand()
+  }, [phone])
   useEffect(() => {
     if (!playing) return
     if (sim && ride && at >= ride.to.arrival) {
@@ -534,6 +579,7 @@ function Home({
       if (e.key !== 'Escape' || e.defaultPrevented || showTime || showSettings) return
       if (picking) setPicking(undefined)
       else if (active) setActive(undefined)
+      else if (mapOnly) expand()
       else if (current !== 'home') back()
     }
     document.addEventListener('keydown', escape)
@@ -541,7 +587,7 @@ function Home({
   })
   const toggleFavorite = (id: string) => setFavorites((ids) => reduce(ids, id))
   useEffect(() => {
-    if (!auto || onboard || current !== 'home') return
+    if (!auto || onboard || !homePage) return
     const proposed = tt.servicePreview(now)
     if (proposed === null) {
       setAuto(false)
@@ -569,283 +615,339 @@ function Home({
       : current === 'routes'
         ? state.accessPoint?.station.id
         : station.id
-  const showPreview = timed && current === 'home' && !active
-  const showDirect = !timed && current === 'home' && !active
+  const mapVisible = screen !== 'panel'
+  const showPreview = timed && homePage && !active && mapVisible
+  const showDirect = !timed && homePage && !active && mapVisible
   const transmitted = trains.filter((t) => t.observation).length
   const liveCaption = transmitted + ' position' + (transmitted === 1 ? '' : 's') + ' TEC'
   const estimateCount = trains.length - transmitted
   const estimateCaption = estimateCount + ' estimation' + (estimateCount === 1 ? '' : 's')
-  const shortStatus = progress
-    ? ['lost', 'conflict', 'outside'].includes(progress.source)
-      ? 'Position incertaine'
-      : progress.source === 'waiting'
-        ? 'En attente à ' + ride?.from.station.name
-        : progress.current
-          ? (progress.completed ? 'Arrivée · ' : 'À ') + progress.current.station.name
-          : progress.next
-            ? 'Prochain arrêt · ' + progress.next.station.name
-            : undefined
-    : undefined
-  const fullPage = current !== 'home'
+  const openPlanner = () => push('planner')
+  const hasMapAction = phone && ['routes', 'run', 'ride', 'timetable'].includes(current)
+  const revealMap = () => {
+    if (current === 'routes') frameJourney()
+    if (current === 'timetable') setFocus(stationFocus(station))
+    showMap()
+  }
+  const collapse = () => {
+    if (active) setActive(undefined)
+    else if (hasMapAction) revealMap()
+    else if (current === 'home') showMap()
+    else back()
+  }
+  const stationSummary = current === 'timetable'
+  const tripTitle =
+    current === 'run'
+      ? ride?.to.station.name
+      : (fields.destination?.name ?? state.accessPoint?.station.name)
+  const trip = state.selected
+  const summary = stationSummary
+    ? 'Horaires de la station'
+    : current === 'run'
+      ? 'Détail du métro'
+      : trip
+        ? 'Départ ' + clock(trip.leave) + ' · Arrivée ' + clock(arrivalMinute(trip.arrival))
+        : 'Mon itinéraire'
   const destinationId =
     tracked?.to.station.id ??
     (current === 'routes' ? state.selected?.end.station.id : fields.destination?.station)
   return (
     <div
-      className={
-        'app' +
-        (compact ? ' compact' : '') +
-        (active ? ' searching' : '') +
-        (picking ? ' pinning' : '') +
-        (fullPage ? ' inner-page' : '')
-      }
+      className={'app' + (active ? ' searching' : '') + (picking ? ' pinning' : '')}
+      data-screen={screen}
+      data-page={current}
     >
-      <Suspense fallback={<div className="map-pending" />}>
-        <MetroMap
-          tt={tt}
-          settings={{ ...settings, reduceMotion: reduced }}
-          setView={(threeD) => storeSettings({ ...settings, threeD })}
-          line={visibleLine}
-          trains={trains}
-          station={currentStop}
-          train={tracked?.run.key}
-          focus={focus}
-          rails={rails}
-          interval={timed ? (playing ? previewTick : 0) : 1000}
-          compact={compact}
-          panel={fullPage}
-          end={destinationId}
-          onStation={selectStation}
-          onTrain={selectTrain}
-          onLocate={() => void gps()}
-          highlights={highlights}
-          pins={markers}
-          follow={following}
-          onPan={() => follow(false)}
-          pinMode={!!picking}
-          onPick={(p) => {
-            if (picking && p) choose(picking, p)
-            else setFocus(pinBackup)
-            setPicking(undefined)
-          }}
-        />
-      </Suspense>
+      <div className="map-stage" inert={!mapVisible} aria-hidden={!mapVisible || undefined}>
+        <Suspense fallback={<div className="map-pending" />}>
+          <MetroMap
+            tt={tt}
+            settings={{ ...settings, reduceMotion: reduced }}
+            setView={(threeD) => storeSettings({ ...settings, threeD })}
+            line={visibleLine}
+            trains={trains}
+            station={currentStop}
+            train={tracked?.run.key}
+            focus={focus}
+            rails={rails}
+            interval={timed ? (playing ? previewTick : 0) : 1000}
+            screen={screen}
+            onboard={onboard}
+            end={destinationId}
+            onStation={selectStation}
+            onTrain={selectTrain}
+            onLocate={() => void gps()}
+            highlights={highlights}
+            pins={markers}
+            follow={following}
+            onPan={() => follow(false)}
+            pinMode={!!picking}
+            onPick={(p) => {
+              if (picking && p) choose(picking, p)
+              else setFocus(pinBackup)
+              setPicking(undefined)
+            }}
+          />
+        </Suspense>
+      </div>
       {!picking && (
         <>
-          <aside className="sidebar" ref={sidebar}>
-            <button
-              className="mobile-handle"
-              aria-label={compact ? 'Ouvrir le panneau' : 'Réduire le panneau'}
-              onClick={() => {
-                setCompact(!compact)
-                setActive(undefined)
-              }}
-            >
-              <span />
-            </button>
-            {current === 'home' ? (
-              <>
-                <section className="card top-card">
-                  <div className="identity">
-                    <button
-                      className="wordmark"
-                      onClick={() => home(true)}
-                      title="Réinitialiser la carte"
-                    >
-                      <img src="/metro.svg" alt="" width="38" />
-                      <strong>MyTEC</strong>
-                    </button>
-                    <span className="city">
-                      <MapPin size={14} strokeWidth={2.2} />
-                      Charleroi
-                    </span>
-                    <button
-                      className="icon-btn saved"
-                      aria-label="Mes favoris"
-                      onClick={() => push('saved')}
-                    >
-                      <Star fill={favorites.length ? 'var(--yellow)' : 'none'} size={21} />
-                    </button>
-                    <button
-                      className="icon-btn settings-trigger"
-                      type="button"
-                      aria-label="Paramètres"
-                      title="Paramètres"
-                      aria-haspopup="dialog"
-                      aria-expanded={showSettings}
-                      onClick={() => {
-                        setActive(undefined)
-                        setPlaying(false)
-                        setShowSettings(true)
-                      }}
-                    >
-                      <Settings size={20} />
-                    </button>
-                    <button
-                      className="icon-btn mobile-chevron"
-                      aria-label="Développer"
-                      onClick={() => setCompact(false)}
-                    >
-                      <ChevronUp />
-                    </button>
-                  </div>
-                  <Planner
-                    tt={tt}
-                    fields={fields}
-                    active={active}
-                    setActive={setActive}
-                    onChoose={choose}
-                    onFields={setFields}
-                    onGps={(f) => void gps(f)}
-                    onPick={chooseOnMap}
-                    favorites={favorites}
-                    onLine={changeLine}
-                    line={line}
-                    recent={recent}
-                    onClear={() => setRecent([])}
-                    timing={timing}
-                    onPlan={() => {
-                      setLocated(undefined)
-                      push('routes')
-                    }}
-                    requesting={requesting}
-                  />
-                </section>
-                {!active && (
-                  <Board
-                    {...actionProps}
-                    station={station}
-                    line={line}
-                    selectStation={() => push('stations')}
-                    showSchedule={() => push('timetable')}
-                    openRun={depart}
-                    favorite={favorites.includes(station.id)}
-                    toggleFavorite={() => toggleFavorite(station.id)}
-                  />
-                )}
-              </>
-            ) : (
-              <section className="card page">
-                {history.includes('timetable') && (
-                  <div className="schedule-view" hidden={current !== 'timetable'}>
-                    <Schedule
-                      key={station.id}
+          <MapAction.Provider value={hasMapAction ? revealMap : undefined}>
+            <aside className="sidebar" ref={sidebar}>
+              {phone && (
+                <Grip
+                  raise={mapOnly ? expand : screen === 'home' ? openPlanner : undefined}
+                  lower={mapOnly ? undefined : collapse}
+                  label={
+                    mapOnly
+                      ? 'Ouvrir le panneau'
+                      : screen === 'home'
+                        ? 'Préparer un trajet'
+                        : hasMapAction
+                          ? 'Réduire le panneau'
+                          : 'Revenir en arrière'
+                  }
+                />
+              )}
+              {homePage ? (
+                <>
+                  <section className="card top-card">
+                    {editing ? (
+                      <Header
+                        title={
+                          active
+                            ? active === 'origin'
+                              ? 'Point de départ'
+                              : 'Destination'
+                            : 'Mon trajet'
+                        }
+                        onBack={collapse}
+                      />
+                    ) : (
+                      <div className="identity">
+                        <button
+                          className="wordmark"
+                          onClick={() => home(true)}
+                          title="Réinitialiser la carte"
+                        >
+                          <img src="/metro.svg" alt="" width="38" />
+                          <strong>MyTEC</strong>
+                        </button>
+                        <span className="city">
+                          <MapPin size={14} strokeWidth={2.2} />
+                          Charleroi
+                        </span>
+                        <button
+                          className="icon-btn saved"
+                          aria-label="Mes favoris"
+                          onClick={() => push('saved')}
+                        >
+                          <Star fill={favorites.length ? 'var(--yellow)' : 'none'} size={21} />
+                        </button>
+                        <button
+                          className="icon-btn settings-trigger"
+                          type="button"
+                          aria-label="Paramètres"
+                          title="Paramètres"
+                          aria-haspopup="dialog"
+                          aria-expanded={showSettings}
+                          onClick={() => {
+                            setActive(undefined)
+                            setPlaying(false)
+                            setShowSettings(true)
+                          }}
+                        >
+                          <Settings size={20} />
+                        </button>
+                      </div>
+                    )}
+                    {screen === 'home' ? (
+                      <MapDock
+                        line={line}
+                        lines={tt.lines}
+                        onLine={changeLine}
+                        plan={openPlanner}
+                        schedule={() => push('timetable')}
+                        station={station}
+                      />
+                    ) : (
+                      !mapOnly && (
+                        <Planner
+                          tt={tt}
+                          fields={fields}
+                          active={active}
+                          setActive={setActive}
+                          onChoose={choose}
+                          onFields={setFields}
+                          onGps={(f) => void gps(f)}
+                          onPick={chooseOnMap}
+                          favorites={favorites}
+                          onLine={changeLine}
+                          line={line}
+                          recent={recent}
+                          onClear={() => setRecent([])}
+                          timing={timing}
+                          onPlan={() => {
+                            setLocated(undefined)
+                            push('routes')
+                          }}
+                          requesting={requesting}
+                        />
+                      )
+                    )}
+                  </section>
+                  {!phone && !active && (
+                    <Board
                       {...actionProps}
                       station={station}
                       line={line}
+                      selectStation={() => push('stations')}
+                      showSchedule={() => push('timetable')}
+                      openRun={depart}
                       favorite={favorites.includes(station.id)}
-                      toggle={() => toggleFavorite(station.id)}
-                      onLine={changeLine}
-                      onChoose={() => push('stations')}
-                      onDepart={depart}
-                      onBack={back}
-                      onTo={() => useStation('destination')}
-                      onFrom={() => useStation('origin')}
-                      onFocus={() => setFocus(stationFocus(station))}
+                      toggleFavorite={() => toggleFavorite(station.id)}
                     />
-                  </div>
-                )}
-                {(current === 'saved' || current === 'stations') && (
-                  <Stations
-                    tt={tt}
-                    saved={current === 'saved'}
-                    favorites={favorites}
-                    select={selectStation}
-                    back={back}
-                    toggle={toggleFavorite}
-                  />
-                )}
-                {current === 'traffic' && (
-                  <Traffic tt={tt} now={now} offline={offline} back={back} info={() => push('about')} />
-                )}
-                {current === 'about' && <About tt={tt} now={now} offline={offline} back={back} />}
-                {current === 'routes' && (
-                  <JourneyPanel
-                    {...actionProps}
-                    line={line}
-                    state={state}
-                    fields={routeFields}
-                    back={back}
-                    openRide={chooseRide}
-                    openRun={depart}
-                    walking={walking}
-                    beginWalk={changeWalking}
-                    gpsError={gpsError}
-                    traffic={() => push('traffic')}
-                    viewSchedule={(id) => {
-                      setStationId(id)
-                      setWalking(false)
-                      push('timetable')
-                    }}
-                    margin={margin}
-                    setMargin={(value) => {
-                      state.selectJourney('')
-                      storeSettings({ ...settings, margin: value })
-                    }}
-                    focusWalk={focusWalk}
-                    timing={timing}
-                    board={board}
-                    preview={timed}
-                  />
-                )}
-                {current === 'run' && ride && (
-                  <RunPanel
-                    {...actionProps}
-                    ride={ride}
-                    back={back}
-                    train={train}
-                    board={board}
-                    focus={boardFocus}
-                    preview={timed}
-                  />
-                )}
-                {onboard && ride && progress && (
-                  <RidePanel
-                    defaults={settings}
-                    key={ride.run.key}
-                    now={now}
-                    at={at}
-                    ride={ride}
-                    progress={progress}
-                    preview={sim}
-                    transfer={transfer}
-                    target={continuation?.target}
-                    lastWalk={!transfer ? continuation?.walk : undefined}
-                    destination={continuation?.destination}
-                    onWalk={(w) => {
-                      follow(false)
-                      focusWalk(w)
-                    }}
-                    finish={finishRide}
-                    back={back}
-                    playing={playing}
-                    curves={curves}
-                    togglePlay={() => {
-                      if (at >= ride.to.arrival)
-                        setSimulation(Math.max(passage(ride.from, ride.run), ride.from.departure))
-                      setPlaying(!playing)
-                    }}
-                    seek={(t) => {
-                      follow(true)
-                      setPlaying(false)
-                      setSimulation(t)
-                    }}
-                    gpsError={gpsError}
-                    retry={retry}
-                    focus={boardFocus}
-                    following={following}
-                  />
-                )}
-                {compact && (
-                  <button className="expand-view" onClick={() => setCompact(false)}>
-                    {shortStatus ?? 'Afficher les détails'}
+                  )}
+                </>
+              ) : (
+                <section className="card page" hidden={mapOnly && !guidance}>
+                  {history.includes('timetable') && (
+                    <div className="schedule-view" hidden={current !== 'timetable'}>
+                      <Schedule
+                        key={station.id}
+                        {...actionProps}
+                        station={station}
+                        line={line}
+                        favorite={favorites.includes(station.id)}
+                        toggle={() => toggleFavorite(station.id)}
+                        onLine={changeLine}
+                        onChoose={() => push('stations')}
+                        onDepart={depart}
+                        onBack={back}
+                        onTo={() => useStation('destination')}
+                        onFrom={() => useStation('origin')}
+                        onFocus={revealMap}
+                      />
+                    </div>
+                  )}
+                  {(current === 'saved' || current === 'stations') && (
+                    <Stations
+                      tt={tt}
+                      saved={current === 'saved'}
+                      favorites={favorites}
+                      select={selectStation}
+                      back={back}
+                      toggle={toggleFavorite}
+                    />
+                  )}
+                  {current === 'traffic' && (
+                    <Traffic
+                      tt={tt}
+                      now={now}
+                      offline={offline}
+                      back={back}
+                      info={() => push('about')}
+                    />
+                  )}
+                  {current === 'about' && <About tt={tt} now={now} offline={offline} back={back} />}
+                  {current === 'routes' && (
+                    <JourneyPanel
+                      {...actionProps}
+                      line={line}
+                      state={state}
+                      fields={routeFields}
+                      back={back}
+                      openRide={chooseRide}
+                      openRun={depart}
+                      walking={walking}
+                      beginWalk={changeWalking}
+                      gpsError={gpsError}
+                      traffic={() => push('traffic')}
+                      viewSchedule={(id) => {
+                        setStationId(id)
+                        setWalking(false)
+                        push('timetable')
+                      }}
+                      margin={margin}
+                      setMargin={(value) => {
+                        state.selectJourney('')
+                        storeSettings({ ...settings, margin: value })
+                      }}
+                      focusWalk={focusWalk}
+                      timing={timing}
+                      board={board}
+                      preview={timed}
+                    />
+                  )}
+                  {current === 'run' && ride && (
+                    <RunPanel
+                      {...actionProps}
+                      ride={ride}
+                      back={back}
+                      train={train}
+                      board={board}
+                      chooseRide={chooseRide}
+                      focus={boardFocus}
+                      preview={timed}
+                    />
+                  )}
+                  {onboard && ride && progress && (
+                    <RidePanel
+                      defaults={settings}
+                      key={ride.run.key}
+                      now={now}
+                      at={at}
+                      ride={ride}
+                      progress={progress}
+                      preview={sim}
+                      transfer={transfer}
+                      target={continuation?.target}
+                      lastWalk={!transfer ? continuation?.walk : undefined}
+                      destination={continuation?.destination}
+                      onWalk={(w, reveal) => {
+                        follow(false)
+                        focusWalk(w, reveal)
+                      }}
+                      finish={finishRide}
+                      back={back}
+                      playing={playing}
+                      curves={curves}
+                      togglePlay={() => {
+                        if (at >= ride.to.arrival)
+                          setSimulation(Math.max(passage(ride.from, ride.run), ride.from.departure))
+                        setPlaying(!playing)
+                      }}
+                      seek={(t) => {
+                        follow(true)
+                        setPlaying(false)
+                        setSimulation(t)
+                      }}
+                      gpsError={gpsError}
+                      retry={retry}
+                      focus={boardFocus}
+                      following={following}
+                    />
+                  )}
+                </section>
+              )}
+              {mapOnly &&
+                (guidance ? (
+                  <button className="expand-view" onClick={expand}>
+                    {onboard ? 'Arrêts et suivi' : 'Détails de l’itinéraire'}
                     <ChevronUp size={19} />
                   </button>
-                )}
-              </section>
-            )}
-          </aside>
-          {!onboard && (
+                ) : (
+                  <MapReturn
+                    title={
+                      homePage ? 'MyTEC' : stationSummary ? station.name : (tripTitle ?? 'Mon trajet')
+                    }
+                    subtitle={homePage ? undefined : summary}
+                    line={homePage ? undefined : visibleLine}
+                    open={expand}
+                  />
+                ))}
+            </aside>
+          </MapAction.Provider>
+          {!onboard && mapVisible && (
             <div className="top-controls">
               <TimeChip {...{ at, now, connected }} preview={timed} onClick={timeButton} />
               <button
@@ -933,17 +1035,23 @@ function Home({
                 · Horaires
               </button>
             ))}
-          {!onboard && (
+          {!onboard && mapVisible && (
             <button
               className="data-link"
               aria-label="Sources et confidentialité"
               onClick={() => push('about')}
             >
               <Info size={13} />
-              LETEC · Open Data ·{' '}
-              {new Date(tt.data.published * 1000).toLocaleDateString('fr-BE', {
-                timeZone: 'Europe/Brussels',
-              })}
+              LETEC
+              {!phone && (
+                <>
+                  {' '}
+                  · Open Data ·{' '}
+                  {new Date(tt.data.published * 1000).toLocaleDateString('fr-BE', {
+                    timeZone: 'Europe/Brussels',
+                  })}
+                </>
+              )}
             </button>
           )}
         </>

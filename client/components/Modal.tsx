@@ -44,7 +44,11 @@ export function Modal({ title, icon: Icon, control, children, footer, className 
       (node) => !node.inert && node !== layer.current,
     )
     for (const node of background) node.inert = true
-    const initial = current.querySelector<HTMLElement>('[data-autofocus]') ?? current
+    // Leave the full list visible on a phone until the search field is tapped.
+    const selector = document.documentElement.hasAttribute('data-phone')
+      ? '[data-autofocus]:not(input)'
+      : '[data-autofocus]'
+    const initial = current.querySelector<HTMLElement>(selector) ?? current
     initial.focus({ preventScroll: true })
     return () => {
       for (const node of background) node.inert = false

@@ -229,6 +229,9 @@
   width: 32px;
   height: 32px;
 }
+.map-options {
+  display: contents;
+}
 .map-tools {
   position: absolute;
   z-index: 6;
@@ -313,27 +316,7 @@
   top: auto;
   bottom: 54px;
 }
-@media (max-width: 760px) {
-  .map-tools {
-    right: 12px;
-    bottom: calc(var(--sheet-space) + 10px);
-    gap: 7px;
-    transition: bottom 0.3s;
-  }
-  .map-tools .isolate,
-  .map-tools button {
-    width: 40px;
-    border-radius: 12px;
-  }
-  .map-tools button {
-    height: 40px;
-  }
-  .map-tools .zoom {
-    display: none;
-  }
-  .map-tools svg {
-    width: 19px;
-  }
+html[data-phone] {
   .place-mark .stop-title {
     font-size: 11.5px;
   }
@@ -361,21 +344,5 @@
   .vehicle-target {
     width: 38px;
     height: 38px;
-  }
-  .credits {
-    bottom: var(--sheet-space);
-    right: auto;
-    left: 0;
-    line-height: 1;
-    font-size: 8px;
-  }
-  .pick-banner {
-    top: 12px;
-  }
-  .picking .map-tools {
-    bottom: 40px;
-  }
-  .picking .credits {
-    bottom: 0;
   }
 }

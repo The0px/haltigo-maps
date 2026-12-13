@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { motionReduced } from '../motion'
+import { MapAction } from '../mobile'
+import { useContext, useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -42,7 +44,7 @@ type Props = Common & {
   setMargin: (seconds: number) => void
   margin: number
   traffic: () => void
-  focusWalk: (walk: Walk) => void
+  focusWalk: (walk: Walk, reveal?: boolean) => void
   timing: TimeChoice
   board: (ride: Ride) => void
   preview: boolean
@@ -68,21 +70,36 @@ export function WalkLeg({
   path: Walk
   from: string
   to: string
-  focus: (w: Walk) => void
+  focus: (w: Walk, reveal?: boolean) => void
   active: boolean
   progress?: RouteState['walkState']
   stationArrival?: number
 }) {
   const [expanded, setExpanded] = useState(false)
+  const leg = useRef<HTMLDivElement>(null)
+  const reveal = useRef(false)
+  useEffect(() => {
+    if (!expanded || !reveal.current) return
+    reveal.current = false
+    const node = leg.current
+    const panel = node?.closest('[data-screen="panel"] .page')
+    if (!panel || !node) return
+    const end =
+      panel.querySelector('.bottom-actions')?.getBoundingClientRect().top ??
+      panel.getBoundingClientRect().bottom
+    if (node.getBoundingClientRect().bottom > end)
+      node.scrollIntoView({ block: 'start', behavior: motionReduced() ? 'instant' : 'smooth' })
+  }, [expanded])
   const gps = progress?.source === 'gps' ? progress : undefined
   useEffect(() => {
     if (active) setExpanded(true)
   }, [active])
   return (
-    <div className="walk-leg">
+    <div className="walk-leg" ref={leg}>
       <button
         className="leg-toggle"
         onClick={() => {
+          reveal.current = !expanded
           if (!expanded) focus(path)
           setExpanded(!expanded)
         }}
@@ -104,7 +121,7 @@ export function WalkLeg({
       </button>
       {expanded && (
         <div className="instructions">
-          <button className="text-button" onClick={() => focus(path)}>
+          <button className="text-button" onClick={() => focus(path, true)}>
             <LocateFixed size={14} />
             Voir le chemin sur la carte
           </button>
@@ -333,6 +350,9 @@ export function JourneyPanel(props: Props) {
   const dest = fields.destination
   const start = fields.origin!
   const first = j?.rides[0]
+  const mobile = !!useContext(MapAction)
+  const moveOptions = mobile && !!(dest && j && first && !error && !loading)
+  const stationChoice = (dest || error) && <StationChoice {...props} optional />
   const alerts = j ? tt.alerts.filter((a) => j.rides.some((r) => concernsRide(a, r))) : []
   const reachable = j && j.board >= at && j.board - at <= 300
   const recent =
@@ -344,9 +364,14 @@ export function JourneyPanel(props: Props) {
   const content = useRef<HTMLDivElement>(null)
   function showSummary() {
     content.current?.scrollTo(0, 0)
-    content.current?.closest('.sidebar')?.scrollTo(0, 0)
+    content.current?.closest('.page')?.scrollTo(0, 0)
   }
-  useEffect(showSummary, [arriveBy ?? timing.departure, arriveBy != null])
+  const timeId = (arriveBy != null ? 'arrive' : 'depart') + (arriveBy ?? timing.departure ?? '')
+  const lastTime = useRef(timeId)
+  useEffect(() => {
+    if (lastTime.current !== timeId) showSummary()
+    lastTime.current = timeId
+  }, [timeId])
   return (
     <>
       <Header
@@ -354,7 +379,7 @@ export function JourneyPanel(props: Props) {
         onBack={back}
         actions={
           <button
-            className="icon-btn"
+            className={dest ? 'icon-btn quick-time' : 'icon-btn'}
             title="Modifier l’horaire du trajet"
             aria-label={arriveBy == null ? 'Changer le départ' : 'Changer l’arrivée'}
             onClick={() => timing.open(arriveBy == null ? 'depart' : 'arrive')}
@@ -364,11 +389,15 @@ export function JourneyPanel(props: Props) {
         }
       />
       <div className="content-scroll journey-body" ref={content}>
-        {walking && state.accessPoint && <WalkingGuide {...{ state, now, gpsError }} />}
+        {walking && (
+          <div className="directions-now">
+            <WalkingGuide {...{ state, now, gpsError }} />
+          </div>
+        )}
         {dest && <DirectionRow a={start} b={dest} />}
         {dest && <JourneyTime choice={timing} />}
 
-        {(dest || error) && <StationChoice {...props} optional />}
+        {!moveOptions && stationChoice}
         {!error && !loading && state.accessPoint && state.detailError && (
           <div className="note warning" role="status">
             <TriangleAlert size={18} />
@@ -482,6 +511,7 @@ export function JourneyPanel(props: Props) {
                 active={false}
               />
             )}
+            {moveOptions && stationChoice}
             {!!j.start.duration && <MarginPicker {...{ margin, setMargin }} />}
             {state.routes.length > 1 && (
               <>

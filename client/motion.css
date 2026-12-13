@@ -41,12 +41,6 @@
     --shrink: 1;
   }
 }
-@media (max-width: 760px) {
-  .sidebar {
-    transition: height 290ms var(--glide);
-  }
-}
-
 @keyframes lift-in {
   from {
     opacity: 0;

@@ -26,6 +26,14 @@ Le service Docker Compose `mytec` du projet `perso`, environnement `production`,
 - **Configuration.** Dans les variables d’environnement privées de Dokploy, définir `MYTEC_HOST` (nom de domaine sans protocole), `CF_ACCESS_TEAM_DOMAIN` (domaine de l’équipe en `.cloudflareaccess.com`), `CF_ACCESS_AUD` (audience de l’application Access) et `BMC_API_KEY` (clé Standard). L’image active `MYTEC_MODE=access` et ne démarre pas si la configuration Access est invalide. Les variables de déploiement sont fournies à l’exécution et restent hors de l’image et du dépôt.
 - **Session.** Si le direct se met en pause à l’expiration de la session, choisis **Se reconnecter** puis reviens sur l’onglet du trajet. Les favoris et réglages sont propres au navigateur et à l’adresse utilisée. Ils ne sont pas synchronisés entre la version locale et le site hébergé.
 
+## Sur téléphone
+
+- **Itinéraire** ouvre le formulaire en plein écran. Pour arriver à une heure précise, choisis **Arrivée**, puis **Aujourd’hui**, **Demain** ou **Autre date**. Le calcul inclut la marche jusqu’à destination.
+- **Horaires** affiche les départs de la station sélectionnée. Touche son nom pour changer de station, puis **Filtres** pour choisir la ligne, le jour ou le sens. La flèche de retour te ramène au même endroit dans la liste.
+- **Carte** affiche le tracé. Touche le résumé en bas pour retrouver les détails. Déplie une étape à pied et choisis **Voir le chemin sur la carte** pour cadrer cette portion seule.
+- **Arrêts et suivi** ouvre la liste des stations et les options du trajet. Dans l’aperçu, touche un arrêt pour voir la rame à cet endroit. En direct, la carte indique la source de la position et l’arrêt actuel ou le prochain arrêt.
+- Fais glisser la poignée vers le bas pour agrandir la carte depuis l’accueil, ou vers le haut pour préparer un trajet. Le bouton des calques au-dessus de la localisation regroupe le recentrage, la vue 2D ou 3D et la vue du réseau.
+
 ## Utilisation
 
 - **Personnaliser MyTEC.** Ouvre **Paramètres** avec la roue dentée près de l’étoile. Dans **Trajets**, choisis ta ligne et ta station d’accueil, ton allure de marche et ta marge avant le métro. La station d’accueil règle la carte et les prochains départs. Tu peux toujours choisir une autre station pour un trajet. Valide avec **Enregistrer**. Pour revenir aux valeurs d’origine sans effacer tes favoris, choisis **Réinitialiser** puis **Enregistrer**.
@@ -43,7 +51,7 @@ Le service Docker Compose `mytec` du projet `perso`, environnement `production`,
 2. Choisis un matin couvert par le calendrier et lance le calcul. Pour l’extrait inclus, le dimanche 13 décembre 2026 à 08 h 15 donne un départ de Waterloo à 08 h 36 et une arrivée prévue à Fontaine à 08 h 55, sous réserve de modification par le TEC.
 3. Essaie **Arrivée** pour le même jour à 09 h 00. Le dernier M2 compatible part à 08 h 36 et laisse cinq minutes d’avance. Pour une arrivée à 08 h 54, il faut prendre le M2 de 08 h 06. Les horaires restent des prévisions. Rétablis 09 h 00 pour la suite.
 4. Ouvre **Aperçu du suivi à bord**, puis clique sur **Virage suivant**. Pour le départ indiqué, le premier virage est à 08:36:08 et le second à 08:36:53. Utilise la lecture ou les flèches du clavier sur le curseur pour observer le passage du tram seconde par seconde. Une fois le dernier virage passé, **Premier virage** revient au début de la sélection.
-5. Choisis **Leernes**. Le panneau indique Paradis comme prochain arrêt, puis invite à se préparer à descendre à Fontaine. La lecture accélérée et le curseur permettent de vérifier chaque étape sans autoriser la localisation.
+5. Sur téléphone, ouvre **Arrêts et suivi**. Choisis **Leernes**. Le panneau indique Paradis comme prochain arrêt, puis invite à se préparer à descendre à Fontaine. La lecture accélérée et le curseur permettent de vérifier chaque étape sans autoriser la localisation.
 
 ### Suivre un vrai trajet
 

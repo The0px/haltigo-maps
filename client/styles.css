@@ -111,8 +111,9 @@ svg {
   position: relative;
   overflow: hidden;
 }
-.app {
-  --sheet-space: 0px;
+.map-stage {
+  position: absolute;
+  inset: 0;
 }
 .splash {
   display: flex;
@@ -233,10 +234,6 @@ svg {
 .icon-btn.saved:hover,
 .icon-btn.settings-trigger:hover {
   background: #eceef1;
-}
-.mobile-handle,
-.mobile-chevron {
-  display: none;
 }
 .fields-wrap {
   position: relative;
@@ -829,176 +826,6 @@ svg {
   }
   .board-head {
     margin-bottom: 6px;
-  }
-}
-@media (max-width: 760px) {
-  :root {
-    --gutter: 12px;
-    --sidebar: 0px;
-  }
-  .app {
-    --sheet-space: min(47dvh, 412px);
-  }
-  .app.compact {
-    --sheet-space: 105px;
-  }
-  .sidebar {
-    inset: auto 0 0;
-    width: 100%;
-    height: var(--sheet-space);
-    max-height: calc(100dvh - 74px);
-    gap: 0;
-    box-shadow: 0 -4px 20px #1d27341c;
-    border-radius: 23px 23px 0 0;
-    background: white;
-    overflow: auto;
-    pointer-events: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .sidebar .card {
-    padding: 0 18px 16px;
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .identity {
-    margin: 0 0 13px;
-    height: 33px;
-  }
-  .wordmark img {
-    width: 32px;
-  }
-  .wordmark strong {
-    font-size: 22px;
-  }
-  .mobile-handle {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 23px;
-  }
-  .mobile-handle span {
-    height: 4px;
-    border-radius: 5px;
-    width: 38px;
-    background: #dadce1;
-  }
-  .locations {
-    padding-left: 12px;
-  }
-  .place-input {
-    height: 44px;
-  }
-  .place-input input {
-    font-size: 16px;
-  }
-  .dash {
-    top: 32px;
-    left: 20px;
-  }
-  .line-picker {
-    margin: 14px 0;
-  }
-  .lines {
-    gap: 5px;
-  }
-  .lines button {
-    min-width: 0;
-    padding: 0 12px;
-  }
-  .lines .line-button {
-    min-width: 43px;
-  }
-  .primary {
-    height: 45px;
-  }
-  .sidebar .board {
-    margin: 0;
-    min-height: auto;
-    display: block;
-    padding-bottom: 4px;
-  }
-  .board-head {
-    padding-top: 14px;
-    border-top: 1px solid var(--rule);
-  }
-  .time-chip {
-    font-size: 12px;
-    gap: 8px;
-    height: 41px;
-    padding: 0 12px;
-  }
-  .alerts-trigger {
-    width: 41px;
-    height: 41px;
-  }
-  .top-controls {
-    left: 12px;
-    justify-content: space-between;
-    top: calc(12px + env(safe-area-inset-top));
-  }
-  .preview-toolbar {
-    left: 12px;
-    transform: none;
-    padding: 6px 8px;
-    gap: 8px;
-    bottom: calc(var(--sheet-space) + 20px);
-    border-radius: 14px;
-  }
-  .preview-toolbar.live-caption,
-  .preview-toolbar.no-service {
-    font-size: 11px;
-    bottom: calc(var(--sheet-space) + 22px);
-    max-width: calc(100vw - 83px);
-  }
-  .preview-toolbar strong {
-    font-size: 11px;
-  }
-  .preview-toolbar small {
-    display: none;
-  }
-  .play {
-    height: 28px;
-    width: 28px;
-  }
-  .live-btn {
-    padding: 6px 8px;
-    font-size: 11px;
-  }
-  .searching .sidebar {
-    height: calc(100dvh - 74px);
-  }
-  .suggestions {
-    position: relative;
-    inset: auto;
-    padding: 8px 0;
-    box-shadow: none;
-    border: 0;
-    max-height: none;
-    overflow: visible;
-  }
-  .fields-wrap {
-    display: block;
-  }
-  .swap {
-    top: 45px;
-  }
-  .searching .line-picker,
-  .searching .plan-button,
-  .searching .preview-toolbar,
-  .compact .planner,
-  .compact .board,
-  .compact .identity .settings-trigger,
-  .compact .identity .saved {
-    display: none;
-  }
-  .compact .mobile-chevron {
-    display: flex;
-    margin-left: auto;
-  }
-  .compact .sidebar {
-    height: calc(78px + env(safe-area-inset-bottom));
   }
 }
 @media (prefers-reduced-motion: reduce) {

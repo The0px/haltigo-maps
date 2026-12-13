@@ -1,5 +1,15 @@
-import type { ReactNode } from 'react'
-import { ArrowLeft, ChevronDown, ChevronRight, Clock3, Radio, Star, X } from 'lucide-react'
+import { useContext, type ReactNode } from 'react'
+import { MapAction } from '../mobile'
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  Clock3,
+  Map as MapIcon,
+  Radio,
+  Star,
+  X,
+} from 'lucide-react'
 import { clock, dayLabel, minutes, today } from '../../shared/time'
 import { color, headsign, type Departure } from '../../shared/metro'
 import type { Line, Station } from '../../shared/types'
@@ -45,18 +55,27 @@ export function Header({
   title,
   onBack,
   actions,
+  onMap,
 }: {
   title: ReactNode
   onBack: () => void
   actions?: ReactNode
+  onMap?: () => void
 }) {
+  const map = useContext(MapAction)
   return (
     <header className="page-head">
       <button className="icon-btn" onClick={onBack} aria-label="Retour">
         <ArrowLeft size={21} />
       </button>
-      <h2>{title}</h2>
-      {actions}
+      <h2 tabIndex={-1}>{title}</h2>
+      {(!map || !onMap) && actions}
+      {map && (
+        <button className="map-button" type="button" onClick={onMap ?? map} aria-label="Voir la carte">
+          <MapIcon size={18} />
+          <span>Carte</span>
+        </button>
+      )}
     </header>
   )
 }

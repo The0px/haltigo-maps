@@ -18,6 +18,7 @@ import type { Line, Place, Station } from '../../shared/types'
 import { normalize } from '../../shared/geo'
 import { type Timetable } from '../../shared/metro'
 import { api } from '../data'
+import { phoneLayout } from '../mobile'
 import { Badge, Lines } from './Common'
 import { JourneyTime, type TimeChoice } from './JourneyTime'
 export type Field = 'origin' | 'destination'
@@ -96,7 +97,7 @@ export function Planner({
     if (!active) return
     inputs.current[active]?.focus()
     const outside = (ev: PointerEvent) => {
-      if (!box.current?.contains(ev.target as Node)) activate()
+      if (!phoneLayout() && !box.current?.contains(ev.target as Node)) activate()
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
@@ -156,6 +157,8 @@ export function Planner({
           }}
           aria-label={label}
           autoComplete="off"
+          enterKeyHint="search"
+          spellCheck={false}
           role="combobox"
           aria-controls="suggestions"
           aria-expanded={open}
@@ -165,6 +168,7 @@ export function Planner({
           maxLength={170}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
+              e.preventDefault()
               activate()
               e.currentTarget.blur()
             }
@@ -197,9 +201,20 @@ export function Planner({
           <button
             className="clear-input"
             aria-label={
-              open ? 'Fermer la recherche' : origin ? 'Effacer le départ' : 'Effacer l’arrivée'
+              open
+                ? query
+                  ? 'Effacer la recherche'
+                  : 'Fermer la recherche'
+                : origin
+                  ? 'Effacer le départ'
+                  : 'Effacer l’arrivée'
             }
             onClick={() => {
+              if (open && query) {
+                activate(kind)
+                inputs.current[kind]?.focus()
+                return
+              }
               if (!open) onFields({ ...fields, [kind]: undefined })
               activate()
             }}
@@ -332,11 +347,11 @@ export function Planner({
         className="primary plan-button"
         onClick={() => {
           if (!fields.origin) {
-            activate('origin')
+            inputs.current.origin?.focus()
             return
           }
           if (timing.arriveBy != null && !fields.destination) {
-            activate('destination')
+            inputs.current.destination?.focus()
             return
           }
           onPlan()

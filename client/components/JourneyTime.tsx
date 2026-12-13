@@ -88,6 +88,7 @@ export function JourneyTime({ choice }: { choice: TimeChoice }) {
   const label = value == null ? 'Maintenant' : dayLabel(today(value), now) + ' ' + clock(value)
   return (
     <div className="journey-time">
+      <span className="time-label">Horaire</span>
       <TimeModes mode={mode} select={open} compact />
       <button
         type="button"
@@ -101,7 +102,10 @@ export function JourneyTime({ choice }: { choice: TimeChoice }) {
         aria-haspopup="dialog"
       >
         <Clock3 size={15} />
-        <span>{label}</span>
+        <span>
+          <span className="time-prefix">{mode === 'arrive' ? 'Arriver avant' : 'Départ'} · </span>
+          {label}
+        </span>
         <ChevronDown size={14} />
       </button>
     </div>
@@ -170,6 +174,7 @@ export function TimeMenu({
     >
       <TimeModes mode={mode} select={changeMode} />
       <Calendar
+        compact
         day={day}
         now={now}
         min={min}

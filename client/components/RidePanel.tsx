@@ -46,7 +46,7 @@ type Props = {
   transfer?: Ride
   lastWalk?: Walk
   destination?: string
-  onWalk: (w: Walk) => void
+  onWalk: (w: Walk, reveal?: boolean) => void
   finish: (continueTrip?: boolean) => void
 }
 export function RidePanel({
@@ -130,6 +130,7 @@ export function RidePanel({
       <Header
         title={preview ? 'Aperçu à bord' : 'À bord'}
         onBack={back}
+        onMap={() => focus()}
         actions={
           <button
             className={'icon-btn ' + (following ? 'on' : '')}

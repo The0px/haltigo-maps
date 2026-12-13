@@ -5,6 +5,7 @@ import {
   Compass,
   Crosshair,
   LocateFixed,
+  Layers3,
   MapPin,
   Maximize2,
   Minus,
@@ -18,13 +19,13 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './map.css'
 import { cityStyle } from './style'
 import { Trams } from './train'
-import { collectMarkers, layoutMarkers, type MarkerRef } from './markers'
+import { collectMarkers, layoutMarkers, markerObstacles, type MarkerRef } from './markers'
 import { attachRails, drawRails, type Highlight } from './rails'
 import type { MapSettings } from '../preferences'
+import { safeArea, startZoom, type Layout } from './viewport'
 import type { RailNetwork } from './railNetwork'
 import { color, headsign, type Timetable, type Train } from '../../shared/metro'
 import type { Coord, Line, Place, Station } from '../../shared/types'
-import { clamp } from '../../shared/geo'
 
 setWorkerUrl(workerUrl)
 const HOME: Coord = [4.445, 50.4107]
@@ -36,7 +37,7 @@ export type Focus = {
   home?: boolean
 }
 export type Pin = { coord: Coord; kind: 'start' | 'end' | 'you' | 'target'; label?: string }
-type Props = {
+type Props = Layout & {
   settings: MapSettings
   setView: (threeD: boolean) => void
   tt: Timetable
@@ -54,53 +55,27 @@ type Props = {
   pins?: Pin[]
   interval: number
   rails: RailNetwork
-  compact: boolean
   end?: string
-  panel: boolean
   follow?: boolean
   onPan?: () => void
 }
-const narrow = () => window.matchMedia('(max-width: 760px)').matches
 const empty: Highlight[] = []
-const cardSpace = () => (innerWidth <= 1000 ? 362 : 422)
-function safeArea(compact: boolean, panel = false) {
-  const phone = narrow()
-  const mobileSheet = compact
-    ? 92
-    : panel
-      ? Math.min(innerHeight * 0.55, 520)
-      : Math.min(innerHeight * 0.47, 412)
-  return {
-    left: phone ? 0 : cardSpace(),
-    right: phone ? 0 : 34,
-    bottom: phone ? mobileSheet : 14,
-    top: phone ? 50 : 14,
-  }
-}
-function startZoom(compact: boolean) {
-  const pad = safeArea(compact)
-  const available = Math.min(
-    innerHeight - pad.bottom - pad.top,
-    (innerWidth - pad.left - pad.right) * (narrow() ? 1.02 : 0.94),
-  )
-  return clamp(14.69 + Math.log2(Math.max(220, available) / 790), 12.65, 15.28)
-}
 const mapView = (threeD: boolean) => ({ pitch: threeD ? 46 : 0, bearing: threeD ? -18 : 0 })
 
 function moveTo(
   map: GlMap,
   focus: Focus,
   settings: MapSettings,
-  compact: boolean,
-  panel = false,
+  layout: Layout,
   view?: ReturnType<typeof mapView>,
 ) {
-  const area = safeArea(compact, panel)
+  const area = safeArea(map.getContainer(), layout)
+  const phone = layout.screen !== 'desktop'
   const duration = settings.reduceMotion || focus.instant ? 0 : 650
   if (focus.home) {
     map.easeTo({
       center: HOME,
-      zoom: startZoom(compact),
+      zoom: startZoom(map.getContainer(), layout),
       ...mapView(settings.threeD),
       padding: area,
       duration,
@@ -119,10 +94,10 @@ function moveTo(
     map.setPadding(area)
     map.fitBounds(bounds, {
       padding: {
-        top: narrow() ? 40 : 90,
-        right: narrow() ? 63 : 100,
-        bottom: narrow() ? 32 : 62,
-        left: narrow() ? 34 : 70,
+        top: phone ? 36 : 90,
+        right: phone ? 68 : 100,
+        bottom: phone ? 24 : 62,
+        left: phone ? 38 : 70,
       },
       duration,
       maxZoom: focus.maxZoom ?? 16.2,
@@ -140,7 +115,8 @@ export function MetroMap(props: Props) {
     line,
     trains,
     focus,
-    compact,
+    screen,
+    onboard,
     settings,
     pins = [],
     highlights = empty,
@@ -154,18 +130,84 @@ export function MetroMap(props: Props) {
   const [bearing, setBearing] = useState(settings.threeD ? -18 : 0)
   const [threeD, setThreeD] = useState(settings.threeD)
   const camera = useRef<
-    (Pick<Props, 'focus' | 'compact' | 'panel'> & { map: GlMap; threeD: boolean }) | null
+    (Layout & { map: GlMap; threeD: boolean; focus?: Focus; width: number; height: number }) | null
   >(null)
+  const manualView = useRef(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const toolBox = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    setToolsOpen(false)
+  }, [screen])
+  useEffect(() => {
+    if (!toolsOpen) return
+    const close = (e: PointerEvent) => {
+      if (!toolBox.current?.contains(e.target as Node)) setToolsOpen(false)
+    }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setToolsOpen(false)
+        toolBox.current?.querySelector('button')?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', escape, true)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', escape, true)
+    }
+  }, [toolsOpen])
   const [picked, setPicked] = useState<Coord>()
   const [baseReady, setBaseReady] = useState(true)
   const fleet = useRef<Trams | undefined>(undefined)
   const markers = useRef<MarkerRef[]>([])
+  const obstacles = useRef<ReturnType<typeof markerObstacles> | undefined>(undefined)
   const current = useRef(props)
   current.current = props
   const railData = props.rails
   const stations = Object.values(tt.data.stations).filter((s) => !line || s.lines.includes(line))
   const layout = (map: GlMap) =>
-    layoutMarkers(map, fleet.current, markers.current, current.current.settings.stationLabels)
+    layoutMarkers(
+      map,
+      fleet.current,
+      markers.current,
+      current.current.settings.stationLabels,
+      obstacles.current,
+    )
+  // A resize can interrupt an in-flight ease. Reapply the intended framing
+  // once at the final size, unless the rider moved the map by hand.
+  function syncCamera(m: GlMap) {
+    const { screen, onboard, settings, focus } = current.current
+    if (screen === 'panel') return
+    const { clientWidth: width, clientHeight: height } = m.getContainer()
+    if (!width || !height) return
+    const prev = camera.current
+    const resized = prev?.width !== width || prev.height !== height || prev.map !== m
+    const switched = prev?.screen !== screen || prev.onboard !== onboard
+    const moved = prev?.focus !== focus || prev?.map !== m
+    const view = prev?.threeD !== settings.threeD ? mapView(settings.threeD) : undefined
+    if (!resized && !switched && !moved && !view) return
+    camera.current = { map: m, focus, screen, onboard, threeD: settings.threeD, width, height }
+    if (moved) manualView.current = false
+    if (resized) m.resize()
+    if (focus && !manualView.current && (moved || resized)) {
+      moveTo(
+        m,
+        resized || switched ? { ...focus, instant: true } : focus,
+        settings,
+        current.current,
+        view,
+      )
+    } else if (resized || switched) {
+      m.jumpTo({ padding: safeArea(m.getContainer(), current.current), ...view })
+    } else if (view) {
+      m.easeTo({ ...view, duration: settings.reduceMotion ? 0 : 550 })
+    }
+  }
+  function pan() {
+    manualView.current = true
+    current.current.onPan?.()
+  }
   const draw = () => {
     if (map) layout(map)
   }
@@ -176,12 +218,13 @@ export function MetroMap(props: Props) {
         container: holder.current!,
         style: cityStyle(),
         center: HOME,
-        zoom: startZoom(current.current.compact),
+        zoom: startZoom(holder.current!, current.current),
         ...mapView(settings.threeD),
         minZoom: 9,
         maxZoom: 19,
         maxPitch: 70,
         attributionControl: false,
+        trackResize: false,
         renderWorldCopies: false,
         canvasContextAttributes: { antialias: true },
         maxBounds: [
@@ -197,27 +240,14 @@ export function MetroMap(props: Props) {
       setError(true)
       return
     }
-    m.setPadding(safeArea(current.current.compact))
-    const resize = () => {
-      m.resize()
-      m.setPadding(safeArea(current.current.compact, current.current.panel))
-      if (marks.current) {
-        markers.current = collectMarkers(
-          marks.current,
-          current.current.train,
-          current.current.station,
-          current.current.end,
-        )
-        layout(m)
-      }
-    }
+    m.setPadding(safeArea(m.getContainer(), current.current))
     const pick = (ev: MapMouseEvent) => {
       if (current.current.pinMode) setPicked([ev.lngLat.lng, ev.lngLat.lat])
     }
     m.on('click', pick)
-    m.on('dragstart', () => current.current.onPan?.())
+    m.on('dragstart', pan)
     m.on('zoomstart', (ev) => {
-      if (ev.originalEvent) current.current.onPan?.()
+      if (ev.originalEvent) pan()
     })
     m.on('move', () => layout(m))
     m.on('rotate', () => setBearing(m.getBearing()))
@@ -239,9 +269,15 @@ export function MetroMap(props: Props) {
       }
       setMap(m)
     })
-    window.addEventListener('resize', resize)
+    const observer = new ResizeObserver(() => {
+      if (camera.current?.map === m && current.current.screen !== 'panel') {
+        syncCamera(m)
+        layout(m)
+      }
+    })
+    observer.observe(m.getContainer())
     return () => {
-      window.removeEventListener('resize', resize)
+      observer.disconnect()
       m.remove()
       fleet.current = undefined
     }
@@ -250,25 +286,31 @@ export function MetroMap(props: Props) {
     if (!map) return
     drawRails(map, railData.sections, line, highlights)
   }, [map, railData, line, highlights])
-  useEffect(() => {
-    if (!map) return
-    const previous = camera.current
-    const { panel } = props
-    camera.current = { map, focus, compact, panel, threeD: settings.threeD }
-    // MapLibre cancels an ongoing ease when another starts in the same frame.
-    const view = previous?.threeD !== settings.threeD ? mapView(settings.threeD) : undefined
-    const reposition =
-      previous?.map !== map ||
-      previous.focus !== focus ||
-      previous.compact !== compact ||
-      previous.panel !== panel
-    if (reposition && focus) moveTo(map, focus, settings, compact, panel, view)
-    else if (reposition)
-      map.easeTo({ padding: safeArea(compact, panel), duration: still ? 0 : 250, ...view })
-    else if (view) map.easeTo({ ...view, duration: motion })
-  }, [map, focus, compact, props.panel, settings.threeD])
   useLayoutEffect(() => {
-    if (!map || !marks.current) return
+    if (map) syncCamera(map)
+  }, [map, focus, screen, onboard, settings.threeD])
+  useLayoutEffect(() => {
+    obstacles.current = undefined
+    if (!map || screen === 'desktop' || screen === 'panel') return
+    const host = map.getContainer()
+    const root = host.closest('.app')
+    if (!root) return
+    const controls = [
+      ...root.querySelectorAll(
+        '.map-tools,.credits,.top-controls > button,.data-link,.pick-banner,.preview-toolbar',
+      ),
+    ]
+    function measure() {
+      obstacles.current = markerObstacles(host, controls)
+      draw()
+    }
+    const observer = new ResizeObserver(measure)
+    for (const element of [host, ...controls]) observer.observe(element)
+    measure()
+    return () => observer.disconnect()
+  }, [map, screen, onboard, !!trains.length])
+  useLayoutEffect(() => {
+    if (!map || !marks.current || screen === 'panel') return
     markers.current = collectMarkers(marks.current, train, station, props.end)
     fleet.current?.update(
       trains,
@@ -281,6 +323,7 @@ export function MetroMap(props: Props) {
     draw()
   }, [
     map,
+    screen,
     trains,
     station,
     train,
@@ -301,8 +344,8 @@ export function MetroMap(props: Props) {
   const displayedPins: Pin[] =
     picked && props.pinMode ? [...pins, { kind: 'target', coord: picked }] : pins
   function goHome() {
-    props.onPan?.()
-    if (map) moveTo(map, { home: true, points: [] }, settings, compact, props.panel)
+    pan()
+    if (map) moveTo(map, { home: true, points: [] }, settings, props)
   }
   return (
     <div className={'map-shell' + (props.pinMode ? ' picking' : '')}>
@@ -402,44 +445,77 @@ export function MetroMap(props: Props) {
           {error ? 'Vue 3D indisponible sur ce navigateur.' : 'Fond de carte indisponible.'}
         </p>
       )}
-      <div className="map-tools" aria-label="Outils cartographiques">
-        <button
-          className="isolate"
-          aria-label="Recentrer sur Charleroi"
-          title="Recentrer sur Charleroi"
-          onClick={goHome}
+      <div className="map-tools" aria-label="Outils cartographiques" ref={toolBox}>
+        {screen !== 'desktop' && (
+          <button
+            className="isolate tools-toggle"
+            type="button"
+            aria-label="Options de la carte"
+            aria-expanded={toolsOpen}
+            aria-controls="map-options"
+            onClick={() => setToolsOpen(!toolsOpen)}
+          >
+            {toolsOpen ? <X size={21} /> : <Layers3 size={22} />}
+          </button>
+        )}
+        <div
+          className="map-options"
+          id="map-options"
+          hidden={screen !== 'desktop' && !toolsOpen}
+          onClick={() => setToolsOpen(false)}
         >
-          <Compass size={23} style={{ transform: `rotate(${-45 - bearing}deg)` }} />
-        </button>
-        <button
-          className="isolate dim"
-          aria-label={threeD ? 'Afficher la carte en 2D' : 'Afficher la carte en 3D'}
-          title={threeD ? 'Passer en 2D' : 'Passer en 3D'}
-          onClick={() => {
-            if (threeD !== settings.threeD) map?.easeTo({ ...mapView(!threeD), duration: motion })
-            props.setView(!threeD)
-          }}
-        >
-          <Box size={18} />
-          {threeD ? '2D' : '3D'}
-        </button>
-        <button
-          className="isolate"
-          title="Voir tout le réseau"
-          aria-label="Voir tout le réseau"
-          onClick={() => {
-            props.onPan?.()
-            if (map)
-              moveTo(map, { points: stations.map((s) => s.coord) }, settings, compact, props.panel)
-          }}
-        >
-          <Maximize2 size={19} />
-        </button>
+          <button
+            className="isolate"
+            aria-label="Recentrer sur Charleroi"
+            title="Recentrer sur Charleroi"
+            onClick={goHome}
+          >
+            <Compass size={23} style={{ transform: `rotate(${-45 - bearing}deg)` }} />
+            {screen !== 'desktop' && 'Recentrer'}
+          </button>
+          <button
+            className="isolate dim"
+            aria-label={threeD ? 'Afficher la carte en 2D' : 'Afficher la carte en 3D'}
+            title={threeD ? 'Passer en 2D' : 'Passer en 3D'}
+            onClick={() => {
+              if (threeD !== settings.threeD) map?.easeTo({ ...mapView(!threeD), duration: motion })
+              props.setView(!threeD)
+            }}
+          >
+            <Box size={18} />
+            {screen !== 'desktop' && 'Passer en '}
+            {threeD ? '2D' : '3D'}
+          </button>
+          <button
+            className="isolate"
+            title="Voir tout le réseau"
+            aria-label="Voir tout le réseau"
+            onClick={() => {
+              pan()
+              if (map) moveTo(map, { points: stations.map((s) => s.coord) }, settings, props)
+            }}
+          >
+            <Maximize2 size={19} />
+            {screen !== 'desktop' && 'Tout le réseau'}
+          </button>
+        </div>
         <div className="zoom isolate">
-          <button aria-label="Zoom avant" onClick={() => map?.zoomIn({ duration: motion / 2 })}>
+          <button
+            aria-label="Zoom avant"
+            onClick={() => {
+              pan()
+              map?.zoomIn({ duration: motion / 2 })
+            }}
+          >
             <Plus />
           </button>
-          <button aria-label="Zoom arrière" onClick={() => map?.zoomOut({ duration: motion / 2 })}>
+          <button
+            aria-label="Zoom arrière"
+            onClick={() => {
+              pan()
+              map?.zoomOut({ duration: motion / 2 })
+            }}
+          >
             <Minus />
           </button>
         </div>

@@ -1,0 +1,1738 @@
+/* A mobile page is either a map with a short dock, or one scrollable task. */
+html[data-phone] {
+  --side: clamp(16px, 5vw, 24px);
+  --left: max(var(--side), env(safe-area-inset-left));
+  --right: max(var(--side), env(safe-area-inset-right));
+  --safe: env(safe-area-inset-bottom);
+  --edge: 24px;
+  --gutter: 14px;
+  --sidebar: 0px;
+  --touch: 46px;
+  --header: 66px;
+
+  &,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+  }
+  .app,
+  .modal-layer {
+    position: fixed;
+    top: var(--view-top, 0px);
+    height: var(--view-height, 100dvh);
+  }
+  .app {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    background: white;
+  }
+  .map-stage,
+  .preview-toolbar,
+  .top-controls,
+  .data-link {
+    grid-area: 1/1/2/2;
+  }
+  .map-stage {
+    position: relative;
+    min-height: 0;
+    margin-bottom: calc(-1 * var(--edge));
+  }
+  [data-screen='pick'] {
+    --edge: 0px;
+  }
+  .sidebar {
+    position: relative;
+    inset: auto;
+    grid-area: 2/1;
+    width: 100%;
+    min-height: 0;
+    max-height: 62dvh;
+    display: flex;
+    gap: 0;
+    padding: 0 var(--right) calc(16px + var(--safe)) var(--left);
+    background: #fff;
+    pointer-events: auto;
+    box-shadow: 0 -3px 20px #1c2a411a;
+    border-radius: var(--edge) var(--edge) 0 0;
+    overscroll-behavior: contain;
+    translate: 0 var(--pull, 0px);
+    transition: translate 220ms var(--glide);
+    animation: none;
+  }
+  .sidebar[data-pulling] {
+    transition: none;
+  }
+  .sidebar .card {
+    min-height: 0;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .mobile-handle {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    position: relative;
+    height: 26px;
+    flex: none;
+    touch-action: none;
+    cursor: grab;
+    border-radius: 12px;
+  }
+  .mobile-handle span {
+    display: block;
+    height: 5px;
+    width: 46px;
+    border-radius: 4px;
+    background: #d7dbe0;
+  }
+  .mobile-handle:active span {
+    background: #9da5ae;
+  }
+  .mobile-handle::before {
+    content: '';
+    position: absolute;
+    inset: -9px 28%;
+  }
+  [data-screen='panel'] .mobile-handle::before {
+    inset: -11px 28%;
+  }
+  .identity {
+    height: var(--touch);
+    margin-bottom: 17px;
+  }
+  .wordmark {
+    min-height: var(--touch);
+  }
+  .wordmark strong {
+    font-size: 25px;
+  }
+  .wordmark img {
+    width: 37px;
+  }
+  .city {
+    margin-left: 12px;
+    padding-left: 12px;
+    font-size: 14px;
+  }
+  .icon-btn,
+  .modal-header .icon-btn,
+  .station-choice .star,
+  .calendar-nav .icon-btn {
+    width: var(--touch);
+    height: var(--touch);
+  }
+  .dock-actions {
+    display: grid;
+    grid-template-columns: 1.12fr 1fr;
+    gap: 12px;
+  }
+  .dock-actions button {
+    min-height: 54px;
+    font-size: 16px;
+    font-weight: 690;
+    border-radius: 16px;
+    padding: 0 6px;
+  }
+  .map-dock {
+    display: grid;
+    gap: 16px;
+  }
+  .lines {
+    gap: 10px;
+    width: 100%;
+  }
+  .lines button,
+  .lines .line-button,
+  .preference-block .lines button {
+    min-width: 0;
+    flex: 1;
+    height: var(--touch);
+    padding: 0 4px;
+    font-size: 15px;
+    border-radius: 13px;
+  }
+  .lines button.all-lines {
+    flex: 1.16;
+  }
+  .lines .line-button[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 1px #0000000a;
+  }
+  .map-button,
+  .expand-view,
+  .map-return,
+  .return-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-weight: 660;
+    min-height: var(--touch);
+  }
+  .map-button {
+    color: #2b55be;
+    background: #edf2fe;
+    min-width: var(--touch);
+    border-radius: 24px;
+    font-size: 14px;
+    padding: 0 14px;
+  }
+  .map-return {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 14px;
+    font-size: 17px;
+    text-align: left;
+  }
+  .map-return > span:not(.line-badge, .return-icon) {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+  }
+  .map-return > svg {
+    margin-left: auto;
+  }
+  .map-return small {
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 540;
+  }
+  .map-return strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .return-icon {
+    background: var(--yellow);
+    border-radius: 14px;
+    flex: none;
+    width: var(--touch);
+  }
+  [data-screen='map'] .top-card {
+    display: none;
+  }
+
+  /* Keep the middle of the map free of toolbars. */
+  .top-controls {
+    top: calc(12px + env(safe-area-inset-top));
+    left: max(14px, env(safe-area-inset-left));
+    right: max(14px, env(safe-area-inset-right));
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .top-controls > * {
+    pointer-events: auto;
+  }
+  .time-chip {
+    font-size: 14px;
+    padding: 0 14px;
+  }
+  .map-tools {
+    bottom: calc(30px + var(--edge));
+    right: max(14px, env(safe-area-inset-right));
+    gap: 10px;
+  }
+  .map-tools .isolate {
+    border-radius: 50%;
+    width: 48px;
+    height: 48px;
+  }
+  .map-tools .zoom {
+    display: none;
+  }
+  .map-tools .gps-btn {
+    color: #185dde;
+  }
+  .map-tools .tools-toggle[aria-expanded='true'] {
+    background: var(--ink);
+    color: white;
+  }
+  .map-tools .map-options {
+    position: absolute;
+    bottom: 0;
+    right: 58px;
+    width: 186px;
+    padding: 6px;
+    display: grid;
+    background: #fff;
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+    z-index: 1;
+  }
+  .map-options .isolate {
+    width: 100%;
+    height: 50px;
+    padding: 0 12px;
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: left;
+    border-radius: 13px;
+    font-size: 15px;
+    gap: 12px;
+    font-weight: 610;
+    box-shadow: none;
+  }
+  .map-options svg {
+    width: 22px;
+  }
+  .map-stage:has(.tools-toggle[aria-expanded='true']) {
+    z-index: 4;
+  }
+  .map-stage:has(.tools-toggle[aria-expanded='true']) ~ .preview-toolbar {
+    visibility: hidden;
+  }
+  .credits {
+    right: auto;
+    left: max(0px, env(safe-area-inset-left));
+    bottom: var(--edge);
+    border-radius: 0 8px 0 0;
+    font-size: 10px;
+    padding: 4px 8px;
+  }
+  .data-link {
+    bottom: 0;
+    right: max(0px, env(safe-area-inset-right));
+    left: auto;
+    font-size: 10px;
+    min-height: 20px;
+    border-radius: 8px 0 0;
+    padding: 3px 9px;
+  }
+  .preview-toolbar,
+  .preview-toolbar.live-caption,
+  .preview-toolbar.no-service {
+    bottom: 30px;
+    left: max(14px, env(safe-area-inset-left));
+    transform: none;
+    border-radius: 22px;
+    padding: 6px 12px;
+    min-height: 42px;
+    font-size: 12px;
+    max-width: calc(100% - 88px);
+    gap: 7px;
+  }
+  .preview-toolbar:not(.live-caption, .no-service) {
+    padding: 5px 7px;
+  }
+  .preview-toolbar strong {
+    font-size: 13px;
+  }
+  .preview-toolbar > div {
+    white-space: normal;
+  }
+  .preview-toolbar.live-caption {
+    flex-wrap: wrap;
+    justify-content: center;
+    line-height: 1.35;
+    gap: 3px 6px;
+  }
+  .live-caption svg {
+    width: 14px;
+  }
+  .time-chip {
+    min-width: 0;
+  }
+  .time-chip span:not(.signal) {
+    font-size: 13px;
+  }
+  .time-chip span b {
+    white-space: nowrap;
+  }
+  .alerts-trigger {
+    flex: none;
+  }
+  .preview-toolbar small {
+    display: none;
+  }
+  .play {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+  .live-btn {
+    font-size: 13px;
+    padding: 0 10px;
+    min-height: 44px;
+    border-radius: 20px;
+  }
+  .pick-banner {
+    top: calc(12px + env(safe-area-inset-top));
+    width: max-content;
+    max-width: calc(100% - 24px);
+    white-space: normal;
+    font-size: 15px;
+  }
+  .picking .map-tools {
+    bottom: calc(30px + var(--safe));
+  }
+  .picking .credits {
+    bottom: var(--safe);
+  }
+  .map-error {
+    left: 12px;
+    bottom: 140px;
+    transform: none;
+    font-size: 13px;
+    white-space: normal;
+    max-width: 90%;
+  }
+  .app .toast {
+    left: 50%;
+    top: calc(68px + env(safe-area-inset-top));
+    bottom: auto;
+    width: max-content;
+    max-width: 92vw;
+    font-size: 14px;
+    z-index: 15;
+  }
+}
+
+html[data-phone] {
+  /* A single scroll area, with the navigation and the action always in reach. */
+  [data-screen='panel'] .map-stage {
+    position: absolute;
+    visibility: hidden;
+    inset: 0;
+    margin: 0;
+  }
+  [data-screen='panel'] .sidebar {
+    grid-area: 1/1/-1/-1;
+    max-height: none;
+    padding: env(safe-area-inset-top) 0 0;
+    border-radius: 0;
+    box-shadow: none;
+    z-index: 8;
+  }
+  [data-screen='panel'] .mobile-handle {
+    height: 22px;
+  }
+  [data-screen='panel'] .card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    padding: 0 var(--right) calc(20px + var(--safe)) var(--left);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: calc(var(--header) + 10px) calc(106px + var(--safe));
+    scrollbar-width: thin;
+  }
+  .page-head {
+    flex: none;
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    margin: 0 calc(-1 * var(--right)) 20px calc(-1 * var(--left));
+    background: white;
+    min-height: var(--header);
+    padding: 4px var(--right) 12px calc(var(--left) - 6px);
+    border-bottom: 1px solid var(--rule);
+    gap: 10px;
+  }
+  .page-head h2 {
+    font-size: clamp(20px, 5.9vw, 25px);
+  }
+  .page-head > .icon-btn:first-child {
+    background: var(--soft);
+    border-radius: 50%;
+  }
+  .current-stop,
+  .run-title,
+  .schedule-station {
+    flex-shrink: 0;
+  }
+  .content-scroll {
+    overflow: visible;
+    flex: 1 0 auto;
+    min-height: auto;
+    scrollbar-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .card:has(.bottom-actions) {
+    padding-bottom: 0;
+  }
+  .bottom-actions {
+    position: sticky;
+    bottom: 0;
+    padding: 14px var(--right) calc(16px + var(--safe)) var(--left);
+    margin: 16px calc(-1 * var(--right)) 0 calc(-1 * var(--left));
+    z-index: 3;
+    background: white;
+    gap: 10px;
+  }
+  [data-page='routes'] .bottom-actions:has(button + button) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    button {
+      padding: 10px 8px;
+      gap: 6px;
+      min-width: 0;
+      font-size: 15px;
+      line-height: 1.35;
+    }
+  }
+  .primary,
+  .soft-btn {
+    font-size: 16px;
+    min-height: 52px;
+    height: auto;
+    border-radius: 16px;
+    line-height: 1.28;
+  }
+  .primary {
+    padding: 10px;
+  }
+  .board-more {
+    font-size: 15px;
+    min-height: 50px;
+  }
+  .page-head .icon-btn {
+    flex: none;
+  }
+  .map-button {
+    flex: none;
+  }
+  .page-head h2:focus {
+    outline: none;
+  }
+  .text-button,
+  .quick-picks button,
+  .sub-heading button:not(.icon-btn) {
+    font-size: 14px;
+    min-height: var(--touch);
+  }
+  .filter-field,
+  .picker-field,
+  .picker-field.compact-field {
+    font-size: 15px;
+    min-height: 50px;
+    border-radius: 14px;
+    padding: 0 14px;
+  }
+  .filter-field input {
+    font-size: 16px;
+  }
+  .picker-field.compact-field {
+    font-size: 14px;
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+  .date-direction {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    gap: 10px;
+  }
+  .date-direction .picker-field {
+    font-size: 14px;
+    gap: 6px;
+    padding: 0 10px;
+  }
+  .sub-filters {
+    gap: 16px;
+    margin: 18px 0 12px;
+  }
+  .sub-heading {
+    font-size: 15px;
+    line-height: 1.4;
+    margin: 12px 0;
+  }
+  .sub-heading button {
+    flex: none;
+  }
+  .schedule-station {
+    margin: 0;
+  }
+  .schedule-station p,
+  .run-description {
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .station-select h2 {
+    font-size: 26px;
+  }
+  .station-select {
+    min-height: 38px;
+  }
+  .schedule-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .sub-filters .quick-picks {
+    gap: 8px;
+  }
+  .sub-filters .quick-picks button:first-child {
+    flex: 1.3;
+  }
+  .sub-filters .quick-picks button[aria-expanded='true'] {
+    background: var(--ink);
+    color: white;
+  }
+  .sub-filters .quick-picks button[aria-expanded='true'] svg {
+    color: inherit;
+  }
+  .sub-filters {
+    margin-bottom: 0;
+  }
+  .active-filters {
+    display: flex;
+    align-items: center;
+    font-size: 15px;
+    gap: 10px;
+    font-weight: 600;
+    min-height: 44px;
+    text-align: left;
+  }
+  .active-filters svg {
+    margin-left: auto;
+  }
+  .quick-picks {
+    gap: 12px;
+  }
+  .quick-picks button {
+    min-height: 48px;
+    border-radius: 14px;
+  }
+  .result,
+  .station-choice .result {
+    min-height: 66px;
+    padding: 12px 4px;
+    gap: 12px;
+    font-size: 16px;
+    min-width: 0;
+  }
+  .station-choice .result-copy strong {
+    font-size: 16px;
+  }
+  .result-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  .result-icon svg {
+    height: 20px;
+    width: 20px;
+  }
+  .result-copy small,
+  .dep-dest > span,
+  .dep-when > span {
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .mini-badges .line-badge {
+    font-size: 11px;
+    min-width: 28px;
+    height: 22px;
+    border-radius: 6px;
+  }
+  .dep-row,
+  .content-scroll .dep-row.all-dep {
+    min-height: 68px;
+    font-size: 16px;
+    padding: 15px 0;
+    gap: 12px;
+  }
+  .dep-dest strong {
+    white-space: normal;
+    line-height: 1.35;
+  }
+  .dep-when strong,
+  .all-dep .dep-when strong {
+    font-size: 17px;
+  }
+  .line-badge {
+    height: 34px;
+    min-width: 48px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  .hint,
+  .note,
+  .alert p,
+  .about p,
+  .empty,
+  .ride-info,
+  .alert a {
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .alert small,
+  .note.train-note small,
+  .sub-heading small,
+  .alert-date .result-copy small {
+    font-size: 13px;
+  }
+  .about h3,
+  .alert h3 {
+    font-size: 20px;
+  }
+  .about h3 {
+    margin-top: 24px;
+  }
+  .note {
+    padding: 15px;
+    border-radius: 15px;
+  }
+  .note > span,
+  .alert,
+  .about,
+  .time-summary,
+  .ride-info {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .station-choice:first-child {
+    margin-top: 6px;
+  }
+
+  /* Journey form and search. */
+  .top-card:has(.planner) {
+    padding-bottom: 0;
+  }
+  .planner {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+    gap: clamp(20px, 3.8dvh, 34px);
+    padding-top: 5px;
+  }
+  .fields-wrap {
+    display: block;
+  }
+  .locations {
+    padding: 0 34px 0 15px;
+    border-radius: 20px;
+    background: #f4f6f8;
+  }
+  .place-input {
+    height: 60px;
+    gap: 13px;
+  }
+  .place-input input {
+    font-size: 16px;
+  }
+  .clear-input {
+    width: 44px;
+    height: var(--touch);
+    flex: none;
+    margin-right: -3px;
+  }
+  .clear-input svg {
+    width: 20px;
+    height: 20px;
+  }
+  .dash {
+    left: 23px;
+    top: 44px;
+    height: 32px;
+  }
+  .swap {
+    right: -5px;
+    height: 44px;
+    width: 44px;
+  }
+  .swap svg {
+    width: 21px;
+    height: 21px;
+  }
+  .planner .line-picker {
+    display: grid;
+    grid-template-columns: 1fr;
+    margin: 0;
+    gap: 13px;
+    order: 1;
+  }
+  .planner .line-picker > span,
+  .planner .time-label {
+    font-size: 17px;
+    font-weight: 690;
+    color: var(--ink);
+  }
+  .planner .journey-time {
+    display: grid;
+    gap: 13px;
+    margin: 0;
+    order: 2;
+    grid-template-columns: 1fr;
+    justify-content: stretch;
+  }
+  .time-modes {
+    padding: 4px;
+    border-radius: 15px;
+  }
+  .time-modes::before {
+    inset: 4px auto 4px 4px;
+    border-radius: 12px;
+    width: calc((100% - 6px) / var(--segments) - 2px);
+  }
+  .time-modes button,
+  .journey-time .time-modes button {
+    font-size: 15px;
+    min-height: 44px;
+    border-radius: 12px;
+  }
+  .planner .time-modes {
+    max-width: none;
+  }
+  .time-value {
+    min-height: 52px;
+    font-size: 16px;
+    gap: 12px;
+    padding: 0 15px;
+    border-radius: 15px;
+    background: var(--soft);
+    text-align: left;
+  }
+  .time-value span {
+    flex: 1;
+  }
+  .time-value svg {
+    width: 19px;
+    height: 19px;
+  }
+  .planner .helper {
+    font-size: 13px;
+    line-height: 1.4;
+    margin: 0;
+    order: 3;
+  }
+  .planner .helper svg {
+    width: 18px;
+    height: 18px;
+  }
+  .plan-button {
+    order: 4;
+    position: sticky;
+    margin: auto 0 calc(18px + var(--safe));
+    bottom: calc(18px + var(--safe));
+    box-shadow:
+      0 22px 0 20px white,
+      0 -10px 24px 6px white;
+    z-index: 3;
+    min-height: 56px;
+  }
+  .searching {
+    .sidebar .top-card {
+      overflow: hidden;
+      padding-bottom: 0;
+    }
+    .planner,
+    .fields-wrap {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      padding: 0;
+    }
+    .place-input:not(.focused),
+    .dash,
+    .swap,
+    .line-picker,
+    .plan-button {
+      display: none;
+    }
+    .locations {
+      flex: none;
+      padding-right: 10px;
+      border-radius: 16px;
+    }
+    .locations:focus-within {
+      box-shadow: 0 0 0 2px #ffd33c;
+    }
+    .place-input:first-child:after {
+      display: none;
+    }
+    .place-input {
+      height: 55px;
+    }
+    .suggestions {
+      position: relative;
+      inset: auto;
+      max-height: none;
+      padding: 5px 0 calc(18px + var(--safe));
+      border: none;
+      border-radius: 0;
+      box-shadow: none;
+      overscroll-behavior: contain;
+    }
+    .result {
+      padding: 14px 0;
+    }
+    .result-copy small {
+      white-space: normal;
+    }
+    .suggest-label {
+      margin: 18px 0 5px;
+      font-size: 14px;
+    }
+    .suggest-label button {
+      min-height: 40px;
+      color: #2457c1;
+    }
+    .from-map,
+    .search-status {
+      padding: 15px 2px;
+      font-size: 15px;
+    }
+  }
+}
+
+/* Extra labels and shortcuts are only needed in the phone layout. */
+.journey-time .time-label,
+.time-prefix,
+.date-shortcuts .other-day {
+  display: none;
+}
+
+html[data-phone] {
+  .planner .time-label {
+    display: block;
+  }
+  .journey-body .time-prefix {
+    display: inline;
+  }
+  .journey-body .time-modes,
+  .page-head .quick-time {
+    display: none;
+  }
+  .journey-body .time-value {
+    width: 100%;
+    font-size: 15px;
+    white-space: normal;
+    line-height: 1.35;
+    padding-block: 10px;
+  }
+  .direction-row {
+    font-size: 15px;
+    line-height: 1.4;
+    gap: 12px;
+  }
+  .direction-row strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 60%;
+  }
+  .journey-body .direction-row {
+    margin-bottom: 18px;
+  }
+  .journey-body .journey-time {
+    margin-bottom: 22px;
+  }
+  .time-summary {
+    margin: 16px 0 20px;
+  }
+  .time-summary small,
+  .pick-stop small,
+  .leg-toggle small,
+  .leg-segment small {
+    font-size: 14px;
+  }
+  .time-summary h2 {
+    font-size: clamp(25px, 7vw, 32px);
+  }
+  .time-summary > strong {
+    font-size: 15px;
+    padding: 10px 12px;
+  }
+  .leg-toggle,
+  .ride-leg,
+  .alternative {
+    font-size: 16px;
+    padding: 16px 8px;
+    gap: 12px;
+  }
+  .alternative {
+    min-height: 70px;
+  }
+  .alternative > span {
+    font-size: 14px;
+  }
+  .walk-icon {
+    width: 42px;
+    height: 42px;
+  }
+  .walk-leg {
+    scroll-margin-top: 6px;
+  }
+  .leg-segment {
+    gap: 10px;
+    margin-top: 18px;
+  }
+  .alternatives-heading {
+    font-size: 20px;
+    margin-top: 28px;
+  }
+  .instructions ol,
+  .instructions li b,
+  .walking-credit {
+    font-size: 14px;
+  }
+  .instructions li {
+    line-height: 1.55;
+    padding-block: 10px;
+  }
+  .instructions ol {
+    font-size: 15px;
+  }
+  .instructions .text-button {
+    font-size: 15px;
+  }
+  .walk-guide {
+    font-size: 17px;
+  }
+  .walk-guide small {
+    font-size: 14px;
+  }
+  .run-title {
+    margin: 0 0 8px;
+  }
+  .run-title h3 {
+    font-size: 21px;
+  }
+  .stop-row {
+    font-size: 16px;
+    min-height: 54px;
+    gap: 16px;
+  }
+  .stop-row small {
+    font-size: 13px;
+  }
+  .pick-stop {
+    margin-block: 16px;
+  }
+  .margin-picker {
+    font-size: 15px;
+    gap: 8px;
+    min-height: 52px;
+  }
+  .current-stop {
+    padding: 18px 20px;
+    margin: 12px 0 16px;
+    border-radius: 20px;
+  }
+  .current-stop .progress-source {
+    font-size: 13px;
+  }
+  .current-stop .stop-now,
+  .current-stop p {
+    font-size: 15px;
+  }
+  .current-stop h2 {
+    font-size: clamp(27px, 8vw, 33px);
+    overflow-wrap: anywhere;
+  }
+  .current-stop .arrival-status {
+    font-size: 14px;
+    padding: 12px 0 0;
+    margin: 13px 0 0;
+    border-radius: 0;
+  }
+  .ride-info {
+    margin: 2px 0 12px;
+  }
+  .ride-info span {
+    font-size: 14px;
+    text-align: right;
+  }
+  .scrubber {
+    gap: 12px;
+    margin: 4px 0 12px;
+  }
+  .scrubber input,
+  .next-curve {
+    min-height: 44px;
+  }
+  .next-curve {
+    min-width: 44px;
+    justify-content: center;
+    font-size: 13px;
+    border-radius: 12px;
+  }
+  .next-curve svg {
+    width: 20px;
+    height: 20px;
+  }
+  .next-curve span {
+    display: none;
+  }
+  .scrubber b {
+    font-size: 15px;
+  }
+  .toggle {
+    min-height: 54px;
+    font-size: 15px;
+  }
+  .toggle i {
+    width: 43px;
+    height: 26px;
+    flex-shrink: 0;
+  }
+  .toggle i:before {
+    width: 20px;
+    height: 20px;
+  }
+  .toggle[aria-pressed='true'] i:before {
+    transform: translateX(17px);
+  }
+
+  /* Keep the same tracking session mounted when switching between stops and map. */
+  [data-screen='map'] {
+    .card.page {
+      height: auto;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    &[data-page='ride'] .page > :not(.current-stop, .ride-info, .scrubber),
+    &[data-page='routes'] .page > :not(.journey-body),
+    .journey-body > :not(.directions-now) {
+      display: none;
+    }
+    .current-stop,
+    .directions-now > * {
+      margin: 0 0 12px;
+    }
+    .scrubber {
+      margin-top: 0;
+    }
+    .page:has(.scrubber) .arrival-status:not(.warning) {
+      display: none;
+    }
+    .current-stop:has(.stop-now) {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      align-items: center;
+    }
+    .current-stop:has(.stop-now) .progress-source {
+      grid-area: 1/2;
+      margin: 0;
+      justify-self: end;
+    }
+    .current-stop .stop-now {
+      grid-area: 1/1;
+      font-size: 14px;
+    }
+    .current-stop h2,
+    .current-stop p,
+    .current-stop .arrival-status {
+      grid-column: 1/-1;
+      margin: 0;
+    }
+    .current-stop .arrival-status {
+      margin-top: 4px;
+    }
+    .current-stop {
+      padding: 16px;
+    }
+    .ride-info {
+      font-size: 14px;
+    }
+    .progress-source {
+      font-size: 12px;
+    }
+  }
+  .expand-view {
+    width: 100%;
+    flex: none;
+    padding: 10px;
+    background: var(--soft);
+    border-radius: 15px;
+    font-size: 15px;
+  }
+}
+
+html[data-phone] {
+  .modal-layer {
+    padding: 10px;
+  }
+  .modal {
+    --inset: var(--side);
+    max-height: calc(var(--view-height, 100dvh) - env(safe-area-inset-top) - 20px);
+    width: min(100%, 480px);
+  }
+  .modal-header {
+    padding-block: 17px;
+  }
+  .modal-header,
+  .modal-footer {
+    flex-shrink: 0;
+  }
+  .modal-header .icon-btn svg {
+    width: 20px;
+  }
+  .modal-footer .soft-btn,
+  .modal-footer .primary {
+    min-height: 52px;
+    height: auto;
+    padding: 10px 14px;
+    font-size: 15px;
+    white-space: normal;
+    border-radius: 15px;
+  }
+  .modal-content {
+    scroll-padding: 16px;
+  }
+  .compact-calendar {
+    display: flex;
+    flex-direction: column;
+  }
+  .compact-calendar[data-expanded='false'] .month {
+    display: none;
+  }
+  .date-shortcuts {
+    gap: 8px;
+    margin-top: 18px;
+  }
+  .compact-calendar .date-shortcuts {
+    order: -1;
+    margin-top: 0;
+  }
+  .compact-calendar .month {
+    margin-top: 16px;
+  }
+  .date-shortcuts button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 48px;
+    font-size: 14px;
+    border-radius: 13px;
+    flex: 1 1 auto;
+    padding: 0 6px;
+  }
+  .date-shortcuts .other-day[aria-expanded='true'] svg {
+    transform: rotate(180deg);
+  }
+  .calendar-nav {
+    gap: 10px;
+  }
+  .calendar-grid {
+    --weekdays: 32px;
+    --gap: 2px;
+    height: auto;
+    grid-auto-rows: 44px;
+  }
+  .calendar-day,
+  .outside-month {
+    font-size: 16px;
+    width: 100%;
+    max-height: 44px;
+  }
+  .day-names {
+    font-size: 14px;
+  }
+  .time-modal .time-modes {
+    margin-bottom: 20px;
+  }
+  .time-editor {
+    margin-top: 20px;
+    padding: 14px 0;
+  }
+  .time-editor h3 {
+    font-size: 16px;
+  }
+  .time-editor small {
+    font-size: 13px;
+  }
+  .time-digits {
+    gap: 8px;
+  }
+  .time-part input {
+    width: 68px;
+    height: 56px;
+    font-size: 28px;
+    border-radius: 14px;
+  }
+  .time-part button {
+    width: 100%;
+    height: 44px;
+    border-radius: 14px;
+  }
+  .time-part button svg {
+    width: 23px;
+    height: 23px;
+  }
+  .time-hint {
+    font-size: 14px;
+  }
+  .choice-body {
+    --option-height: 56px;
+    max-height: min(65dvh, 550px);
+  }
+  .choice-option {
+    font-size: 16px;
+    padding: 14px 12px;
+  }
+  .choice-option small,
+  .choice-group {
+    font-size: 14px;
+  }
+  .choice-modal .modal-content {
+    padding-inline: calc(var(--inset) - 6px);
+  }
+  .choice-filter {
+    margin-inline: 6px;
+  }
+  .preference-block {
+    gap: 14px;
+    padding-block: 20px;
+  }
+  .preference-block h3 {
+    font-size: 17px;
+  }
+  .preference-content .margin-picker,
+  .preference-content .rider-tools .margin-picker,
+  .preference-content .toggle {
+    font-size: 15px;
+  }
+  .preference-content .toggle {
+    padding-block: 18px;
+  }
+  .preference-content .toggle small,
+  .preference-intro,
+  .preferences-info {
+    font-size: 14px;
+  }
+  @media (max-width: 520px) {
+    .modal-layer {
+      padding: 0;
+      align-items: end;
+    }
+    .modal {
+      max-height: calc(var(--view-height, 100dvh) - env(safe-area-inset-top) - 8px);
+      width: 100%;
+      border-radius: 24px 24px 0 0;
+      padding-bottom: var(--safe);
+    }
+    .choice-filter + .choice-body {
+      height: min(58dvh, calc(var(--rows) * var(--option-height) + 4px));
+    }
+    .modal-footer {
+      padding-bottom: 14px;
+    }
+  }
+  @media (max-width: 380px) {
+    .city,
+    .map-button span {
+      display: none;
+    }
+    .modal-header h2 {
+      font-size: 20px;
+    }
+    .modal-header .modal-emblem {
+      width: 33px;
+      height: 33px;
+      border-radius: 11px;
+    }
+    .sub-filters .quick-picks button {
+      font-size: 13px;
+      gap: 4px;
+    }
+    .data-link {
+      font-size: 10px;
+      padding-inline: 5px;
+    }
+    .credits {
+      letter-spacing: -0.03em;
+    }
+    .preview-toolbar.live-caption {
+      gap: 4px;
+      font-size: 11.5px;
+      padding: 6px 9px;
+    }
+    .station-choice .result-copy strong {
+      font-size: 15px;
+    }
+    .quick-picks button {
+      padding-inline: 3px;
+    }
+    .preview-toolbar .live-btn {
+      padding: 0 8px;
+      gap: 4px;
+    }
+    .preview-toolbar strong {
+      font-size: 12px;
+    }
+    .time-chip {
+      padding: 0 11px;
+      gap: 8px;
+    }
+    .time-chip em {
+      display: none;
+    }
+    .map-button {
+      padding: 0;
+    }
+    .lines,
+    .preference-block .lines {
+      gap: 7px;
+    }
+    .lines button,
+    .lines .line-button,
+    .preference-block .lines button {
+      font-size: 14px;
+    }
+    .lines button.all-lines {
+      flex: 1.35;
+    }
+    .dock-actions {
+      gap: 9px;
+    }
+    .time-digits {
+      gap: 5px;
+    }
+    .time-part input {
+      width: 58px;
+    }
+    .time-editor h3 {
+      font-size: 15px;
+    }
+    .date-shortcuts {
+      gap: 6px;
+    }
+    .date-shortcuts button {
+      font-size: 13px;
+      padding: 0 4px;
+    }
+    .date-direction .picker-field {
+      padding: 0 8px;
+      gap: 4px;
+      font-size: 13px;
+    }
+    .ride-info span {
+      font-size: 13px;
+    }
+    .sub-heading {
+      font-size: 14px;
+    }
+    .modal-footer .soft-btn,
+    .modal-footer .primary {
+      padding-inline: 10px;
+      font-size: 14px;
+    }
+    .preferences-modal .time-modes button {
+      font-size: 14px;
+    }
+  }
+  @media (max-height: 680px) {
+    .planner {
+      gap: 18px;
+    }
+    .page-head {
+      margin-bottom: 14px;
+    }
+    .time-editor {
+      margin-top: 14px;
+      padding-block: 6px;
+    }
+    .modal-header {
+      padding-block: 12px;
+    }
+    .bottom-actions {
+      padding-block: 10px calc(10px + var(--safe));
+    }
+    .time-hint {
+      font-size: 13px;
+    }
+    .current-stop .progress-source {
+      margin-bottom: 10px;
+    }
+    [data-screen='map'] .current-stop {
+      padding: 14px;
+    }
+    .sub-filters {
+      gap: 12px;
+    }
+    .schedule-view .sub-heading {
+      margin: 8px 0;
+    }
+  }
+  @media (max-height: 580px) {
+    .plan-button {
+      position: relative;
+      bottom: auto;
+      box-shadow: none;
+    }
+    [data-screen='map'] .page:has(.scrubber) .ride-info {
+      display: none;
+    }
+    .page-head {
+      padding-block: 4px 8px;
+    }
+    .choice-modal:has(.choice-filter) {
+      margin-top: 0;
+    }
+    .modal-header {
+      padding-block: 8px;
+    }
+    .modal-footer {
+      padding-block: 10px;
+    }
+  }
+  @media (max-height: 490px) {
+    .bottom-actions {
+      position: relative;
+      bottom: auto;
+    }
+  }
+  &[data-keyboard] {
+    --safe: 0px;
+    .modal {
+      padding-bottom: 0;
+    }
+    .modal-header,
+    .modal-footer {
+      padding-block: 8px;
+    }
+    .time-part button {
+      display: none;
+    }
+    .time-editor {
+      padding-block: 8px;
+    }
+    .time-editor:focus-within {
+      scroll-margin: 20px;
+    }
+    .time-hint {
+      margin-bottom: 5px;
+    }
+  }
+}
+
+/* Along the long edge the controls and map can sit side by side. */
+@media (min-width: 540px) and (max-height: 520px) {
+  html[data-phone] {
+    --side: 16px;
+    --header: 58px;
+    .app:is([data-screen='home'], [data-screen='map']) {
+      --edge: 0px;
+      grid-template-columns: minmax(0, 1fr) clamp(282px, 43vw, 374px);
+      grid-template-rows: minmax(0, 1fr);
+      .sidebar {
+        grid-area: 1/2;
+        max-height: 100%;
+        overflow: auto;
+        justify-content: safe center;
+        padding: 0 var(--right) calc(12px + var(--safe)) 16px;
+      }
+      .top-card {
+        flex: none;
+      }
+      .lines,
+      .dock-actions {
+        gap: 7px;
+      }
+      .city {
+        display: none;
+      }
+      .current-stop {
+        padding: 14px;
+      }
+      .ride-info {
+        margin-bottom: 6px;
+      }
+      .current-stop h2 {
+        font-size: 27px;
+      }
+      .ride-info span {
+        font-size: 13px;
+      }
+      .preview-toolbar {
+        font-size: 12px;
+      }
+      .preview-toolbar > div {
+        white-space: normal;
+      }
+      .map-tools {
+        right: 10px;
+      }
+      .map-options {
+        right: 54px;
+      }
+      .data-link {
+        right: 0;
+      }
+      .top-controls {
+        right: 10px;
+      }
+    }
+    .mobile-handle,
+    [data-screen='panel'] .mobile-handle {
+      height: 20px;
+    }
+    .page-head {
+      padding-block: 3px 6px;
+    }
+    .planner {
+      gap: 20px;
+    }
+    .time-chip em {
+      display: none;
+    }
+    .time-part button {
+      height: 38px;
+    }
+    .modal-layer {
+      padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+    }
+    .modal-layer .modal {
+      padding-bottom: var(--safe);
+    }
+    .app:not(.searching) .planner {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas: 'places time' 'line submit' 'hint hint';
+      align-items: center;
+      align-content: center;
+      gap: 14px clamp(18px, 4vw, 36px);
+      padding-block: 4px calc(8px + var(--safe));
+      .fields-wrap {
+        grid-area: places;
+      }
+      .journey-time {
+        grid-area: time;
+        gap: 8px;
+      }
+      .line-picker {
+        grid-area: line;
+        gap: 9px;
+      }
+      .helper {
+        grid-area: hint;
+      }
+      .plan-button {
+        grid-area: submit;
+        align-self: end;
+        margin: 0;
+      }
+    }
+    .time-modal {
+      width: min(100%, 744px);
+    }
+    .time-modal .modal-content {
+      display: grid;
+      grid-template-columns: minmax(278px, 1.06fr) minmax(0, 1fr);
+      grid-template-areas: 'modes clock' 'dates clock' 'hint clock';
+      align-items: center;
+      gap: 10px 20px;
+      padding-bottom: 10px;
+      grid-template-rows: repeat(3, max-content);
+    }
+    .time-modal .time-modes {
+      grid-area: modes;
+      margin: 0;
+    }
+    .time-modal .compact-calendar {
+      grid-area: dates;
+    }
+    .time-modal .time-hint {
+      grid-area: hint;
+    }
+    .time-modal form {
+      grid-area: clock;
+      align-self: start;
+      position: sticky;
+      top: 0;
+    }
+    .time-editor {
+      border: none;
+      margin: 0;
+      padding: 0;
+      gap: 4px;
+    }
+    .time-part input {
+      height: 52px;
+    }
+    @media (max-width: 730px) {
+      .time-editor {
+        flex-direction: column;
+        justify-content: center;
+      }
+      .time-editor small {
+        display: none;
+      }
+      .time-editor h3 {
+        margin: 0;
+      }
+      .date-shortcuts button {
+        font-size: 13px;
+        padding: 0 3px;
+      }
+      .time-modal .modal-content {
+        gap: 8px 14px;
+        padding-bottom: 6px;
+      }
+      .time-modes button {
+        font-size: 14px;
+      }
+      .planner .lines {
+        gap: 6px;
+      }
+      .planner .lines button {
+        font-size: 14px;
+      }
+      .planner .lines .all-lines {
+        flex: 1.35;
+      }
+      .locations {
+        padding-left: 10px;
+      }
+      .place-input {
+        gap: 6px;
+      }
+      .dash {
+        left: 18px;
+      }
+    }
+    @media (max-width: 660px) {
+      .preview-toolbar.live-caption {
+        display: block;
+      }
+      .app:not(.searching) .planner {
+        gap: 10px 20px;
+      }
+      .live-caption svg,
+      .preview-toolbar > div,
+      .time-chip b {
+        display: none;
+      }
+      .time-chip {
+        padding: 0 10px;
+        gap: 6px;
+      }
+      .time-chip span:not(.signal) {
+        font-size: 12px;
+      }
+      .credits {
+        font-size: 9px;
+        max-width: calc(100% - 46px);
+        padding-inline: 3px;
+      }
+      .data-link {
+        gap: 0;
+        padding-inline: 5px;
+        font-size: 9px;
+      }
+      .data-link svg {
+        display: none;
+      }
+      .preview-toolbar.live-caption > span {
+        margin-inline: 4px;
+      }
+      .lines button,
+      .lines .line-button,
+      .dock-actions button {
+        font-size: 14px;
+      }
+      .lines button.all-lines {
+        flex: 1.35;
+      }
+      .lines {
+        gap: 5px;
+      }
+    }
+  }
+}
