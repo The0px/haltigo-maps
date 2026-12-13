@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Armchair, Map as MapIcon, ScanEye } from 'lucide-react'
+import type { Timetable } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
 import { meters } from '../../shared/time'
 import type { Progress } from '../../shared/tracking'
@@ -12,6 +13,8 @@ import { CityCredits } from '../city/Credits'
 import './cab.css'
 
 type Props = {
+  tt: Timetable
+  at: number
   rail: Rail
   ride: Ride
   offset: number
@@ -55,6 +58,10 @@ export default function Cabin(props: Props) {
   const { rail, ride, offset, active, interval, preview, onExit } = props
   const info = readout(props)
   const display = useRef(info)
+  const platformTime = useRef({ tt: props.tt, run: ride.run, at: props.at })
+  useLayoutEffect(() => {
+    platformTime.current = { tt: props.tt, run: ride.run, at: props.at }
+  }, [props.tt, ride.run, props.at])
   const redraw = useRef<(() => void) | undefined>(undefined)
   const ref = useRef<HTMLCanvasElement>(null)
   const look = useRef<ReturnType<typeof cabLook> | undefined>(undefined)
@@ -100,7 +107,8 @@ export default function Cabin(props: Props) {
       world = cabWorld(
         canvas,
         rail,
-        ride.run.visits.map((v) => v.station.name),
+        () => platformTime.current,
+        preview,
         request,
         () => hideCity(true),
       )
@@ -141,7 +149,7 @@ export default function Cabin(props: Props) {
   useLayoutEffect(() => {
     display.current = info
     redraw.current?.()
-  }, [info.line, info.station, info.label, info.range])
+  }, [info.line, info.station, info.label, info.range, props.tt, Math.floor(props.at / 5)])
   useLayoutEffect(() => {
     update.current?.(offset, interval, active, props.stopping)
   }, [rail, ride.run.key, preview, offset, interval, active, props.stopping, props.reduced])

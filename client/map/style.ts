@@ -11,6 +11,13 @@ const zoom = (...stops: number[]): ExpressionSpecification => [
   ['zoom'],
   ...stops,
 ]
+// At street level the map units halve with every zoom level. Keep each
+// carriageway at its physical width relative to the entrances and pavements.
+function streetWidth(...stops: number[]) {
+  const scale = stops.at(-1)!
+  for (let z = 19; z <= 22; z++) stops.push(z, scale * 2 ** (z - 18))
+  return zoom(...stops)
+}
 const match = (...keys: string[]): ExpressionSpecification => ['in', ['get', 'class'], ['literal', keys]]
 function fill(
   id: string,
@@ -112,22 +119,46 @@ export function cityStyle(): StyleSpecification {
     line('banks', 'water', '#a4e3ed', zoom(12, 1, 16, 5.5, 19, 17)),
     line('waterway', 'waterway', '#6dc8f6', zoom(11, 1.3, 15, 4, 18, 9)),
     fill('water', 'water', '#69c6f3'),
-    line('rail', 'transportation', '#b6b9c9', zoom(11, 0.6, 15, 2, 18, 3), match('rail')),
-    line(
-      'trails',
-      'transportation',
-      '#fffef9',
-      zoom(12, 0.4, 15, 2, 18, 5),
+    line('rail', 'transportation', '#b6b9c9', streetWidth(11, 0.6, 15, 2, 18, 3), match('rail')),
+    line('trails', 'transportation', '#fffef9', streetWidth(12, 0.4, 15, 2, 18, 5), [
+      'all',
       match('path', 'pedestrian', 'steps'),
+      ['!=', ['get', 'brunnel'], 'tunnel'],
+    ]),
+    line(
+      'minor-casing',
+      'transportation',
+      '#d8d5d0',
+      streetWidth(11, 0, 13, 0.4, 15, 5.9, 18, 23),
+      side,
+      0.74,
     ),
-    line('minor-casing', 'transportation', '#d8d5d0', zoom(11, 0, 13, 0.4, 15, 5.9, 18, 23), side, 0.74),
-    line('minor-roads', 'transportation', street, zoom(11, 0.4, 13, 1.8, 15, 5, 18, 19), side),
-    line('main-casing', 'transportation', '#d0ccc7', zoom(10, 1, 13, 3.8, 15, 9, 18, 29), roads),
-    line('highway-casing', 'transportation', '#e5bf74', zoom(10, 1.3, 13, 5, 15, 13, 18, 38), highway),
-    line('main', 'transportation', street, zoom(10, 1, 13, 2.4, 15, 7.6, 18, 27), roads),
-    line('highways', 'transportation', '#ffe3a1', zoom(10, 1, 13, 3.6, 15, 11.5, 18, 35), highway),
-    line('bridge-shadow', 'transportation', '#908f91', zoom(12, 3, 15, 13, 18, 38), bridges, 0.22),
-    line('bridge-deck', 'transportation', '#fffefa', zoom(12, 2, 15, 9, 18, 32), bridges),
+    line('minor-roads', 'transportation', street, streetWidth(11, 0.4, 13, 1.8, 15, 5, 18, 19), side),
+    line('main-casing', 'transportation', '#d0ccc7', streetWidth(10, 1, 13, 3.8, 15, 9, 18, 29), roads),
+    line(
+      'highway-casing',
+      'transportation',
+      '#e5bf74',
+      streetWidth(10, 1.3, 13, 5, 15, 13, 18, 38),
+      highway,
+    ),
+    line('main', 'transportation', street, streetWidth(10, 1, 13, 2.4, 15, 7.6, 18, 27), roads),
+    line(
+      'highways',
+      'transportation',
+      '#ffe3a1',
+      streetWidth(10, 1, 13, 3.6, 15, 11.5, 18, 35),
+      highway,
+    ),
+    line(
+      'bridge-shadow',
+      'transportation',
+      '#908f91',
+      streetWidth(12, 3, 15, 13, 18, 38),
+      bridges,
+      0.22,
+    ),
+    line('bridge-deck', 'transportation', '#fffefa', streetWidth(12, 2, 15, 9, 18, 32), bridges),
     {
       id: 'lanes',
       type: 'line',
@@ -138,7 +169,7 @@ export function cityStyle(): StyleSpecification {
       paint: {
         'line-dasharray': [4, 5],
         'line-color': '#fffdf3',
-        'line-width': zoom(16, 0.4, 19, 1.55),
+        'line-width': streetWidth(16, 0.4, 18, 0.81),
         'line-opacity': 0.88,
       },
     },

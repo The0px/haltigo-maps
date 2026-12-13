@@ -851,6 +851,8 @@ function Home({
         >
           {inCab && track && ride && progress && reading && offset != null ? (
             <Cabin
+              tt={tt}
+              at={at}
               rail={track}
               ride={ride}
               offset={offset}

@@ -23,7 +23,7 @@ export function visitCamera(map: GlMap, layout: Layout, index: number) {
     bearing: target.bearing,
     zoom: target.zoom + Math.log2(factor),
     offset: [-12, Math.min(h, w, 685) * (tall ? 0.21 : 0.069)] as [number, number],
-    pitch: tall ? 58 : 52,
+    pitch: target.pitch ?? (tall ? 58 : 52),
     padding: pad,
   }
 }

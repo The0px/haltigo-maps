@@ -4,7 +4,9 @@ import { clamp, track } from '../../shared/geo'
 import { type Batch } from './batch'
 import { location, offset, place, point, type Frame } from './space'
 
-export const upperDeck = 13.8
+import { openJunction, pigesJunction, upperDeck } from './piges'
+import { metroSymbol } from './entrances'
+export { upperDeck } from './piges'
 export function canopyPoint(f: Frame, radius: number, i: number) {
   return point(f, radius * Math.cos((i * Math.PI) / 12), 4.21 + 2.42 * Math.sin((i * Math.PI) / 12))
 }
@@ -69,7 +71,13 @@ function elevatedLine(g: Batch, station: 'Piges' | 'Providence') {
           ([a, b]) => b - a > 15 && Math.abs(location(r.coords[a] as Coord)[0] + 2680) < 470,
         )
     if (!span) return
-    const points = r.coords.slice(span[0], span[1] + 1) as Coord[]
+    const [start, end] = span
+    // Include the last short section on the bank, right up to the tunnel.
+    const westFirst = r.coords[start][0] < r.coords[end][0]
+    const points = r.coords.slice(
+      start - (arch && westFirst ? 1 : 0),
+      end + 1 + (arch && !westFirst ? 1 : 0),
+    ) as Coord[]
     if (points[0][0] > points.at(-1)![0]) points.reverse()
     return track(points)
   })
@@ -80,8 +88,9 @@ function elevatedLine(g: Batch, station: 'Piges' | 'Providence') {
     const xy = south.at(d)
     const [x, z] = location(xy)
     const [u, v] = location(north.project(xy).point)
+    const grade = clamp((length - d) / 153, 0, 1)
     const y = arch
-      ? upperDeck * clamp(Math.min(d, length - d) / 31, 0, 1)
+      ? upperDeck * grade * grade * (3 - 2 * grade)
       : 6 * clamp(Math.min(d, length - d) / 64, 0, 1)
     const angle = south.bearingAt(d, 6)
     return [place(x, z, angle, y), place(u, v, angle, y)]
@@ -118,20 +127,21 @@ function elevatedLine(g: Batch, station: 'Piges' | 'Providence') {
       const f = prev[i],
         h = next[i]
       if (!arch) parapet(g, f, h, i ? -1 : 1, d, t, true)
-      else {
+      else if (!openJunction(f, i ? -2.56 : 2.56)) {
         const x = i ? -2.56 : 2.56
         g.beam(f, h, x, -1.03, 0.28, 1.66, '#bbbab3')
         g.beam(f, h, x, 1.09, 0.105, 0.118, steel)
         if (d % 6 === 0) g.box(f, x, 0.21, 0, 0.137, 0.88, 0.137, steel)
       }
       for (const s of [-1, 1]) g.strip(f, h, s * 0.47, 0, s * 0.61, 0, '#e5e2d9')
-      if (d % 24 === 0 && !platform) {
+      if (d % 24 === 0 && !platform && !openJunction(f, i ? -2.31 : 2.31)) {
         g.box(f, i ? -2.31 : 2.31, 0, 0, 0.219, 6.12, 0.238, steel)
         g.box(f, i ? -2.5 : 2.5, 1.1, 0, 0.11, 0.57, 0.11, '#677084')
       }
     }
     if (d % 24 === 0) {
-      if (!platform) g.box(center, 0, 5.97, 0, gap + 4.78, 0.208, 0.231, arch ? steel : '#945336')
+      if (!platform && !openJunction(b, -2.31))
+        g.box(center, 0, 5.97, 0, gap + 4.78, 0.208, 0.231, arch ? steel : '#945336')
       if (!arch || (Math.abs(center.x + 380) > 13 && Math.abs(center.x + 521) > 15))
         g.box(center, 0, -a.y, 0, 2.58, a.y, 1.67, '#9b9b98')
       g.box(center, 0, -2.12, 0, gap + 4.11, 1.09, 2.48, '#a4a19a')
@@ -188,7 +198,6 @@ function pigesEntrance(g: Batch) {
   g.beam(entrance, top, 0, -0.67, 6.11, 0.76, '#999d9d')
   for (let i = 0; i < 60; i++)
     g.box(entrance, 0, (i * upperDeck) / 60, i * 0.4, 2.08, 0.24, 0.41, i % 3 ? '#d7d2c8' : '#e5e3dd')
-  const p = (u: number, y: number, d: number) => point(entrance, u, y, d)
   for (const s of [-1, 1]) {
     g.beam(entrance, top, s * 1.98, 0.034, 1.52, 0.092, '#67737a')
     for (const x of [1.12, 2.79]) {
@@ -202,15 +211,12 @@ function pigesEntrance(g: Batch) {
   g.box(entrance, 0, 3.39, -1.56, 7.4, 1.06, 0.165, rail)
   g.box(entrance, 0, 3.24, -1.64, 7.41, 0.185, 0.16, '#ffc540')
   g.box(entrance, 0, 3.23, -1.76, 1.86, 1.56, 0.166, '#2174a5')
-  for (const s of [-1, 1]) {
-    const corner = p(s * 0.52, 4.49, -1.86)
-    g.rod(corner, p(0, 3.94, -1.86), 0.113, '#fafbf8', 4)
-    g.rod(corner, p(s * 0.52, 3.51, -1.86), 0.114, '#fafbf8', 4)
-  }
+  metroSymbol(g, offset(entrance, 0, 4.02, -1.86), 1.41)
 }
 
 export const providence = (g: Batch) => elevatedLine(g, 'Providence')
 export function piges(g: Batch) {
   elevatedLine(g, 'Piges')
+  pigesJunction(g, 'map')
   pigesEntrance(g)
 }

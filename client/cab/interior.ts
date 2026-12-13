@@ -222,7 +222,7 @@ function glazing(g: Batch, layout: CabLayout) {
   )
   g.box(base, 0, mirrorY - mirrorH * 0.5 - 0.012, d + 0.018, mirrorW + 0.015, 0.006, 0.04, iron)
   // Off-centre pantograph wiper and twin linkage at the left of the glass.
-  const x = Math.min(width * 0.77, w * 0.931)
+  const x = Math.min(width * 0.8, w * 1.047)
   const at = (k: number, t: number, delta = 0) => point(base, -x * k, t, front - 0.072 + delta)
   g.rod(at(0.53, top - 0.04), at(0.91, h * 0.05), 0.014, black)
   g.rod(at(0.64, top - 0.04), at(0.98, h * 0.014), 0.009, black)

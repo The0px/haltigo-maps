@@ -32,7 +32,7 @@ export const tiles = {
   brick: 5,
   glass: 6,
   grille: 7,
-  mosaic: 8,
+  tactile: 8,
   dark: 9,
   timber: 10,
   asphalt: 11,
@@ -190,6 +190,7 @@ export class Batch {
     len: number,
     hex: string,
     light = 1,
+    compact = false,
   ) {
     const l = x - w / 2,
       r = x + w / 2,
@@ -204,6 +205,19 @@ export class Batch {
       B = point(f, r, base, q),
       C = point(f, r, t, q),
       D = point(f, l, t, q)
+    // Narrow mouldings and rods can share their eight corners. Use
+    // vertex shading so they still catch the light along the upper edge.
+    if (compact) {
+      const i = this.positions.length / 3
+      this.quad(a, b, c, d, hex, light * 0.52, light)
+      this.quad(A, B, C, D, hex, light * 0.44, light * 0.89)
+      for (let j = 0; j < 4; j++) {
+        const u = i + j,
+          v = i + ((j + 1) % 4)
+        this.indices.push(u, v, v + 4, u, v + 4, u + 4)
+      }
+      return
+    }
     this.quad(a, b, c, d, hex, light * 0.78)
     this.quad(A, B, C, D, hex, light * 0.62)
     this.quad(a, d, D, A, hex, light * 0.6)

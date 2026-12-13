@@ -120,8 +120,8 @@ describe('Plan commun à la carte et à la cabine', () => {
       }
     }
   })
-  test('les dix repères se retrouvent à la même adresse dans les deux projections', () => {
-    expect(new Set(landmarks.map((l) => l.name)).size).toBe(10)
+  test('les douze repères se retrouvent à la même adresse dans les deux projections', () => {
+    expect(new Set(landmarks.map((l) => l.name)).size).toBe(12)
     for (const { at, draw, mapOnly } of landmarks) {
       const [x, z] = location(coordinates(at))
       expect(x).toBeCloseTo(at.x, 5)
@@ -136,6 +136,14 @@ describe('Plan commun à la carte et à la cabine', () => {
       expect(geometry.boundingBox!.max.y).toBeGreaterThan(3)
       geometry.dispose()
     }
+    for (const [x, z] of [
+      [372.5, -559],
+      [381.5, -553],
+      [377, -644],
+      [-72, -282],
+    ])
+      expect(replacedBuilding(x, z)).toBe(true)
+    expect(replacedBuilding(373, -574)).toBe(false)
     // Marchienne's nave and belfry have separate OSM footprints.
     expect(replacedBuilding(-3478, 595)).toBe(true)
     expect(replacedBuilding(-3457, 591)).toBe(false)

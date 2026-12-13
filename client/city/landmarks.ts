@@ -1,6 +1,7 @@
 import type { Batch } from './batch'
 import { offset, place, point, type Frame, type Vec } from './space'
 import { providence, piges } from './viaduct'
+import { palaisEntrance, waterlooAccess, waterlooEntrances } from './entrances'
 import { replacedTowers } from './industry'
 
 const stone = '#ebd6bc',
@@ -700,6 +701,7 @@ export type Landmark = {
   draw: (g: Batch, at: Frame) => void
   zoom: number
   bearing: number
+  pitch?: number
   tall?: boolean
   mapOnly?: boolean
   // Exclude the generic footprint under a custom mesh. Distances are
@@ -792,8 +794,33 @@ export const landmarks: Landmark[] = [
     tall: true,
     replaces: [27, 10],
   },
+  {
+    name: 'Entrée de Palais',
+    at: place(-71.96, -281.9, -12.2),
+    draw: palaisEntrance,
+    zoom: 19.95,
+    bearing: -58,
+    pitch: 62,
+    replaces: [7.1, 10.8],
+  },
+  {
+    name: 'Entrées de Waterloo',
+    at: place(376.94, -556.08, 37.4),
+    draw: waterlooEntrances,
+    zoom: 20.61,
+    bearing: 37,
+    pitch: 56,
+    mapOnly: true,
+  },
 ]
-const replacements = [...landmarks, ...replacedTowers]
+const replacements = [
+  ...landmarks,
+  ...replacedTowers,
+  ...waterlooAccess.map(({ at, width, length }) => ({
+    at,
+    replaces: [width / 2, length / 2] as [number, number],
+  })),
+]
 export function replacedBuilding(x: number, z: number) {
   return replacements.some(({ at, replaces }) => {
     if (!replaces) return false

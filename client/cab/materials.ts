@@ -126,24 +126,21 @@ function drawAtlas() {
     for (let i = 0; i < 3200; i++)
       rect(rand() * s, rand() * s, rand() * 2, rand() * 2, tone(141 + rand() * 110))
   })
-  // Original modular compositions echo the graphic walls of Waterloo
-  // and the coloured strip panels of Janson.
-  tile('mosaic', '#fbf1d8', () => {
-    for (const [x, y, a, b] of [
-      [0, 0, '#322b30', '#baa47e'],
-      [256, 256, '#4e3028', '#191f25'],
-    ] as const) {
-      disk(x, y, 128, a)
-      disk(x, y, 106, '#fff9e8')
-      disk(x, y, 92, b)
-      disk(x, y, 50, '#fff6df')
-    }
-    rect(135, 0, 12, 105, '#191f25')
-    rect(135, 99, 121, 13, '#191f25')
-    rect(158, 0, 68, 82, '#704539')
-    rect(18, 156, 78, 100, '#28282d')
-    rect(27, 164, 60, 92, '#fffbef')
-    rect(35, 173, 44, 83, '#b79878')
+  tile('tactile', '#66676c', () => {
+    for (let i = 0; i < 16; i++)
+      for (let j = 0; j < 4; j++) {
+        const x = 8 + i * 16,
+          y = 32 + j * 64
+        for (const [dy, c] of [
+          [5, '#343842'],
+          [-3, '#fdfaf2'],
+        ] as const) {
+          ctx.fillStyle = c
+          ctx.beginPath()
+          ctx.ellipse(x, y + dy, 4.7, 18, 0, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
   })
   tile('comic', '#192b46', () => {
     rect(5, 6, 246, 244, '#fff3de')

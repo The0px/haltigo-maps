@@ -148,6 +148,18 @@ function align(rail: Rail, ref: Survey): Rail {
       b - a > 175 ||
       !offsets.some((s, i) => s >= a && s <= b && design(rail.names![i], rail.line).canopy === 'truss'),
   )
+  // The straight tracks in the Palais hall stay level all the way to
+  // the viaduct. Start the ramp beyond the far end of the platform.
+  const upper = spans(ref.upper)
+  const palais = rail.names.indexOf('Palais')
+  if (palais >= 0) {
+    const s = offsets[palais],
+      limit = halfLengths[palais] + 8
+    for (const interval of upper) {
+      if (Math.abs(interval[0] - s) < 70) interval[0] = s - limit
+      if (Math.abs(interval[1] - s) < 70) interval[1] = s + limit
+    }
+  }
   return {
     ...rail,
     path,
@@ -155,7 +167,7 @@ function align(rail: Rail, ref: Survey): Rail {
     schedule: rail.offsets,
     tunnels: enclosed,
     bridges: spans(ref.bridges),
-    upper: spans(ref.upper),
+    upper,
     cab: { halfLengths, buffer: extra?.buffer ?? false, single, left },
   }
 }

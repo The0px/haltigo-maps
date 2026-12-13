@@ -3,11 +3,19 @@ import { offset, point, type Frame } from '../city/space'
 import { canopyPoint } from '../city/viaduct'
 import { clamp } from '../../shared/geo'
 import { inSpan, type Rail } from '../map/railNetwork'
+import type { Board } from './signs'
+export type { Board } from './signs'
 
-export type Board = { index: number; at: Frame; x: number; y: number; turn: number; width: number }
+// Approximate distance in metres between the centres of the two active
+// tracks, measured across the paired OSM platforms in each direction.
+export const halls = {
+  Waterloo: { gap: 5.76, half: 24, height: 5.68, tracks: 2 },
+  Palais: { bypass: 3.26, gap: 13.04, half: 38, height: 9.6, tracks: 4 },
+}
 type Design = {
   island: boolean
-  canopy: 'street' | 'shelter' | 'truss' | 'arch' | 'capital' | 'slab'
+  canopy: 'street' | 'shelter' | 'truss' | 'arch' | 'slab'
+  hall?: (typeof halls)[keyof typeof halls]
   accent: string
   wall: string
   floor: string
@@ -44,22 +52,8 @@ const designs: Record<string, Design> = {
   Tirou: avenue,
   Parc: { ...base, accent: '#199467', wall: '#e4dad0', floor: '#e7d0ac' },
   Janson: { ...base, accent: '#dc443c', wall: '#b9ac9d', floor: '#d3c7b1', motif: 'comic' },
-  Waterloo: {
-    ...base,
-    island: false,
-    accent: '#963c32',
-    wall: '#efe3c6',
-    floor: '#db9564',
-    motif: 'mosaic',
-  },
-  Palais: {
-    ...base,
-    canopy: 'capital',
-    accent: '#d44635',
-    wall: '#fbefd7',
-    floor: '#bfc0c6',
-    motif: 'cement',
-  },
+  Waterloo: { ...base, hall: halls.Waterloo, accent: '#36313a', wall: '#c4b8a5', floor: '#c68651' },
+  Palais: { ...base, hall: halls.Palais, accent: '#314997', wall: '#f5edd9', floor: '#708094' },
   Ouest: { ...base, accent: '#156691', wall: '#b6c8d0' },
   Piges: {
     ...base,
@@ -97,6 +91,7 @@ export type Stop = Design & {
   half: number
   single: boolean
   left: boolean
+  piges?: { west: number; extension: number }
 }
 const plans = new WeakMap<Rail, Stop[]>()
 export function stationPlans(rail: Rail): Stop[] {
@@ -105,11 +100,16 @@ export function stationPlans(rail: Rail): Stop[] {
   const stops = rail.offsets.map((s, index) => {
     const name = rail.names?.[index] ?? ''
     const d = design(name, rail.line)
-    const half =
-      rail.cab?.halfLengths[index] ?? (d.canopy === 'street' ? 21 : d.canopy === 'capital' ? 40 : 31)
+    const half = rail.cab?.halfLengths[index] ?? d.hall?.half ?? (d.canopy === 'street' ? 21 : 31)
     const single = inSpan(rail.cab?.single, s)
     const left = rail.cab?.left
-    return { ...d, name, s, index, half, single, left: !!left && s >= left[0] && s <= left[1] }
+    // The westbound M2 and its return track stay wide across the fork
+    // and up to the two separate openings under the terril.
+    const piges =
+      name === 'Piges' && rail.cab
+        ? { west: rail.names?.[index - 1] === 'Palais' ? 1 : -1, extension: rail.line === 'M2' ? 66 : 0 }
+        : undefined
+    return { ...d, name, s, index, half, single, piges, left: !!left && s >= left[0] && s <= left[1] }
   })
   plans.set(rail, stops)
   return stops
@@ -122,14 +122,16 @@ function approach(stops: Stop[], s: number, island: boolean) {
   let t = 0
   for (const stop of stops)
     if (stop.island === island) {
-      const distance = Math.abs(s - stop.s) - stop.half
-      const u = clamp(1 - (island ? (distance - 3) / 63 : distance / 20), 0, 1)
-      t = Math.max(t, u * u * (3 - 2 * u))
+      const hold = stop.piges && stop.piges.west * (s - stop.s) > 0 ? stop.piges.extension : 0
+      const distance = Math.abs(s - stop.s) - stop.half - hold
+      const span = island ? (stop.hall?.gap ?? islandSpacing) - regularSpacing : 1
+      const u = clamp(1 - (island ? (distance - 3) / Math.max(63, 9.5 * span) : distance / 20), 0, 1)
+      t = Math.max(t, span * u * u * (3 - 2 * u))
     }
   return t
 }
 export function spacing(stops: Stop[], s: number) {
-  return regularSpacing + (islandSpacing - regularSpacing) * approach(stops, s, true)
+  return regularSpacing + approach(stops, s, true)
 }
 // Positive when the neighbouring track is left of the driver's track.
 // Outside a passing loop, let the two sets of rails converge at the switch.
@@ -152,7 +154,7 @@ export function laneEdge(stops: Stop[], s: number) {
   return 1.73 + 2.33 * approach(stops, s, false)
 }
 export function platformCenters(stop: Stop) {
-  if (stop.island) return [-islandSpacing / 2]
+  if (stop.island) return [-(stop.hall?.gap ?? islandSpacing) / 2]
   const x = stop.canopy === 'street' ? 2.74 : 3.18
   return [-(stop.single ? 0 : regularSpacing) - x, x]
 }
@@ -203,9 +205,8 @@ export function stationWalls(
 ) {
   const x = side * (c.island ? 2.74 : 4.83)
   const isCut = c.canopy === 'truss',
-    arch = c.canopy === 'arch',
-    palais = c.canopy === 'capital'
-  const top = palais ? 6.6 : 5.52
+    arch = c.canopy === 'arch'
+  const top = 5.52
   if (!inside && !isCut && !arch) return
   const base = (l + r) * 0.5
   wall(g, a, b, x, -0.2, 1.05, c.wall, 'cement', base * 0.44, base * 0.79)
@@ -220,17 +221,12 @@ export function stationWalls(
     g.beam(a, b, x, 1.03, 0.22, 0.14, steel)
     return
   }
-  const shade = c.motif === 'mosaic' || c.motif === 'comic' || c.motif === 'bands' ? '#ffffff' : c.wall
+  const shade = c.motif === 'comic' || c.motif === 'bands' ? '#ffffff' : c.wall
   wall(g, a, b, x, 1.05, 3.85, shade, c.motif, base * 0.64, base * 1.15)
   wall(g, a, b, x, 3.85, top, c.wall, 'cement', base * 0.71, base * 0.32)
   const lip = x - side * 0.08
-  if (!palais) {
-    g.strip(a, b, lip, 3.85, lip, 4.07, c.accent, l, r)
-    g.beam(a, b, lip, 4.07, 0.2, 0.11, ivory, 1.5)
-  } else {
-    g.strip(a, b, lip, 3.72, lip, 4.73, '#ffe9bd', 1.45, 1.45, 'porcelain')
-    g.beam(a, b, lip, 3.55, 0.27, 0.15, '#866855')
-  }
+  g.strip(a, b, lip, 3.85, lip, 4.07, c.accent, l, r)
+  g.beam(a, b, lip, 4.07, 0.2, 0.11, ivory, 1.5)
   if (Math.abs(s - c.s) < c.half - 6 && c.motif === 'brick')
     g.strip(a, b, lip, 1.34, lip, 1.7, '#e5e2d8')
 }
@@ -247,8 +243,7 @@ export function platform(
 ) {
   const y = platformY(c),
     w = width(c),
-    street = c.canopy === 'street',
-    palais = c.canopy === 'capital'
+    street = c.canopy === 'street'
   for (const x of platformCenters(c)) {
     const short = street && Math.abs(s - c.s) > 9
     const light = inside ? 0.92 : short ? 1.12 : 0.9
@@ -274,7 +269,7 @@ export function platform(
         )
         g.strip(a, b, edge, y - 0.16, edge, y - 0.04, '#dbd3bc', l, r)
       }
-      if (short || palais) continue
+      if (short) continue
       const roof = street ? 3.3 : 4.57
       g.strip(
         a,
@@ -312,45 +307,6 @@ function seat(g: Batch, f: Frame, x: number, y: number, d: number) {
   }
 }
 
-function capitals(g: Batch, f: Frame) {
-  g.box(f, 0, 0.78, 0, 0.86, 3.52, 0.86, '#fff0cf')
-  g.box(f, 0, 3.65, 0, 1.2, 0.62, 1.2, '#d7aa5d')
-  for (let i = 0; i < 4; i++) {
-    const a = placeCorner(i, 0.53, 4.1),
-      b = placeCorner(i + 1, 0.53, 4.1),
-      c = placeCorner(i + 1, 2.55, 6.52),
-      d = placeCorner(i, 2.55, 6.52)
-    g.quad(a, b, c, d, ivory, 1.86, 0.97, 'porcelain')
-  }
-  function placeCorner(i: number, r: number, y: number) {
-    return point(f, i % 4 < 2 ? -r : r, y, (i + 1) % 4 < 2 ? r : -r)
-  }
-  for (const side of sides) {
-    const pole = offset(f, side * 1.05)
-    g.box(pole, 0, 0.78, 0, 0.08, 2.15, 0.08, '#be3b21')
-    g.lathe(
-      pole,
-      [
-        [2.9, 0.13],
-        [3.17, 0.33],
-        [3.45, 0.15],
-        [3.49, 0],
-      ],
-      '#fff9e6',
-      8,
-    )
-    g.lathe(
-      pole,
-      [
-        [3.12, 0.34],
-        [3.22, 0.34],
-      ],
-      '#c63f30',
-      8,
-    )
-  }
-}
-
 export function furniture(g: Batch, f: Frame, c: Stop, idx: number, d: number) {
   const y = platformY(c)
   const street = c.canopy === 'street'
@@ -358,34 +314,31 @@ export function furniture(g: Batch, f: Frame, c: Stop, idx: number, d: number) {
     const shift = c.island ? 0 : Math.sign(x) * 0.77
     const pole = x + shift
     if (street && Math.abs(d) > 9) continue
-    if (c.canopy === 'capital') capitals(g, offset(f, pole))
-    else {
-      const round = ['Parc', 'Gilly', 'Janson', 'Samaritaine'].includes(c.name)
-      const w = c.canopy === 'truss' ? 0.22 : street ? 0.12 : 0.35
-      const top = street ? 3.27 : 4.54
-      const paint = round || c.canopy === 'truss' || street ? c.accent : '#bfb7aa'
-      if (round)
-        g.lathe(
-          offset(f, pole),
-          [
-            [y, 0.34, 0.54],
-            [y + 0.2, 0.32, 0.78],
-            [top, 0.32, 1.23],
-          ],
-          paint,
-          12,
-        )
-      else g.box(f, pole, y, 0, w, top - y, w, paint)
-      g.box(f, pole, y, 0, w + 0.18, 0.22, w + 0.18, steel)
-      g.box(f, pole, top - 0.12, 0, width(c) * 2, 0.1, 0.14, c.accent)
-      if (!street) {
-        g.box(f, pole, y + 0.98, 0, w + 0.03, 0.13, w + 0.03, c.accent)
-        g.box(f, pole, y + 1.12, 0, w + 0.032, 0.045, w + 0.032, ivory)
-      }
+    const round = ['Parc', 'Gilly', 'Janson', 'Samaritaine'].includes(c.name)
+    const w = c.canopy === 'truss' ? 0.22 : street ? 0.12 : 0.35
+    const top = street ? 3.27 : 4.54
+    const paint = round || c.canopy === 'truss' || street ? c.accent : '#bfb7aa'
+    if (round)
+      g.lathe(
+        offset(f, pole),
+        [
+          [y, 0.34, 0.54],
+          [y + 0.2, 0.32, 0.78],
+          [top, 0.32, 1.23],
+        ],
+        paint,
+        12,
+      )
+    else g.box(f, pole, y, 0, w, top - y, w, paint)
+    g.box(f, pole, y, 0, w + 0.18, 0.22, w + 0.18, steel)
+    g.box(f, pole, top - 0.12, 0, width(c) * 2, 0.1, 0.14, c.accent)
+    if (!street) {
+      g.box(f, pole, y + 0.98, 0, w + 0.03, 0.13, w + 0.03, c.accent)
+      g.box(f, pole, y + 1.12, 0, w + 0.032, 0.045, w + 0.032, ivory)
     }
     if (idx % 2 === 0 && d < c.half - (c.island ? 10 : 7))
       seat(g, f, pole - (x > 0 ? 0.59 : -0.59), y, 2.64)
-    if (idx % 3 === 0 && !street && c.canopy !== 'capital') {
+    if (idx % 3 === 0 && !street) {
       g.box(f, pole - 0.48, y, 0, 0.44, 1.61, 0.39, '#204474')
       g.box(f, pole - 0.48, y + 1.38, 0, 0.49, 0.3, 0.44, '#ffd12e')
       g.box(f, pole - 0.48, y + 0.84, -0.205, 0.34, 0.4, 0.04, '#111f37')
@@ -414,10 +367,10 @@ export function archPoint(f: Frame, c: Stop, i: number) {
   return canopyPoint(offset(f, -gap * 0.5), radius, i)
 }
 export function spanRoof(g: Batch, f: Frame, c: Stop) {
-  if (c.canopy !== 'truss' && c.canopy !== 'arch' && c.canopy !== 'capital') return
+  if (c.canopy !== 'truss' && c.canopy !== 'arch') return
   const r = c.island ? islandSpacing / 2 + 2.75 : regularSpacing / 2 + 4.8
   const center = offset(f, -(c.island ? islandSpacing : regularSpacing) / 2)
-  const h = c.canopy === 'capital' ? 6.62 : c.canopy === 'arch' ? 4.21 : 5.55
+  const h = c.canopy === 'arch' ? 4.21 : 5.55
   for (const i of sides) {
     g.box(center, i * (r - 0.11), -0.1, 0, 0.35, h + 0.1, 0.78, c.canopy === 'arch' ? steel : '#c6bda8')
     g.box(center, i * (r - 0.26), 1.27, 0, 0.16, 0.29, 0.88, c.accent)
@@ -426,7 +379,7 @@ export function spanRoof(g: Batch, f: Frame, c: Stop) {
     for (let i = 0; i < 12; i++) g.rod(archPoint(f, c, i), archPoint(f, c, i + 1), 0.101, steel, 5)
     return
   }
-  g.box(center, 0, h - 0.23, 0, 2 * r, 0.18, 0.24, c.canopy === 'capital' ? '#a48349' : c.accent)
+  g.box(center, 0, h - 0.23, 0, 2 * r, 0.18, 0.24, c.accent)
   if (c.canopy !== 'truss') return
   g.box(center, 0, h - 0.58, 0, 2 * r, 0.085, 0.12, '#ba813e')
   for (let i = 0; i < 22; i++) {
@@ -447,6 +400,21 @@ export function platformEnd(g: Batch, f: Frame, c: Stop, exit: boolean) {
   const y = platformY(c)
   for (const x of platformCenters(c)) {
     g.box(f, x, -0.18, 0, 2 * width(c), y + 0.18, 0.14, '#5d6164')
+    if (c.piges) {
+      if ((exit ? 1 : -1) === -c.piges.west) {
+        const east = offset(f, x)
+        const b = c.piges.west > 0 ? { ...east, sin: -east.sin, cos: -east.cos } : east
+        for (const d of sides) {
+          g.box(b, d * 1.63, y, -1.7, 0.164, 0.96, 5.17, steel)
+          g.box(b, d * 1.63, y + 0.96, -1.7, 0.19, 0.075, 5.17, '#bfc9c7')
+        }
+        g.box(b, 0, y, -4.18, 3.31, 0.91, 0.17, '#617c88')
+        g.box(b, 0, y + 0.016, -1.91, 3.2, 0.02, 4.32, '#333c4b')
+        for (let k = 0; k < 8; k++)
+          g.box(b, 0, y + 0.04, -k * 0.282, 3.02, 0.024, 0.23, '#d1d1cb', 0.89 - 0.093 * k)
+      }
+      continue
+    }
     if (!exit || !c.island || c.canopy === 'shelter') continue
     const middle = offset(f, x)
     const w = 1.04
@@ -492,7 +460,7 @@ export function nameboards(g: Batch, f: Frame, c: Stop, boards: Board[]) {
   const b = c.left ? -(c.island ? islandSpacing : regularSpacing) - anchor : anchor
   g.box(f, b, y - w * 0.1, 0, w + 0.11, w * 0.2 + 0.04, 0.12, steel)
   for (const x of [-0.32, 0.32]) {
-    const height = c.canopy === 'capital' ? 6.52 : 4.51
+    const height = 4.51
     if (street) g.box(f, b + w * x, 0.34, 0, 0.065, y - 0.5, 0.065, steel)
     else g.box(f, b + w * x, y + w * 0.1, 0, 0.043, height - y - w * 0.1, 0.058, steel)
   }
@@ -508,7 +476,7 @@ export function nameboards(g: Batch, f: Frame, c: Stop, boards: Board[]) {
     const d = 3.53
     const h = 2.42
     g.box(f, x, h - d * 0.11, 0, 0.13, d * 0.22, d + 0.08, steel)
-    if (c.canopy !== 'capital' && c.canopy !== 'slab')
+    if (c.canopy !== 'slab')
       for (const z of [-d * 0.4, d * 0.4]) g.box(f, x, -0.16, z, 0.071, h, 0.085, steel)
     boards.push({
       index: c.index,

@@ -10,6 +10,8 @@ import {
   point,
   sightDistance,
 } from '../client/cab/path'
+import { hallFrame } from '../client/cab/hall'
+import { stationPlans } from '../client/cab/stations'
 import { makeSection, sectionLength } from '../client/cab/track'
 import { indexScene, neighborhood } from '../client/cab/scenery'
 import { buildRails, underground, railOffset, rideDisplay } from '../client/map/railNetwork'
@@ -162,6 +164,18 @@ describe('Vue du conducteur', () => {
       expect(mesh.geometry.attributes.position.count).toBeLessThan(40000)
       for (const b of boards) {
         if (!b.turn) signs.add(b.index)
+        if (b.face !== undefined) {
+          const c = stationPlans(route)[b.index]
+          expect(c.hall).toBeDefined()
+          expect(i).toBe(Math.floor(c.s / sectionLength))
+          const f = hallFrame(frame(route, c.s), c.hall!.gap)
+          const u = b.at.x - f.x,
+            v = b.at.z - f.z
+          expect(Math.abs(u * f.cos + v * f.sin)).toBeLessThan(0.01)
+          expect(Math.abs(u * f.sin - v * f.cos)).toBeLessThanOrEqual(c.half + 0.01)
+          expect(Math.abs(b.x)).toBeLessThan(16)
+          continue
+        }
         const s = route.offsets[b.index]
         const d = Math.min(
           ...[s - 20, s + 12].map((m) => {

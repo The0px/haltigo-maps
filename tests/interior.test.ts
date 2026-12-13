@@ -147,7 +147,7 @@ describe('Quais et voies', () => {
         const gap = trackGap(cab, stations, stop.s)
         if (['Gilly', 'Gazomètre', 'Samaritaine'].includes(stop.name))
           expect(gap).toBeCloseTo(-islandSpacing)
-        if (['Piges', 'Palais', 'Leernes'].includes(stop.name)) expect(gap).toBeCloseTo(islandSpacing)
+        if (['Piges', 'Leernes'].includes(stop.name)) expect(gap).toBeCloseTo(islandSpacing)
         if (['Coron du Berger', 'Route de Thuin', 'Léopold', 'City Nord'].includes(stop.name))
           expect(gap).toBe(0)
       }
@@ -159,8 +159,9 @@ describe('Quais et voies', () => {
     }
   })
   test('les stations du M2 ont leur propre architecture et les quais laissent la voie libre', () => {
-    expect(station('Waterloo').motif).toBe('mosaic')
-    expect(station('Palais').canopy).toBe('capital')
+    expect(station('Waterloo').hall?.tracks).toBe(2)
+    expect(station('Waterloo').island).toBe(true)
+    expect(station('Palais').hall?.tracks).toBe(4)
     expect(station('Piges').canopy).toBe('arch')
     expect(station('Leernes').canopy).toBe('truss')
     expect(station('Fontaine').accent).not.toBe(station('Leernes').accent)
@@ -170,7 +171,7 @@ describe('Quais et voies', () => {
         const gap = spacing([stop], stop.s)
         const centers = platformCenters(stop)
         expect(centers.length).toBe(stop.island ? 1 : 2)
-        expect(gap).toBe(stop.island ? islandSpacing : regularSpacing)
+        expect(gap).toBeCloseTo(stop.hall?.gap ?? (stop.island ? islandSpacing : regularSpacing))
         for (const x of centers) expect(Math.min(Math.abs(x), Math.abs(x + gap))).toBeGreaterThan(2.5)
       }
   })
@@ -178,10 +179,10 @@ describe('Quais et voies', () => {
     for (const stop of [station('Palais'), station('Tirou')]) {
       const offset = stop.island ? spacing : laneEdge
       const peak = offset([stop], stop.s)
-      const base = offset([stop], stop.s + stop.half + 70)
+      const base = offset([stop], stop.s + stop.half + 100)
       expect(peak).toBeGreaterThan(base + 2)
       let previous = peak
-      for (let d = 0; d <= 70; d++) {
+      for (let d = 0; d <= 100; d++) {
         const right = offset([stop], stop.s + stop.half + d)
         const left = offset([stop], stop.s - stop.half - d)
         expect(right).toBeCloseTo(left, 4)

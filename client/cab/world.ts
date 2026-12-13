@@ -1,5 +1,4 @@
 import {
-  CanvasTexture,
   Color,
   Fog,
   Group,
@@ -8,51 +7,19 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
-  SRGBColorSpace,
   WebGLRenderer,
 } from 'three'
 import { renderScale } from '../render'
-import { color } from '../../shared/metro'
 import { clamp } from '../../shared/geo'
 import { railOffset, type Rail } from '../map/railNetwork'
-import { cameraView, point, sightDistance } from './path'
-import { makeSection, sectionLength, type Board } from './track'
+import { cameraView, sightDistance } from './path'
+import { makeSection, sectionLength } from './track'
 import { cabRoute, trackLimit } from './alignment'
 import { loadScenery, neighborhood } from './scenery'
 import { cabPaint } from './materials'
 import { tramInterior, type Readout } from './instruments'
 import { landscape } from './landscape'
-
-function stationMaterial(line: string, title: string) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 1024
-  canvas.height = 192
-  const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#fff9e9'
-  ctx.fillRect(0, 0, canvas.width, 192)
-  ctx.fillStyle = color(line)
-  ctx.fillRect(0, 0, 206, 192)
-  ctx.fillStyle = '#273b57'
-  ctx.fillRect(206, 181, 818, 11)
-  ctx.fillStyle = line === 'M3' ? '#11223d' : '#fff'
-  ctx.font = '800 95px Inter, sans-serif'
-  ctx.textAlign = 'center'
-  ctx.fillText(line, 103, 129, 174)
-  ctx.fillStyle = '#1b293e'
-  ctx.font = '680 87px Inter, sans-serif'
-  ctx.fillText(title.toLocaleUpperCase('fr-BE'), 614, 120, 765)
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  texture.anisotropy = 4
-  return new MeshBasicMaterial({ map: texture })
-}
-function stationBoard(spec: Board, material: MeshBasicMaterial) {
-  const { at, x, y, width, turn } = spec
-  const mesh = new Mesh(new PlaneGeometry(width, (width * 192) / 1024), material)
-  mesh.position.set(...point(at, x, y, -0.078))
-  mesh.rotation.y = -Math.atan2(at.sin, at.cos) + turn
-  return mesh
-}
+import { displayGroup, type PlatformTime } from './signs'
 
 function dispose(group: Group | Mesh, surfaces: MeshBasicMaterial) {
   group.removeFromParent()
@@ -72,7 +39,8 @@ function dispose(group: Group | Mesh, surfaces: MeshBasicMaterial) {
 export function cabWorld(
   canvas: HTMLCanvasElement,
   route: Rail,
-  stations: string[],
+  platformTime: () => PlatformTime,
+  preview: boolean,
   refresh: () => void,
   noCity: () => void,
 ) {
@@ -95,7 +63,7 @@ export function cabWorld(
   const buildings = new Group()
   scene.add(floor, buildings, cab.root, terrain.mesh)
   let town: ReturnType<typeof neighborhood> | undefined
-  const sections = new Map<number, Group>()
+  const sections = new Map<number, { group: Group; screens?: ReturnType<typeof displayGroup> }>()
   const blocks = new Map<number, { detail: boolean; mesh: Mesh }>()
   let requested = false,
     closed = false
@@ -161,7 +129,7 @@ export function cabWorld(
       previousEnd = end
       for (const [id, chunk] of sections)
         if (id < current - 1 || id > end) {
-          dispose(chunk, surfaces)
+          dispose(chunk.group, surfaces)
           sections.delete(id)
         }
       trackQueue = []
@@ -178,16 +146,9 @@ export function cabWorld(
       const part = new Group()
       const { mesh, boards } = makeSection(rail, id, surfaces)
       part.add(mesh)
-      const names = new Map<number, MeshBasicMaterial>()
-      for (const board of boards) {
-        let material = names.get(board.index)
-        if (!material) {
-          material = stationMaterial(rail.line, stations[board.index])
-          names.set(board.index, material)
-        }
-        part.add(stationBoard(board, material))
-      }
-      sections.set(id, part)
+      const screens = boards.length ? displayGroup(boards, platformTime(), preview) : undefined
+      if (screens) part.add(...screens.meshes)
+      sections.set(id, { group: part, screens })
       scene.add(part)
       part.updateMatrixWorld(true)
     }
@@ -218,6 +179,8 @@ export function cabWorld(
         mesh.updateMatrixWorld(true)
       }
     }
+    const info = platformTime()
+    for (const { screens } of sections.values()) screens?.refresh(info)
     renderer.render(scene, camera)
     return trackQueue.length > 0 || (sight.prepareTown && queue.length > 0)
   }
@@ -237,7 +200,7 @@ export function cabWorld(
     resize,
     dispose() {
       closed = true
-      for (const chunk of sections.values()) dispose(chunk, surfaces)
+      for (const chunk of sections.values()) dispose(chunk.group, surfaces)
       for (const { mesh } of blocks.values()) dispose(mesh, surfaces)
       dispose(floor, surfaces)
       dispose(cab.root, surfaces)

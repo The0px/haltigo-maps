@@ -264,7 +264,7 @@ export function MetroMap(props: Props) {
         zoom: startZoom(holder.current!, current.current),
         ...mapView(settings.threeD),
         minZoom: 9,
-        maxZoom: 19,
+        maxZoom: 21.3,
         maxPitch: 70,
         attributionControl: false,
         trackResize: false,

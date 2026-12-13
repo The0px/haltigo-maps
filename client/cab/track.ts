@@ -3,11 +3,16 @@ import { clamp } from '../../shared/geo'
 import { underground, type Rail } from '../map/railNetwork'
 import { Batch } from '../city/batch'
 import { atProvidence, parapet } from '../city/viaduct'
+import { atPigesMouth, openJunction, pigesJunction } from '../city/piges'
 import { offset, point, type Frame } from '../city/space'
 import { bridge, frame } from './path'
 import { trackLimit } from './alignment'
+import { buildHall } from './hall'
+import { palais } from './palais'
+import { waterloo } from './waterloo'
 import {
   archPoint,
+  halls,
   furniture,
   laneEdge,
   nameboards,
@@ -69,7 +74,6 @@ function rails(g: Batch, a: Frame, b: Frame, tunnel: boolean, street: boolean, l
 function portal(g: Batch, tracks: Pair, stop: Stop | undefined, interior: boolean, gap: number) {
   const center = offset(tracks[0], -gap * 0.5)
   const half = stop && !stop.island ? 4.9 : 2.86
-  const raised = stop?.canopy === 'capital'
   for (const [i, t] of tracks.entries()) {
     const side = i === 0 ? 1 : -1
     const width = interior ? Math.max(0.14, half - 2.86) : 0.95
@@ -99,10 +103,10 @@ function portal(g: Batch, tracks: Pair, stop: Stop | undefined, interior: boolea
       }
     }
   }
-  if (!interior || raised) {
+  if (!interior) {
     const w = 2 * half + gap + 1.92
     g.box(center, 0, 5.62, 0, w, 1.16, 0.54, '#8e8881')
-    g.box(center, 0, 6.75, 0, w + 0.2, 0.19, 0.68, raised ? '#b18a4d' : '#ccccc0')
+    g.box(center, 0, 6.75, 0, w + 0.2, 0.19, 0.68, '#ccccc0')
     g.box(center, 0, 5.75, -0.29, 1.35, 0.22, 0.11, '#ffcf36')
   }
 }
@@ -143,9 +147,17 @@ function infrastructure(
     }
     g.box(f, -gap * 0.5, 5.45, 0, gap + 3.62, 0.19, 0.22, '#363742')
   } else if (deck) {
-    for (const [i, t] of tracks.entries()) g.box(t, i ? -2.52 : 2.52, 0.23, 0, 0.12, 1.08, 0.12, steel)
+    for (const [i, t] of tracks.entries())
+      if (!openJunction(t, i ? -2.52 : 2.52))
+        g.box(t, i ? -2.52 : 2.52, 0.23, 0, 0.12, 1.08, 0.12, steel)
   }
   if (idx % 4) return
+  if (
+    !tunnel &&
+    deck &&
+    (openJunction(tracks[0], 2.47) || openJunction(tracks[1], -2.47) || atPigesMouth(f))
+  )
+    return
   if (!tunnel && (!stop || stop.canopy === 'street' || stop.canopy === 'shelter')) {
     if (stop) {
       for (const [i, t] of tracks.entries()) {
@@ -288,13 +300,13 @@ function viaduct(g: Batch, from: Pair, to: Pair, stop: boolean, s: number, t: nu
       continue
     }
     g.strip(a, b, side * 2.87, -0.91, side * 2.87, -0.16, '#aba8a0')
-    if (stop) continue
+    if (stop || openJunction(a, x)) continue
     g.beam(a, b, x, -0.19, 0.4, 0.55, '#a8a095')
     for (const y of [0.65, 0.95, 1.28]) g.beam(a, b, x, y, 0.095, 0.08, '#586474')
   }
 }
 function cover(g: Batch, from: Pair, to: Pair, stop: Stop | undefined, l: number, r: number) {
-  const h = stop?.canopy === 'capital' ? 6.62 : 5.63
+  const h = 5.63
   const x = stop ? (stop.island ? 2.75 : 4.85) : 1.83
   g.quad(
     point(from[0], x, h),
@@ -318,6 +330,17 @@ function buffer(g: Batch, f: Frame) {
 }
 const sidesOfTrack = [-1, 1]
 
+// The two outside tracks leave Palais beside the active tracks before
+// merging into the junctions. Keep walls, poles and wires outside them.
+export function bypassOffset(palais: Stop | undefined, s: number) {
+  if (!palais) return 0
+  const v = clamp(1 - (Math.abs(s - palais.s) - palais.half - 3) / 38, 0, 1)
+  return halls.Palais.bypass * v * v * (3 - 2 * v)
+}
+function widen(pair: Pair, d: number): Pair {
+  return d > 0 ? [offset(pair[0], d), offset(pair[1], -d)] : pair
+}
+
 export function makeSection(rail: Rail, index: number, material?: MeshBasicMaterial) {
   const g = new Batch(),
     boards: Board[] = []
@@ -325,7 +348,13 @@ export function makeSection(rail: Rail, index: number, material?: MeshBasicMater
     limit = trackLimit(rail),
     end = Math.min(start + sectionLength, limit)
   if (start >= end) return { mesh: g.finish(material), boards }
-  const stops = stationPlans(rail).filter((c) => c.s + c.half + 66 >= start && c.s - c.half - 66 <= end)
+  const stops = stationPlans(rail).filter(
+    (c) =>
+      c.s + c.half + 100 + (c.piges?.extension ?? 0) >= start &&
+      c.s - c.half - 100 - (c.piges?.extension ?? 0) <= end,
+  )
+  const junction = stops.find((c) => c.hall === halls.Palais)
+  const extra = (s: number) => bypassOffset(junction, s)
   const at = (s: number) => stops.find((c) => Math.abs(s - c.s) <= c.half)
   const inside = (s: number) => underground(rail, clamp(s, 0, rail.path.total))
   const gap = (s: number) => trackGap(rail, stops, s)
@@ -336,18 +365,34 @@ export function makeSection(rail: Rail, index: number, material?: MeshBasicMater
   const boundaries = [...(rail.tunnels ?? []), ...(rail.bridges ?? [])].flat()
   for (const s of boundaries) if (start < s && s < end) cuts.add(s)
   for (const s of (rail.tunnels ?? []).flat())
-    if (s >= start && s < end && s > 0 && s < rail.path.total)
-      portal(g, tracks(s), at(s), false, Math.abs(gap(s)))
+    if (
+      s >= start &&
+      s < end &&
+      s > 0 &&
+      s < rail.path.total &&
+      !(rail.cab && rail.line === 'M2' && atPigesMouth(frame(rail, s)))
+    )
+      portal(g, widen(tracks(s), extra(s)), at(s), false, Math.abs(gap(s)) + 2 * extra(s))
   for (const stop of stops) {
     const { s, half } = stop
+    if (stop.piges && (rail.line === 'M2' || rail.line === 'M3')) {
+      const fork = s + stop.piges.west * 82
+      if (fork >= start && fork < end) pigesJunction(g, rail.line)
+    }
+    if (stop.hall && s >= start && s < end) {
+      const hall = buildHall(g, frame(rail, s), stop, boards)
+      if (stop.name === 'Palais') palais(hall)
+      else waterloo(hall)
+    }
     for (const t of [s - half, s + half]) {
-      if (t >= start && t < end) {
+      if (!stop.hall && t >= start && t < end) {
         const f = tracks(t)
         if (inside(t)) portal(g, f, stop, true, Math.abs(gap(t)))
         platformEnd(g, f[0], stop, t > s)
       }
       if (t > start && t < end) cuts.add(t)
     }
+    if (stop.hall) continue
     const signs = [s - Math.min(20, half - 1), s + Math.min(12, half - 1)]
     if (half > 53) signs.push(s - half + 12, s + half - 12)
     for (const t of signs) if (t >= start && t < end) nameboards(g, tracks(t)[0], stop, boards)
@@ -365,14 +410,16 @@ export function makeSection(rail: Rail, index: number, material?: MeshBasicMater
       tunnel ? (stop ? 0.87 + 0.19 * lighting(p) : lighting(p)) : stop ? 0.86 : 1.07
     const l = intensity(last),
       r = intensity(m)
+    const outerA = widen(a, extra(last)),
+      outerB = widen(b, extra(m))
     const width = stop && !stop.island ? 4.94 : 2.86
     const edgeA = street ? laneEdge(stops, last) : 0,
       edgeB = street ? laneEdge(stops, m) : 0
     g.quad(
-      point(a[0], width, -0.164),
-      point(a[1], -width, -0.164),
-      point(b[1], -width, -0.164),
-      point(b[0], width, -0.164),
+      point(outerA[0], width, -0.164),
+      point(outerA[1], -width, -0.164),
+      point(outerB[1], -width, -0.164),
+      point(outerB[0], width, -0.164),
       tunnel ? '#5e5955' : '#b6a996',
       l,
       r,
@@ -384,8 +431,21 @@ export function makeSection(rail: Rail, index: number, material?: MeshBasicMater
       if (street) road(g, a[i], b[i], side, edgeA, edgeB)
       else if (!tunnel && rail.line === 'M2' && a[i].x < -4220 && a[i].x > -9540 && a[i].y < 0.72)
         cutting(g, a[i], b[i], side)
+      if (stop?.hall) continue
+      if (outerA !== a || outerB !== b) {
+        for (const x of [-0.5, 0.5]) {
+          g.strip(outerA[i], outerB[i], x - 0.07, -0.012, x + 0.07, -0.012, '#765546', l, r)
+          g.strip(outerA[i], outerB[i], x - 0.05, 0.088, x + 0.05, 0.088, '#ebebef', l, r)
+        }
+        g.strip(outerA[i], outerB[i], -0.015, 4.92, 0.015, 4.94, steel)
+      }
       if (stop) stationWalls(g, a[i], b[i], stop, side, s, tunnel, l, r)
-      else if (tunnel) tunnelSide(g, a[i], b[i], side, l, r)
+      else if (tunnel) tunnelSide(g, outerA[i], outerB[i], side, l, r)
+    }
+    if (stop?.hall) {
+      a = b
+      last = m
+      continue
     }
     if (stop?.canopy === 'arch' && !tunnel) {
       for (let i = 0; i < 12; i++)
@@ -399,9 +459,9 @@ export function makeSection(rail: Rail, index: number, material?: MeshBasicMater
           0.87,
           'grille',
         )
-    } else if (tunnel || stop?.canopy === 'truss') cover(g, a, b, stop, l, r)
+    } else if (tunnel || stop?.canopy === 'truss') cover(g, outerA, outerB, stop, l, r)
     if (stop) platform(g, a[0], b[0], stop, s, tunnel, l, r)
-    if (deck) viaduct(g, a, b, !!stop, last, m)
+    if (deck) viaduct(g, outerA, outerB, !!stop, last, m)
     a = b
     last = m
   }
@@ -450,8 +510,30 @@ export function makeSection(rail: Rail, index: number, material?: MeshBasicMater
             l,
           )
       }
-    if (j % 8 === 0)
-      infrastructure(g, t, Math.abs(gap(s)), Math.round(s / 6), tunnel, deck, stop, s, street)
+    const spread = stop?.hall ? 0 : extra(s)
+    const outer = widen(t, spread)
+    if (spread > 0.45)
+      for (const side of outer)
+        g.quad(
+          point(side, -0.99, -0.058, -0.101),
+          point(side, 0.99, -0.058, -0.101),
+          point(side, 0.99, -0.058, 0.101),
+          point(side, -0.99, -0.058, 0.101),
+          '#8f827b',
+          lit,
+        )
+    if (j % 8 === 0 && !stop?.hall)
+      infrastructure(
+        g,
+        outer,
+        Math.abs(gap(s)) + spread * 2,
+        Math.round(s / 6),
+        tunnel,
+        deck,
+        stop,
+        s,
+        street,
+      )
     if (deck && f.y > 1.1 && j % 32 === 0)
       g.box(f, -Math.abs(gap(s)) * 0.5, -f.y - 0.4, 0, 2.28, f.y, 1.7, '#959e9f')
   }
