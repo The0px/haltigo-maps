@@ -177,6 +177,12 @@ export function About({ tt, now, back, offline }: InfoProps) {
             ? 'Accès Standard. Positions vérifiées environ toutes les 20 secondes, horaires toutes les 30 à 40 secondes et perturbations toutes les 90 à 100 secondes.'
             : 'Accès anonyme avec rafraîchissement limité. Configure la clé personnelle sur le serveur pour un suivi régulier.'}
         </p>
+        <h3>Carte et cabine</h3>
+        <p>
+          Les tunnels et les viaducs proviennent d’OpenStreetMap. La cabine est une reconstitution en 3D.
+          Les quais, la hauteur du terrain et l’apparence des bâtiments sont illustratifs. Le mouvement
+          suit la position disponible ou les horaires en aperçu.
+        </p>
         <h3>Vie privée</h3>
         <p>
           La recherche envoie le texte saisi à ICAR (SPW) et à Photon. Le serveur MyTEC calcule les
@@ -190,6 +196,13 @@ export function About({ tt, now, back, offline }: InfoProps) {
         <p>
           Le suivi GPS à bord se fait dans ton navigateur. Aucune trace GPS n’est enregistrée par MyTEC.
           Tes stations favorites et tes paramètres restent dans ce navigateur.
+        </p>
+        <p>
+          Avec « Écran verrouillé », le serveur garde temporairement l’abonnement aux notifications, la
+          course et les arrêts. Le suivi prend fin à destination, à l’arrêt manuel ou après trois heures
+          au maximum. Les messages sont chiffrés et peuvent afficher le nom des stations sur ton écran
+          verrouillé. Sans signal de la rame, les alertes utilisent les horaires et précisent qu’il
+          s’agit d’une estimation.
         </p>
         <p>
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">

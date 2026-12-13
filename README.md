@@ -26,10 +26,20 @@ Le service Docker Compose `mytec` du projet `perso`, environnement `production`,
 - **Configuration.** Dans les variables d’environnement privées de Dokploy, définir `MYTEC_HOST` (nom de domaine sans protocole), `CF_ACCESS_TEAM_DOMAIN` (domaine de l’équipe en `.cloudflareaccess.com`), `CF_ACCESS_AUD` (audience de l’application Access) et `BMC_API_KEY` (clé Standard). L’image active `MYTEC_MODE=access` et ne démarre pas si la configuration Access est invalide. Les variables de déploiement sont fournies à l’exécution et restent hors de l’image et du dépôt.
 - **Session.** Si le direct se met en pause à l’expiration de la session, choisis **Se reconnecter** puis reviens sur l’onglet du trajet. Les favoris et réglages sont propres au navigateur et à l’adresse utilisée. Ils ne sont pas synchronisés entre la version locale et le site hébergé.
 
+## Installer MyTEC sur Android
+
+1. Ouvre [MyTEC](https://mytec.nxtaigen.com/) dans Chrome et connecte-toi. Dans **Paramètres → Trajets**, touche **Installer MyTEC** puis **Installer**. Si Chrome ne propose pas encore le bouton, utilise le [menu d’installation de Chrome](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=fr). Lance ensuite MyTEC depuis son icône.
+2. Dans **Paramètres → À bord**, active **Notifications**, autorise-les dans Android et vérifie que **Écran verrouillé** est activé. Choisis **Chaque arrêt** ou **Avant et à l’arrivée**. Pour laisser le téléphone se verrouiller automatiquement, désactive **Garder l’écran allumé**.
+3. Touche **Tester écran verrouillé** et verrouille l’écran. Un essai est prévu environ 15 secondes plus tard, sans course active. Rouvre MyTEC et valide avec **Enregistrer**. Si tu ne reçois rien, vérifie les [notifications Android](https://support.google.com/android/answer/9079661?hl=fr) de MyTEC et Chrome, l’affichage sur l’écran verrouillé et ta connexion.
+4. Quand tu montes dans le tram, vérifie le sens, la course et ta station de descente. Touche **Suivre à bord** et attends **Alertes actives · écran verrouillé inclus**. Les alertes commencent au premier arrêt après le départ. Elles s’arrêtent à destination, avec **Terminer le suivi**, ou quand tu quittes volontairement le suivi. En cas de fermeture du navigateur, tu peux reprendre la course depuis l’accueil ou y arrêter les alertes avec la croix.
+
+MyTEC est une application web installable. Le direct et les alertes à distance nécessitent Internet. Les données privées restent soumises à Cloudflare Access. Une perte de connexion peut retarder ou empêcher une alerte. Si la session expire, reconnecte-toi pour retrouver la carte. Un suivi déjà enregistré sur le VPS continue sans onglet ouvert.
+
 ## Sur téléphone
 
 - **Itinéraire** ouvre le formulaire en plein écran. Pour arriver à une heure précise, choisis **Arrivée**, puis **Aujourd’hui**, **Demain** ou **Autre date**. Le calcul inclut la marche jusqu’à destination.
 - **Horaires** affiche les départs de la station sélectionnée. Touche son nom pour changer de station, puis **Filtres** pour choisir la ligne, le jour ou le sens. La flèche de retour te ramène au même endroit dans la liste.
+- Pince la carte avec deux doigts pour zoomer, y compris depuis un nom de station ou une rame. Le zoom de lecture reste disponible dans les autres panneaux.
 - **Carte** affiche le tracé. Touche le résumé en bas pour retrouver les détails. Déplie une étape à pied et choisis **Voir le chemin sur la carte** pour cadrer cette portion seule.
 - **Arrêts et suivi** ouvre la liste des stations et les options du trajet. Dans l’aperçu, touche un arrêt pour voir la rame à cet endroit. En direct, la carte indique la source de la position et l’arrêt actuel ou le prochain arrêt.
 - Fais glisser la poignée vers le bas pour agrandir la carte depuis l’accueil, ou vers le haut pour préparer un trajet. Le bouton des calques au-dessus de la localisation regroupe le recentrage, la vue 2D ou 3D et la vue du réseau.
@@ -45,6 +55,13 @@ Le service Docker Compose `mytec` du projet `perso`, environnement `production`,
 - **Explorer la carte.** Clique sur une rame pour voir sa course et choisir où descendre. Les badges avec un point désignent les rames suivies par LETEC. Entre deux relevés, le dessin avance selon la vitesse publiée, au maximum de 300 m, sans dépasser le prochain arrêt. Le suivi des stations utilise les mesures d’origine. Un relevé de plus de 70 secondes est écarté. Si la même position sans cap ni vitesse revient pendant au moins 45 secondes entre deux quais et que l’heure corrigée du prochain passage est dépassée de 15 secondes, MyTEC revient aux horaires et retire le point du badge. Les autres rames sont positionnées par interpolation sur les tracés, avec les corrections horaires disponibles. Les deux caisses pivotent autour du soufflet. Les bogies s’orientent selon la courbure de la voie. Le bouton 2D/3D mémorise la vue choisie. La boussole recentre la carte. Dans **Paramètres → Carte**, tu peux masquer les noms des stations secondaires et désactiver l’aperçu automatique hors service. **Réduire les animations** s’applique aux fenêtres, aux panneaux, à la carte et aux transitions des rames. MyTEC respecte aussi la préférence de ton système.
 - **Revenir au direct.** Le sélecteur d’heure utilise l’heure de Bruxelles. Hors service, un aperçu du prochain matin est proposé. **En direct** revient au présent. Les positions en aperçu proviennent des horaires. Le bouton de lecture anime l’aperçu.
 
+### Voir le trajet depuis la cabine
+
+- Touche une rame sur la carte et choisis **Vue cabine**. Tu suis cette rame sans autoriser la localisation ni démarrer de notifications. Pour passer au suivi personnel, ouvre **Arrêts et suivi** puis **Suivre à bord**.
+- Pour essayer un trajet à l’avance, ouvre une course future dans **Horaires** et choisis **Aperçu en cabine**. Le bouton de vitesse alterne entre ×1, ×4 et ×10. Utilise le curseur, la pause ou les noms d’arrêt. Avec la réduction des animations, lance la lecture manuellement.
+- Pendant un suivi ou un aperçu, **Carte** et **Cabine** changent la vue sans quitter la course. Le bouton d’agrandissement masque le panneau et la même commande le rétablit. La carte passe en mode souterrain sur les tronçons en tunnel. Tu peux conserver la carte claire dans **Paramètres → Carte → Mode souterrain**.
+- La reconstitution 3D suit les courbes et les passages couverts du tracé cartographié. La caméra, les quais, l’éclairage, les hauteurs et l’aspect des bâtiments sont modélisés. Les noms des stations et le sens viennent de la course choisie. Les mentions **Aperçu**, **GPS**, **Tram TEC** ou **Estimation** indiquent la source du déplacement. La cabine peut fonctionner avec un décor partiel en cas de perte de connexion.
+
 ### Essayer Waterloo → Fontaine
 
 1. Choisis les **stations** Waterloo et Fontaine puis la ligne **M2**.
@@ -59,9 +76,9 @@ Le service Docker Compose `mytec` du projet `perso`, environnement `production`,
 
 Si tu as fixé une heure d’arrivée, le suivi à bord rappelle cette limite et estime ton avance ou ton retard à destination, en incluant la marche après le métro. Une correspondance trop courte ou supprimée rend la prévision incertaine.
 
-La position de l’appareil est prioritaire. Si elle est trop ancienne ou trop imprécise, MyTEC peut utiliser la dernière position cohérente de la même course TEC. Le panneau indique la source. Une estimation horaire seule ne déclenche jamais une alerte d’arrêt. Dans **Paramètres → À bord**, tu peux préparer les notifications, les annonces vocales, les rappels pour chaque arrêt ou seulement avant et à l’arrivée, ainsi que le maintien de l’écran allumé. Les réglages effectués pendant un suivi réel valent pour ce trajet. Les demandes d’autorisation de localisation et de notifications dépendent du navigateur.
+La position de l’appareil est prioritaire à l’écran. Si elle est trop ancienne ou trop imprécise, MyTEC peut utiliser une position cohérente de la même course TEC. Le panneau précise la source. Une fois la station de descente confirmée par le GPS ou la rame, le suivi GPS s’arrête. Si le trajet prévoit une correspondance ou un dernier tronçon à pied, tu peux le consulter à l’arrivée.
 
-La précision varie selon l’appareil. Un Mac peut ne fournir qu’une localisation approximative par Wi-Fi. Un tunnel peut couper le GPS et les données de la rame. Les arrêts peuvent alors être manqués. Vérifie les annonces à bord. Garde la page visible, car un onglet en arrière-plan ou un écran verrouillé peut suspendre le suivi et les alertes. Le site demande le maintien de l’écran allumé si le navigateur le permet. Dès qu’une position de l’appareil ou de ta rame confirme la station de descente, le suivi GPS s’arrête. Si le trajet prévoit une correspondance ou un dernier tronçon à pied, tu peux le consulter à l’arrivée.
+L’option **Écran verrouillé** confie les alertes au serveur via [Web Push](https://developer.mozilla.org/en-US/docs/Web/API/Push_API). Il suit la course LETEC, puis utilise les horaires corrigés et le dernier retard connu si la rame cesse d’émettre. Dans ce cas, le message précise **Estimé** ou **Arrivée estimée**. Un arrêt manqué peut être annoncé comme dépassé. La voix et le GPS dépendent de la page visible. Sans l’option à distance, seules les positions GPS ou TEC confirmées déclenchent des alertes locales. En tunnel ou en l’absence de réseau, vérifie les indications à bord.
 
 ## Accès aux données
 
@@ -77,7 +94,9 @@ Le serveur vérifie périodiquement la version de l’archive GTFS et conserve l
 - Le texte de la recherche d’adresse est transmis aux services [ICAR du SPW](https://geoportail.wallonie.be/servicesweb-traitement) et [Photon](https://github.com/komoot/photon). Les coordonnées nécessaires au calcul à pied sont transmises au serveur MyTEC. Il calcule les chemins dans la région de Charleroi avec sa propre copie du réseau de rues. Si le réseau local de rues ne permet pas le calcul, les coordonnées nécessaires sont envoyées à [OSRM, hébergé par FOSSGIS](https://routing.openstreetmap.de/about.html). Les résultats restent temporairement en mémoire sur le serveur. La recherche d’itinéraires à pied est limitée à 60 km des stations.
 - Les durées de marche sont estimées à partir des distances sur les voies piétonnes, avec une allure plus lente dans les escaliers. Les travaux, les accès fermés et les chemins privés peuvent être mal renseignés. Le détail de marche précise si le chemin commence ou se termine à plus de 30 m du point choisi. Si un tracé détaillé manque après le calcul des durées, les horaires et le reste du trajet restent visibles.
 - Les voies visibles utilisent les courbes d’OpenStreetMap lorsque le parcours correspond aux stations et au sens publiés par le TEC. Un trajet inconnu utilise la trace GTFS. Les rames sont agrandies selon le zoom et leur articulation est une simulation. Un relevé cohérent proche de la voie est replacé dessus pour le dessin. Une position incohérente ou trop éloignée est affichée telle quelle. Les mesures GPS utilisées pour le suivi des arrêts restent inchangées.
-- Le suivi à bord est calculé dans le navigateur. [OpenFreeMap](https://openfreemap.org/) reçoit les requêtes des tuiles des zones consultées. Les indications de marche dépendent des chemins cartographiés et peuvent s’arrêter à proximité d’une entrée de station.
+- Les coordonnées GPS du suivi à bord restent dans le navigateur. Les alertes à distance transmettent au serveur l’abonnement Web Push, la course, les indices des arrêts, le mode d’alerte et un identifiant aléatoire. Le téléphone peut confirmer un numéro d’arrêt pour éviter les doublons. Le service de notification du navigateur reçoit les messages chiffrés. Une notification peut révéler le nom de ta station sur l’écran verrouillé selon tes réglages Android.
+- Le serveur conserve la paire de clés VAPID dans `.cache/push.sqlite` sur le volume privé `mytec-data`. Il y conserve les abonnements actifs jusqu’à la fin du suivi ou son expiration, au plus trois heures après activation et au plus trente minutes après l’arrivée prévue lors de l’inscription. Un seul suivi est actif par abonnement. Une notification d’essai expire en une minute. La clé privée reste sur le serveur qui l’a générée. Le Mac et le VPS ont des clés distinctes.
+- [OpenFreeMap](https://openfreemap.org/) reçoit les requêtes des tuiles des zones consultées. Les indications de marche dépendent des chemins cartographiés et peuvent s’arrêter à proximité d’une entrée de station.
 - Certaines perturbations décrites uniquement en texte demandent de consulter l’avis LETEC. Les courses identifiées comme supprimées et les arrêts signalés non desservis sont exclus du calcul.
 
 ## Développement
@@ -94,19 +113,22 @@ L’interface utilise React, MapLibre GL et Three.js. Le serveur Bun extrait le 
 
 ### Actualiser les rues et les voies
 
-Les deux extraits cartographiques sont fournis. Le lancement ordinaire utilise uniquement Bun. Pour les régénérer, télécharge [l’extrait francophone de Wallonie](https://download.openstreetmap.fr/extracts/europe/belgium/wallonia_french_community.osm.pbf) dans `.cache/wallonie.osm.pbf`. Utilise ensuite [uv](https://docs.astral.sh/uv/) pour exécuter l’importateur hors ligne avec le paquet Python pyosmium.
+Les trois extraits cartographiques sont fournis. Le lancement ordinaire utilise uniquement Bun. Pour les régénérer, télécharge [l’extrait francophone de Wallonie](https://download.openstreetmap.fr/extracts/europe/belgium/wallonia_french_community.osm.pbf) dans `.cache/wallonie.osm.pbf`. Utilise ensuite [uv](https://docs.astral.sh/uv/) pour exécuter l’importateur hors ligne avec le paquet Python pyosmium.
 
 ```sh
 uv run --no-project --with osmium==4.4.0 python server/extract_osm.py .cache/wallonie.osm.pbf
+uv run --no-project --with osmium==4.4.0 python server/extract_scenery.py .cache/wallonie.osm.pbf
 bun run check
 ```
 
-Le script extrait les itinéraires ferroviaires M2, M3 et M4 dans les deux sens et les chemins piétons entre 4,17° et 4,62° E et entre 50,33° et 50,55° N. Il exclut notamment les autoroutes, les voies interdites aux piétons et les tronçons isolés. Le calcul conserve les identifiants distincts des intersections et les sens uniques piétons. Vérifie les relations dans le script si le réseau change. Relance le serveur après l’import.
+Le premier script accepte `--rails-only` pour actualiser les voies, tunnels et ponts sans recalculer la marche. Le second regroupe les contours des bâtiments, les espaces verts, l’eau et les rues proches des lignes dans `data/scenery.json.gz`, sans noms ni adresses. L’application le charge à l’ouverture de la cabine.
+
+L’importateur extrait les itinéraires ferroviaires M2, M3 et M4 dans les deux sens et les chemins piétons entre 4,17° et 4,62° E et entre 50,33° et 50,55° N. Il exclut notamment les autoroutes, les voies interdites aux piétons et les tronçons isolés. Le calcul conserve les identifiants distincts des intersections et les sens uniques piétons. Vérifie les relations dans le script si le réseau change. Relance le serveur après l’import.
 
 ## Crédits
 
 [LETEC · Open Data](https://data.belgianmobility.io/fr/data.html?agency=tec) · 12 décembre 2026 · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). MyTEC filtre les données du métro, regroupe les quais, simplifie les libellés, combine les horaires et calcule les positions estimées. Application personnelle indépendante de LETEC.
 
-Voies et chemins © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright). Les bases dérivées `data/rails.json` et `data/foot.json.gz` sont disponibles sous [licence ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Elles sont issues de [l’extrait de Wallonie d’OpenStreetMap France](https://download.openstreetmap.fr/extracts/europe/belgium/) récupéré le 12 décembre 2026.
+Voies, chemins et décor © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright). Les bases dérivées `data/rails.json`, `data/foot.json.gz` et `data/scenery.json.gz` sont disponibles sous [licence ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Elles sont issues de [l’extrait de Wallonie d’OpenStreetMap France](https://download.openstreetmap.fr/extracts/europe/belgium/) récupéré le 12 décembre 2026 pour les rues piétonnes et le 13 décembre 2026 pour les voies et le décor.
 
 Fond de carte avec [OpenMapTiles](https://openmaptiles.org/) et OpenFreeMap. Calcul de marche distant avec OSRM. Modèle de rame 3D réalisé pour MyTEC.

@@ -14,9 +14,11 @@ import {
 } from 'lucide-react'
 import { destinationArrival, type ArrivalTarget, type Ride } from '../../shared/journey'
 import type { Progress } from '../../shared/tracking'
+import type { RideDisplay } from '../map/railNetwork'
 import { journeyNotice } from '../../shared/tracking'
 import { arrivalMinute, clock, meters, minutes } from '../../shared/time'
-import { notify, useWakeLock } from '../location'
+import { useWakeLock } from '../location'
+import { useRidePush, type SavedWatch } from '../push'
 import { Header } from './Common'
 import { RideControls, supportedRideSettings } from './Preferences'
 import type { RideSettings } from '../preferences'
@@ -28,8 +30,12 @@ import { passage, type Visit } from '../../shared/metro'
 
 type Props = {
   defaults: RideSettings
+  resumed?: SavedWatch
+  spectator: boolean
+  join: () => void
   ride: Ride
   progress: Progress
+  reading: RideDisplay
   now: number
   at: number
   preview: boolean
@@ -51,8 +57,12 @@ type Props = {
 }
 export function RidePanel({
   defaults,
+  resumed,
+  spectator,
+  join,
   ride,
   progress: p,
+  reading,
   now,
   at,
   preview,
@@ -75,18 +85,26 @@ export function RidePanel({
   const { run, from, to } = ride
   const nextCurve = curves.find((t) => t > at)
   const time = clock(at) + ':' + String(Math.floor(at) % 60).padStart(2, '0')
-  const [settings, setSettings] = useState(() => supportedRideSettings(defaults))
-  const { voice, notifications, keepAwake, alertMode: mode } = settings
+  const [settings, setSettings] = useState(() =>
+    supportedRideSettings(
+      resumed
+        ? { ...defaults, notifications: true, background: true, alertMode: resumed.info.mode }
+        : defaults,
+    ),
+  )
+  const { keepAwake, alertMode: mode } = settings
+  const voice = !spectator && settings.voice
+  const notifications = !spectator && settings.notifications
   const [error, setError] = useState('')
   const sent = useRef(new Set<string>())
   const arrived = p.completed && p.observed && !run.cancelled && !to.skipped
   const finished = arrived || (preview && p.completed)
-  const awake = useWakeLock(!preview && !arrived && keepAwake)
+  const awake = useWakeLock(!preview && !spectator && !arrived && keepAwake)
   const lost =
     p.source === 'outside' || p.source === 'lost' || p.source === 'conflict' || p.source === 'waiting'
   const approaching = p.remaining === 1 && !lost
   const atStop = p.current && !lost
-  const displayedStation = p.current?.station ?? p.next?.station ?? to.station
+  const displayedStation = reading.station
   const reason = preview
     ? 'Aperçu du trajet'
     : p.source === 'gps'
@@ -104,6 +122,12 @@ export function RidePanel({
                 : 'Estimation horaire'
   const timeLeft = minutes(p.arrival - at)
   const warning = run.cancelled || to.skipped || from.skipped
+  const push = useRidePush(
+    ride,
+    !preview && !warning && notifications && settings.background,
+    mode,
+    resumed,
+  )
   const forecast = target && destinationArrival(target, arrived ? p.measured : p.arrival, transfer)
   const stops = run.visits.slice(from.index, to.index + 1)
   useEffect(() => {
@@ -112,12 +136,11 @@ export function RidePanel({
     if (!notice || sent.current.has(notice.key)) return
     sent.current.add(notice.key)
     if (notifications) {
-      void notify(notice).then((sent) => {
+      void push.show(notice, p.last.index, p.remaining <= 1).then((sent) => {
         if (!sent) setError('Notification impossible. Garde cette page visible pour les alertes.')
       })
-      navigator.vibrate?.(p.remaining <= 1 ? [280, 150, 280] : 130)
     }
-    if (voice && 'speechSynthesis' in window) {
+    if (voice && !document.hidden && 'speechSynthesis' in window) {
       const utterance = new SpeechSynthesisUtterance(
         (p.current ? p.current.station.name + '. ' : '') + notice.body,
       )
@@ -128,7 +151,7 @@ export function RidePanel({
   return (
     <>
       <Header
-        title={preview ? 'Aperçu à bord' : 'À bord'}
+        title={preview ? 'Aperçu à bord' : spectator ? 'Vue du tram' : 'À bord'}
         onBack={back}
         onMap={() => focus()}
         actions={
@@ -159,7 +182,7 @@ export function RidePanel({
         ) : p.source === 'waiting' ? (
           <>
             <h2>{from.station.name}</h2>
-            <p>La rame n’a pas encore atteint ta station de départ.</p>
+            <p>La rame n’a pas encore atteint cette station.</p>
           </>
         ) : lost ? (
           <>
@@ -189,13 +212,15 @@ export function RidePanel({
             <p>
               {p.completed
                 ? p.observed || preview
-                  ? 'Descends ici.'
+                  ? spectator
+                    ? 'Fin du trajet de la rame.'
+                    : 'Descends ici.'
                   : 'Arrivée prévue. Vérifie le nom de la station.'
-                : approaching
+                : approaching && !spectator
                   ? 'Prépare-toi à descendre à ' + to.station.name + '.'
                   : atStop && p.next
                     ? 'Prochain arrêt · ' + p.next.station.name
-                    : 'Depuis ' + p.last.station.name + ' · ' + meters(p.toNext)}
+                    : 'Depuis ' + p.last.station.name + ' · ' + meters(reading.distance ?? p.toNext)}
             </p>
           </>
         )}
@@ -207,6 +232,17 @@ export function RidePanel({
             transferAtRisk={!warning && !!transfer && forecast == null}
             arrived={arrived && !transfer && !target.walkSeconds}
           />
+        )}
+        {!preview && !spectator && !warning && !arrived && settings.background && (
+          <span className={'push-status push-' + push.state}>
+            {push.state === 'ready'
+              ? 'Alertes actives · écran verrouillé inclus'
+              : push.state === 'failed'
+                ? 'Alertes indisponibles écran verrouillé'
+                : push.state === 'ended'
+                  ? 'Alertes à distance terminées'
+                  : 'Activation des alertes…'}
+          </span>
         )}
       </section>
       <div className="ride-info">
@@ -268,13 +304,18 @@ export function RidePanel({
         )}
         {arrived ? (
           <p className="hint">
-            Suivi GPS terminé.{' '}
+            {spectator ? 'La rame est arrivée.' : 'Suivi GPS terminé.'}{' '}
             {transfer ? 'La suite du trajet est disponible ci-dessous.' : 'Tu peux fermer cette page.'}
           </p>
         ) : preview ? (
           <p className="hint">
-            Sélectionne un arrêt ou lance la lecture accélérée. GPS et notifications désactivés pendant
-            cet aperçu.
+            Choisis un arrêt ou lance la lecture. Le bouton × permet de changer de vitesse. Le GPS et les
+            notifications sont désactivés dans l’aperçu.
+          </p>
+        ) : spectator ? (
+          <p className="hint">
+            Tu suis la rame sans utiliser ta position. Lance le suivi à bord pour activer le GPS et tes
+            alertes.
           </p>
         ) : (
           <>
@@ -284,7 +325,7 @@ export function RidePanel({
                 <ChevronRight size={17} />
               </button>
             )}
-            {p.source === 'timetable' && (
+            {p.source === 'timetable' && push.state !== 'ready' && (
               <p className="hint">
                 Aucune position fiable. Les horaires seuls ne déclenchent pas de notifications.
               </p>
@@ -293,6 +334,8 @@ export function RidePanel({
               settings={settings}
               live
               awake={awake}
+              pushState={push.state}
+              retry={push.retry}
               change={(patch) => {
                 setSettings((old) => ({ ...old, ...patch }))
                 setError('')
@@ -300,8 +343,9 @@ export function RidePanel({
             />
             {error && <p className="note warning">{error}</p>}
             <p className="hint">
-              Garde la page visible. Le navigateur peut suspendre le GPS et les alertes en arrière-plan,
-              notamment si l’écran est verrouillé.
+              {push.state === 'ready'
+                ? 'Écran verrouillé, MyTEC suit ta rame avec le TEC et les horaires. La connexion et les réglages Android peuvent retarder les alertes. Le GPS et la voix restent liés à la page.'
+                : 'Garde MyTEC visible pour le GPS, la voix et les alertes locales.'}
             </p>
           </>
         )}
@@ -318,6 +362,12 @@ export function RidePanel({
         />
       </div>
       <div className="bottom-actions">
+        {spectator && !arrived && !warning && (
+          <button type="button" className="primary" onClick={join}>
+            <Navigation size={17} />
+            Suivre à bord
+          </button>
+        )}
         {finished && transfer && (
           <button className="primary" onClick={() => finish(true)}>
             {transfer.run.cancelled ||
@@ -329,7 +379,7 @@ export function RidePanel({
             <ChevronRight size={17} />
           </button>
         )}
-        <button className="soft-btn" onClick={arrived ? () => finish() : back}>
+        <button className="soft-btn" onClick={arrived && !spectator ? () => finish() : back}>
           {preview ? (
             <>
               <X size={16} />
@@ -338,7 +388,11 @@ export function RidePanel({
           ) : (
             <>
               <Navigation size={17} />
-              {arrived ? 'Retour à la carte' : 'Terminer le suivi'}
+              {spectator
+                ? 'Quitter la vue du tram'
+                : arrived
+                  ? 'Retour à la carte'
+                  : 'Terminer le suivi'}
             </>
           )}
         </button>

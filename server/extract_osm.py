@@ -72,10 +72,11 @@ def read_rails(source):
     return routes
 
 
-def join_rails(routes, rails):
+def join_rails(routes, rails, structures):
     result = []
     for rid, (line, keys) in routes.items():
         path = []
+        sections = {"tunnels": [], "bridges": []}
         for i, key in enumerate(keys):
             nodes = rails[key]
             if ((not i and nodes[0] in rails[keys[1]]) or
@@ -83,8 +84,15 @@ def join_rails(routes, rails):
                 nodes = nodes[::-1]
             if i and path[-1] != nodes[0]:
                 raise ValueError(f"Gap on {rid} before {key}")
+            start = max(0, len(path) - 1)
             path.extend(nodes[1:] if i else nodes)
-        result.append(dict(id=rid, line=line, coords=path))
+            if key in structures:
+                spans = sections[structures[key]]
+                if spans and spans[-1][1] == start:
+                    spans[-1][1] = len(path) - 1
+                else:
+                    spans.append([start, len(path) - 1])
+        result.append(dict(id=rid, line=line, coords=path, **sections))
     return result
 
 
@@ -107,12 +115,15 @@ def largest_component(ways, size):
     return [w for w in ways if root(w[-1][0]) == main]
 
 
-def collect(source):
+def collect(source, rails_only=False):
     routes = read_rails(source)
     rail_ids = {k for _, keys in routes.values() for k in keys}
     barriers, rails, ids, coords, ways = set(), {}, {}, [], []
+    structures = {}
     objects = osm.FileProcessor(source, osm.osm.NODE | osm.osm.WAY).with_locations()
-    for obj in objects.with_filter(osm.filter.KeyFilter("highway", "railway", "barrier", "foot", "access", "ford", "locked")):
+    wanted = osm.filter.IdFilter(list(rail_ids)) if rails_only else osm.filter.KeyFilter(
+        "highway", "railway", "barrier", "foot", "access", "ford", "locked")
+    for obj in objects.with_filter(wanted):
         if obj.is_node():
             if inside(obj.location) and blocked(obj.tags):
                 barriers.add(obj.id)
@@ -121,6 +132,12 @@ def collect(source):
             continue
         if obj.id in rail_ids:
             rails[obj.id] = [(n.lon, n.lat) for n in obj.nodes]
+            if obj.tags.get("tunnel") in {"yes", "passage", "building_passage"}:
+                structures[obj.id] = "tunnels"
+            elif obj.tags.get("bridge") == "yes":
+                structures[obj.id] = "bridges"
+        if rails_only:
+            continue
         category = kind(obj.tags)
         if not category:
             continue
@@ -147,15 +164,20 @@ def collect(source):
             if not segment or segment[-1] != ids[node.ref]:
                 segment.append(ids[node.ref])
         save()
+    lines = join_rails(routes, rails, structures)
+    if rails_only:
+        return None, lines
     # Do not snap a traveller to an isolated fragment, e.g. an unconnected courtyard.
     ways = largest_component(ways, len(coords))
     data = {"bounds": BOUNDS, "nodes": coords, "ways": ways}
-    return data, join_rails(routes, rails)
+    return data, lines
 
 
 if __name__ == "__main__":
-    streets, lines = collect(sys.argv[1])
-    print(len(streets["ways"]), "ways,", len(streets["nodes"]), "nodes,", len(lines), "routes")
+    streets, lines = collect(sys.argv[1], "--rails-only" in sys.argv)
     encode = lambda obj: json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode()
-    (ROOT / "data/foot.json.gz").write_bytes(gzip.compress(encode(streets), mtime=0))
+    if streets:
+        print(len(streets["ways"]), "ways,", len(streets["nodes"]), "nodes")
+        (ROOT / "data/foot.json.gz").write_bytes(gzip.compress(encode(streets), mtime=0))
+    print(len(lines), "routes")
     (ROOT / "data/rails.json").write_bytes(encode(lines) + b"\n")

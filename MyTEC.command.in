@@ -27,7 +27,7 @@ if ! command -v bun >/dev/null; then
   exit 1
 fi
 
-if [[ ! -x node_modules/.bin/vite ]]; then
+if [[ ! -x node_modules/.bin/vite || ! -f node_modules/web-push/package.json ]]; then
   bun install --frozen-lockfile
 fi
 bun run build

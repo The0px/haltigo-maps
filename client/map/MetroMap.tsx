@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Box,
@@ -20,10 +21,10 @@ import './map.css'
 import { cityStyle } from './style'
 import { Trams } from './train'
 import { collectMarkers, layoutMarkers, markerObstacles, type MarkerRef } from './markers'
-import { attachRails, drawRails, type Highlight } from './rails'
+import { attachRails, drawRails, tunnelStyle, type Highlight } from './rails'
 import type { MapSettings } from '../preferences'
 import { safeArea, startZoom, type Layout } from './viewport'
-import type { RailNetwork } from './railNetwork'
+import type { Rail, RailNetwork } from './railNetwork'
 import { color, headsign, type Timetable, type Train } from '../../shared/metro'
 import type { Coord, Line, Place, Station } from '../../shared/types'
 
@@ -56,6 +57,7 @@ type Props = Layout & {
   interval: number
   rails: RailNetwork
   end?: string
+  tunnel?: Rail
   follow?: boolean
   onPan?: () => void
 }
@@ -282,6 +284,9 @@ export function MetroMap(props: Props) {
       fleet.current = undefined
     }
   }, [])
+  useLayoutEffect(() => {
+    if (map && props.tunnel) return tunnelStyle(map, props.tunnel, cityStyle().layers)
+  }, [map, props.tunnel])
   useEffect(() => {
     if (!map) return
     drawRails(map, railData.sections, line, highlights)
@@ -297,7 +302,7 @@ export function MetroMap(props: Props) {
     if (!root) return
     const controls = [
       ...root.querySelectorAll(
-        '.map-tools,.credits,.top-controls > button,.data-link,.pick-banner,.preview-toolbar',
+        '.map-tools,.credits,.top-controls > button,.data-link,.pick-banner,.preview-toolbar,.ride-view',
       ),
     ]
     function measure() {
@@ -308,7 +313,7 @@ export function MetroMap(props: Props) {
     for (const element of [host, ...controls]) observer.observe(element)
     measure()
     return () => observer.disconnect()
-  }, [map, screen, onboard, !!trains.length])
+  }, [map, screen, onboard, !!trains.length, !!props.tunnel])
   useLayoutEffect(() => {
     if (!map || !marks.current || screen === 'panel') return
     markers.current = collectMarkers(marks.current, train, station, props.end)
@@ -348,74 +353,88 @@ export function MetroMap(props: Props) {
     if (map) moveTo(map, { home: true, points: [] }, settings, props)
   }
   return (
-    <div className={'map-shell' + (props.pinMode ? ' picking' : '')}>
+    <div
+      className={'map-shell' + (props.pinMode ? ' picking' : '')}
+      data-tunnel={props.tunnel ? '' : undefined}
+    >
       <div ref={holder} className="map-host" aria-label="Carte interactive des métros de Charleroi" />
-      <div ref={marks} className="markers" hidden={!map}>
-        {stations.map((s) => (
-          <div
-            key={s.id}
-            data-mark="station"
-            data-id={s.id}
-            data-x={railData.station(s)[0]}
-            data-y={railData.station(s)[1]}
-            data-side={s.coord[0] < 4.445 ? 'left' : 'right'}
-            data-hub={
-              s.lines.length >= 2 || ['Monument', 'Soleilmont', 'Faubourg de Bruxelles'].includes(s.name)
-            }
-            className={
-              'place-mark' + (s.id === station ? ' current' : s.id === props.end ? ' destination' : '')
-            }
-          >
-            <button
-              className="station-stop"
-              type="button"
-              aria-label={'Station ' + s.name}
-              onClick={() => props.onStation(s)}
-            >
-              <span className="dot" />
-              <span className="stop-title">{s.name}</span>
-            </button>
-          </div>
-        ))}
-        {trains.map((t) => (
-          <div
-            key={t.key}
-            data-mark="train"
-            data-id={t.key}
-            data-x={t.position[0]}
-            data-y={t.position[1]}
-            className={'vehicle-mark' + (train === t.key ? ' chosen' : '')}
-          >
-            <button
-              className="vehicle-target"
-              type="button"
-              onClick={() => props.onTrain(t)}
-              aria-label={`${t.line} vers ${t.run ? headsign(t.run.pattern) : (t.next?.station.name ?? 'Charleroi')} · ${t.observation ? 'Position TEC' : 'Position estimée'}`}
-            >
-              {error && <TramFront size={22} className="substitute" />}
-              <span className="car-target" aria-hidden="true" />
-              <span className="car-target" aria-hidden="true" />
-              <span className={'vehicle-label ' + t.line} style={{ background: color(t.line) }}>
-                {t.observation && <i />}
-                {t.line}
-              </span>
-            </button>
-          </div>
-        ))}
-        {displayedPins.map((pin, i) => (
-          <div
-            key={pin.kind + i}
-            data-mark="pin"
-            data-id={'pin' + i}
-            data-x={pin.coord[0]}
-            data-y={pin.coord[1]}
-            className={'map-pin ' + pin.kind}
-          >
-            {pin.kind === 'you' ? <span /> : <MapPin size={36} strokeWidth={2.2} fill="currentColor" />}
-            {pin.label && <strong>{pin.label}</strong>}
-          </div>
-        ))}
-      </div>
+      {/* A pinch can start on a label and end on the canvas. MapLibre must receive both touches. */}
+      {map &&
+        createPortal(
+          <div ref={marks} className="markers">
+            {stations.map((s) => (
+              <div
+                key={s.id}
+                data-mark="station"
+                data-id={s.id}
+                data-x={railData.station(s)[0]}
+                data-y={railData.station(s)[1]}
+                data-side={s.coord[0] < 4.445 ? 'left' : 'right'}
+                data-hub={
+                  s.lines.length >= 2 ||
+                  ['Monument', 'Soleilmont', 'Faubourg de Bruxelles'].includes(s.name)
+                }
+                className={
+                  'place-mark' +
+                  (s.id === station ? ' current' : s.id === props.end ? ' destination' : '')
+                }
+              >
+                <button
+                  className="station-stop"
+                  type="button"
+                  aria-label={'Station ' + s.name}
+                  onClick={() => props.onStation(s)}
+                >
+                  <span className="dot" />
+                  <span className="stop-title">{s.name}</span>
+                </button>
+              </div>
+            ))}
+            {trains.map((t) => (
+              <div
+                key={t.key}
+                data-mark="train"
+                data-id={t.key}
+                data-x={t.position[0]}
+                data-y={t.position[1]}
+                className={'vehicle-mark' + (train === t.key ? ' chosen' : '')}
+              >
+                <button
+                  className="vehicle-target"
+                  type="button"
+                  onClick={() => props.onTrain(t)}
+                  aria-label={`${t.line} vers ${t.run ? headsign(t.run.pattern) : (t.next?.station.name ?? 'Charleroi')} · ${t.observation ? 'Position TEC' : 'Position estimée'}`}
+                >
+                  {error && <TramFront size={22} className="substitute" />}
+                  <span className="car-target" aria-hidden="true" />
+                  <span className="car-target" aria-hidden="true" />
+                  <span className={'vehicle-label ' + t.line} style={{ background: color(t.line) }}>
+                    {t.observation && <i />}
+                    {t.line}
+                  </span>
+                </button>
+              </div>
+            ))}
+            {displayedPins.map((pin, i) => (
+              <div
+                key={pin.kind + i}
+                data-mark="pin"
+                data-id={'pin' + i}
+                data-x={pin.coord[0]}
+                data-y={pin.coord[1]}
+                className={'map-pin ' + pin.kind}
+              >
+                {pin.kind === 'you' ? (
+                  <span />
+                ) : (
+                  <MapPin size={36} strokeWidth={2.2} fill="currentColor" />
+                )}
+                {pin.label && <strong>{pin.label}</strong>}
+              </div>
+            ))}
+          </div>,
+          map.getCanvasContainer(),
+        )}
       {props.pinMode && (
         <div className="pick-banner">
           <button className="icon-btn" onClick={() => props.onPick()} aria-label="Annuler">

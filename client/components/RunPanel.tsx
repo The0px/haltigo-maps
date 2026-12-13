@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { MapPin, LocateFixed, Radio, TramFront, TriangleAlert } from 'lucide-react'
+import { MapPin, LocateFixed, Radio, TramFront, TriangleAlert, Eye } from 'lucide-react'
 import { requiresPreview, type Ride } from '../../shared/journey'
 import { color, headsign, type Run, type Timetable, type Train, type Visit } from '../../shared/metro'
 import { clock, dayLabel, duration } from '../../shared/time'
@@ -98,6 +98,7 @@ export function RunPanel({
   train,
   board,
   chooseRide,
+  cabin,
   focus,
   preview,
 }: {
@@ -109,6 +110,7 @@ export function RunPanel({
   train?: Train
   board: (r: Ride) => void
   chooseRide: (r: Ride) => void
+  cabin: () => void
   focus: (v?: Visit) => void
   preview: boolean
 }) {
@@ -205,6 +207,10 @@ export function RunPanel({
             </span>
             <b>{duration(to.arrival - from.departure)}</b>
           </div>
+          <button className="soft-btn open-cab" type="button" onClick={cabin}>
+            <Eye size={18} />
+            {requiresPreview(ride, now, preview) || !train ? 'Aperçu en cabine' : 'Vue cabine'}
+          </button>
           <button className="primary" onClick={() => board(ride)}>
             <TramFront size={18} />
             {requiresPreview(ride, now, preview) ? 'Aperçu du suivi à bord' : 'Suivre à bord'}

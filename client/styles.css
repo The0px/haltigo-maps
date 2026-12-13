@@ -111,6 +111,9 @@ svg {
   position: relative;
   overflow: hidden;
 }
+.app [data-map-surface] {
+  touch-action: none;
+}
 .map-stage {
   position: absolute;
   inset: 0;

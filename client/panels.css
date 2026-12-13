@@ -866,3 +866,143 @@
     display: none;
   }
 }
+
+/* View controls stay in the map's own grid cell, including in landscape. */
+.app {
+  --map-left: calc(var(--sidebar) + 2 * var(--gutter));
+}
+html[data-phone] .app,
+.app[data-immersive] {
+  --map-left: 0px;
+}
+.map-pending {
+  position: absolute;
+  inset: 0 0 var(--edge, 0px) var(--map-left);
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 0 22px;
+  font-weight: 580;
+  color: var(--muted);
+  background: #eeefeb;
+}
+.app[data-cab] .map-pending {
+  color: #e7edf5;
+  background: #101927;
+}
+.app[data-cab] {
+  background: #101927;
+}
+.app[data-immersive] {
+  --edge: 0px;
+}
+.app[data-immersive] .sidebar {
+  display: none;
+}
+.app[data-immersive] .map-stage {
+  position: absolute;
+  grid-area: auto;
+  inset: 0;
+  margin: 0;
+}
+.ride-view,
+.ride-view button,
+.tunnel-flag,
+.float-play {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 680;
+  font-size: 14px;
+}
+.ride-view {
+  position: absolute;
+  z-index: 3;
+  left: calc(var(--map-left) + max(var(--gutter), env(safe-area-inset-left)));
+  top: max(var(--gutter), env(safe-area-inset-top));
+  pointer-events: none;
+}
+.ride-view button,
+.float-play,
+.tunnel-flag {
+  min-height: 44px;
+  min-width: 44px;
+  flex-shrink: 0;
+  justify-content: center;
+  border-radius: 15px;
+  background: white;
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  pointer-events: auto;
+  touch-action: none;
+}
+.ride-view.dark button {
+  background: #101927eb;
+  color: #fff;
+  border: 1px solid #ffffff36;
+  box-shadow: 0 2px 6px #0001;
+}
+.ride-view button:hover {
+  background: var(--yellow);
+  color: var(--ink);
+}
+.view-switch {
+  padding: 0 15px;
+}
+.ride-view .tunnel-flag {
+  background: #172a45ed;
+  color: #c5e1fc;
+  border: 1px solid #82bfff52;
+  padding: 0 12px;
+  font-size: 13px;
+  pointer-events: none;
+}
+.play-rate {
+  font-variant-numeric: tabular-nums;
+}
+.float-play {
+  position: absolute;
+  top: max(var(--gutter), env(safe-area-inset-top));
+  right: max(var(--gutter), env(safe-area-inset-right));
+  color: var(--ink);
+  background: var(--yellow);
+  z-index: 3;
+}
+.open-cab {
+  color: #1e3552;
+  background: #ecf2f9;
+}
+.open-cab:hover {
+  background: #e0eaf6;
+}
+.current-stop:not(.arriving) .push-status {
+  color: #a0f4ca;
+}
+.current-stop:not(.arriving) .push-failed,
+.current-stop:not(.arriving) .push-ended {
+  color: #ffce85;
+}
+.current-stop.arriving .push-status {
+  color: inherit;
+}
+@media (max-width: 389px), (min-width: 540px) and (max-width: 666px) and (max-height: 520px) {
+  .ride-view {
+    gap: 4px;
+    left: max(8px, env(safe-area-inset-left));
+  }
+  .ride-view .tunnel-flag {
+    padding: 0 8px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .view-switch {
+    gap: 4px;
+    padding: 0 10px;
+  }
+  .app[data-immersive] .tunnel-flag {
+    position: absolute;
+    top: 51px;
+    left: 0;
+    min-height: 30px;
+  }
+}

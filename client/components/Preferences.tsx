@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Activity,
   Bell,
@@ -10,6 +10,9 @@ import {
   Map,
   MapPin,
   MonitorSmartphone,
+  Moon,
+  LockKeyhole,
+  Send,
   RotateCcw,
   Settings2,
   TramFront,
@@ -28,6 +31,9 @@ import {
   type AlertMode,
 } from '../preferences'
 import { notificationPermission } from '../location'
+import { sendTest, subscription, supportsPush, type PushState } from '../push'
+import { testDelay } from '../../shared/notifications'
+import { InstallButton } from './Install'
 import { Lines } from './Common'
 import { useSlide } from '../motion'
 import { Modal, useModal } from './Modal'
@@ -85,9 +91,11 @@ export function MarginPicker({ margin, setMargin }: { margin: number; setMargin:
 }
 
 export function supportedRideSettings(p: RideSettings): RideSettings {
+  const allowed = p.notifications && 'Notification' in window && Notification.permission === 'granted'
   return {
     alertMode: p.alertMode,
-    notifications: p.notifications && 'Notification' in window && Notification.permission === 'granted',
+    notifications: allowed,
+    background: allowed && p.background && supportsPush(),
     voice: p.voice && 'speechSynthesis' in window,
     keepAwake: p.keepAwake && 'wakeLock' in navigator,
   }
@@ -98,32 +106,75 @@ export function RideControls({
   change,
   live = false,
   awake,
+  pushState,
+  retry,
 }: {
   settings: RideSettings
   change: (v: Partial<RideSettings>) => void
   live?: boolean
   awake?: boolean
+  pushState?: PushState
+  retry?: () => void
 }) {
   const [problem, setProblem] = useState('')
   const [asking, setAsking] = useState(false)
-  const { voice, notifications, alertMode, keepAwake } = settings
+  const [test, setTest] = useState<'idle' | 'pending' | 'scheduled' | 'sent'>('idle')
+  const { voice, notifications, background, alertMode, keepAwake } = settings
   const canNotify = 'Notification' in window && window.isSecureContext
+  const canPush = supportsPush()
+  useEffect(() => {
+    if (test !== 'scheduled') return
+    const handle = setTimeout(() => setTest('sent'), (testDelay + 4) * 1000)
+    return () => clearTimeout(handle)
+  }, [test])
+  async function enableBackground() {
+    setAsking(true)
+    setProblem('')
+    try {
+      await subscription()
+      change({ notifications: true, background: true })
+    } catch (e) {
+      change({ notifications: true, background: false })
+      setProblem(
+        e instanceof Error && e.name === 'Error'
+          ? e.message
+          : 'Alertes à distance indisponibles. Garde MyTEC ouvert.',
+      )
+    } finally {
+      setAsking(false)
+    }
+  }
   async function toggleNotifications() {
     setProblem('')
     if (notifications) {
-      change({ notifications: false })
+      change({ notifications: false, background: false })
       return
     }
     setAsking(true)
     const result = await notificationPermission()
     setAsking(false)
-    if (result === 'granted') change({ notifications: true })
-    else
+    if (result === 'granted') {
+      if (canPush) await enableBackground()
+      else change({ notifications: true })
+    } else
       setProblem(
         result === 'denied'
-          ? 'Notifications bloquées par ton navigateur. Les alertes à l’écran restent disponibles.'
-          : 'Les notifications ne sont pas disponibles ici. Le suivi à l’écran reste actif.',
+          ? 'Notifications bloquées. Dans les paramètres du site et d’Android, autorise les notifications pour MyTEC ou Chrome.'
+          : 'Autorisation non accordée. Le suivi à l’écran reste disponible.',
       )
+  }
+  async function testLock() {
+    setProblem('')
+    setTest('pending')
+    try {
+      await sendTest()
+      setTest('scheduled')
+    } catch (e) {
+      setTest('idle')
+      setProblem(
+        e instanceof Error && e.name === 'Error' ? e.message : 'Impossible de programmer l’essai.',
+      )
+    }
   }
   return (
     <div className="rider-tools">
@@ -138,11 +189,66 @@ export function RideControls({
             ? 'Indisponibles sur ce navigateur'
             : asking
               ? 'En attente de ton autorisation…'
-              : !live && !notifications && Notification.permission !== 'granted'
-                ? 'Nécessite ton autorisation dans le navigateur.'
+              : !notifications
+                ? canPush
+                  ? 'Pendant le trajet, même écran verrouillé.'
+                  : 'Pendant que la page reste ouverte.'
                 : undefined
         }
       />
+      {notifications && canPush && (
+        <>
+          <Switch
+            label="Écran verrouillé"
+            active={background}
+            icon={LockKeyhole}
+            disabled={asking}
+            toggle={() => (background ? change({ background: false }) : void enableBackground())}
+            detail={
+              background
+                ? 'Suivi par le serveur. Les passages sans signal TEC sont indiqués comme estimés.'
+                : 'Active les alertes quand MyTEC est en veille.'
+            }
+          />
+          {background && (
+            <div className="push-test">
+              {pushState === 'failed' || pushState === 'ended' ? (
+                <button className="soft-btn" onClick={retry} type="button">
+                  <RotateCcw size={16} />
+                  Relancer les alertes
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="soft-btn"
+                  onClick={testLock}
+                  disabled={test === 'pending' || test === 'scheduled'}
+                >
+                  <Send size={16} />
+                  {test === 'pending'
+                    ? 'Préparation…'
+                    : test === 'scheduled'
+                      ? 'Essai programmé'
+                      : 'Tester écran verrouillé'}
+                </button>
+              )}
+              <p role="status">
+                {test === 'scheduled'
+                  ? 'Verrouille ton écran maintenant. Une notification est prévue dans environ ' +
+                    testDelay +
+                    ' secondes.'
+                  : test === 'sent'
+                    ? 'Rien reçu ? Vérifie les notifications de MyTEC et de Chrome sur l’écran de verrouillage Android.'
+                    : !live
+                      ? 'Le test arrive après ' +
+                        testDelay +
+                        ' secondes. Pense à enregistrer tes réglages.'
+                      : 'L’essai ne modifie pas ton trajet.'}
+              </p>
+            </div>
+          )}
+        </>
+      )}
       {problem && (
         <p className="note warning" role="status">
           {problem}
@@ -254,6 +360,7 @@ export function PreferencesModal({
       <div className="preference-content" ref={content}>
         {section === 'Trajets' && (
           <>
+            <InstallButton />
             <div className="preference-block">
               <h3>Ligne par défaut</h3>
               <Lines
@@ -317,6 +424,13 @@ export function PreferencesModal({
               toggle={() => change({ stationLabels: !draft.stationLabels })}
             />
             <Switch
+              label="Mode souterrain"
+              icon={Moon}
+              active={draft.tunnelMode}
+              detail="Assombrir la carte quand la rame entre dans un tunnel."
+              toggle={() => change({ tunnelMode: !draft.tunnelMode })}
+            />
+            <Switch
               label="Réduire les animations"
               icon={Activity}
               active={draft.reduceMotion}
@@ -335,8 +449,8 @@ export function PreferencesModal({
         {section === 'À bord' && (
           <>
             <p className="preference-intro">
-              Ces réglages s’appliquent aux prochains trajets en direct. Tu peux aussi les modifier
-              pendant le suivi.
+              En direct, touche « Suivre à bord » pour lancer tes alertes. Pour les recevoir écran
+              verrouillé, le serveur utilise ta course et les arrêts, sans tes coordonnées GPS.
             </p>
             <RideControls settings={draft} change={change} />
           </>

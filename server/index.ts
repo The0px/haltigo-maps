@@ -2,6 +2,8 @@ import { gunzipSync } from 'node:zlib'
 import { resolve, sep } from 'node:path'
 import { refresh, cachedNetwork, bundledNetwork } from './import'
 import { liveService } from './live'
+import { PushService } from './push'
+import { Timetable } from '../shared/metro'
 import { accessPolicy, acceptsOrigin } from './access'
 import { search, walk, PublicError } from './places'
 import { nowSeconds, today } from '../shared/time'
@@ -66,6 +68,23 @@ export async function serve(port: number, dev = false) {
     }
   }
   void sync()
+  let push: PushService | undefined
+  try {
+    const alerts = new PushService(
+      resolve(import.meta.dir, '../.cache/push.sqlite'),
+      access.publicOrigin ?? 'https://mytec.nxtaigen.com',
+      async () => {
+        const snapshot = state
+        return new Timetable(snapshot.network, await snapshot.live(), nowSeconds())
+      },
+    )
+    push = alerts
+    setInterval(() => {
+      void alerts.tick().catch(() => console.warn('Actualisation des notifications indisponible.'))
+    }, 3000).unref()
+  } catch {
+    console.warn('Notifications à distance indisponibles. Vérifie le volume de données.')
+  }
   return Bun.serve({
     hostname: access.hostname,
     port,
@@ -86,8 +105,22 @@ export async function serve(port: number, dev = false) {
         if (path.startsWith('/api/')) {
           if (!acceptsOrigin(req, access.publicOrigin ?? url.origin, dev))
             return respond({ message: 'Origine non autorisée' }, 403)
+          if ((path === '/api/push/key' || path === '/api/push') && !push)
+            return respond({ message: 'Notifications à distance indisponibles.' }, 503)
           if (req.method === 'GET') {
+            if (path === '/api/push/key') return respond({ publicKey: push!.publicKey })
             void sync()
+            if (path === '/api/scenery') {
+              const file = Bun.file(resolve(import.meta.dir, '../data/scenery.json.gz'))
+              return new Response(file, {
+                headers: {
+                  ...baseHeaders,
+                  'Content-Type': 'application/json',
+                  'Content-Encoding': 'gzip',
+                  'Cache-Control': 'private, max-age=86400',
+                },
+              })
+            }
             if (path === '/api/network') {
               const gzip = req.headers.get('accept-encoding')?.includes('gzip')
               const r = new Response(gzip ? new Uint8Array(state.bytes) : state.raw, {
@@ -102,6 +135,7 @@ export async function serve(port: number, dev = false) {
           if (req.method === 'POST' && req.headers.get('content-type')?.startsWith('application/json')) {
             const data = await req.json().catch(() => null)
             if (!data) throw new PublicError('Requête vide.')
+            if (path === '/api/push') return respond(await push!.handle(data))
             if (path === '/api/search') {
               if (
                 typeof data.query !== 'string' ||
@@ -123,6 +157,7 @@ export async function serve(port: number, dev = false) {
         return new Response(Bun.file(file), {
           headers: {
             ...baseHeaders,
+            ...(path === '/manifest.webmanifest' ? { 'Content-Type': 'application/manifest+json' } : {}),
             'Cache-Control': path.startsWith('/assets/')
               ? 'private, max-age=31536000, immutable'
               : 'private, no-cache',

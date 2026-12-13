@@ -1,8 +1,8 @@
 import type { Feature, FeatureCollection, LineString } from 'geojson'
-import type { GeoJSONSource, Map as GlMap } from 'maplibre-gl'
+import type { GeoJSONSource, LayerSpecification, Map as GlMap } from 'maplibre-gl'
 import type { Coord, Line } from '../../shared/types'
 import { color } from '../../shared/metro'
-import { lineGap, lineOffset, type Segment } from './railNetwork'
+import { lineGap, lineOffset, type Rail, type Segment } from './railNetwork'
 export type Highlight = { coords: Coord[]; line?: Line }
 
 const empty = (): FeatureCollection<LineString> => ({ type: 'FeatureCollection', features: [] })
@@ -13,7 +13,7 @@ function feature(
   return { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties }
 }
 export function attachRails(map: GlMap) {
-  for (const id of ['rails', 'route', 'walk'])
+  for (const id of ['rails', 'route', 'walk', 'tunnels'])
     map.addSource(id, { type: 'geojson', data: empty(), tolerance: 0.1 })
   const layout = { 'line-cap': 'round', 'line-join': 'round' } as const
   map.addLayer({
@@ -40,6 +40,38 @@ export function attachRails(map: GlMap) {
       'line-offset': ['get', 'offset'],
     },
   })
+  for (const [id, width, color, opacity] of [
+    ['tunnel-wall', 37, '#60728b', 0.95],
+    ['tunnel-floor', 33, '#0b1528', 1],
+  ] as const) {
+    map.addLayer({
+      id,
+      type: 'line',
+      source: 'tunnels',
+      layout,
+      paint: {
+        'line-width': width,
+        'line-color': color,
+        'line-opacity': opacity,
+      },
+    })
+  }
+  for (const side of [-1, 1]) {
+    map.addLayer({
+      id: 'tunnel-lamps-' + side,
+      type: 'line',
+      source: 'tunnels',
+      minzoom: 13,
+      layout,
+      paint: {
+        'line-color': '#badffc',
+        'line-offset': side * 13,
+        'line-dasharray': [0.55, 9],
+        'line-width': 2,
+        'line-opacity': 0.78,
+      },
+    })
+  }
   map.addLayer({
     id: 'journey-border',
     type: 'line',
@@ -100,4 +132,62 @@ export function drawRails(
     }
   for (const [id, data] of Object.entries({ rails, route, walk }))
     map.getSource<GeoJSONSource>(id)?.setData(data)
+}
+
+// A translucent surface plan keeps streets recognizable above a lit tube.
+const night: Record<string, string> = {
+  terrain: '#142238',
+  city: '#17273e',
+  factories: '#1c2d44',
+  school: '#22314a',
+  park: '#17393e',
+  fields: '#1c3741',
+  woods: '#15323b',
+  gardens: '#19363e',
+  waterway: '#264e74',
+  water: '#20476a',
+  rail: '#314764',
+  trails: '#2a4057',
+  'minor-roads': '#2a4059',
+  'main-casing': '#17263d',
+  'highway-casing': '#192940',
+  main: '#344a63',
+  highways: '#3b526c',
+  'flat-buildings': '#263951',
+}
+export function tunnelStyle(map: GlMap, rail: Rail, base: LayerSpecification[]) {
+  const data = empty()
+  for (const [start, end] of rail.tunnels ?? [])
+    data.features.push(feature(rail.path.slice(start, end), {}))
+  map.getSource<GeoJSONSource>('tunnels')?.setData(data)
+  const restore: (() => void)[] = []
+  for (const layer of base) {
+    const id = layer.id
+    if (!map.getLayer(id)) continue
+    if (layer.type === 'fill-extrusion' || layer.type === 'symbol') {
+      map.setLayoutProperty(id, 'visibility', 'none')
+      restore.push(() => map.setLayoutProperty(id, 'visibility', 'visible'))
+    } else if (night[id]) {
+      const field =
+        layer.type === 'line'
+          ? 'line-color'
+          : layer.type === 'background'
+            ? 'background-color'
+            : 'fill-color'
+      const original = map.getPaintProperty(id, field)
+      map.setPaintProperty(id, field, night[id])
+      restore.push(() => map.setPaintProperty(id, field, original))
+    }
+  }
+  map.setPaintProperty('flat-buildings', 'fill-outline-color', '#2a415b')
+  map.setPaintProperty('rails-border', 'line-color', '#293f5a')
+  map.setPaintProperty('journey-border', 'line-color', '#b8e4ed')
+  return () => {
+    if (!map.getLayer('terrain')) return
+    map.getSource<GeoJSONSource>('tunnels')?.setData(empty())
+    restore.forEach((f) => f())
+    map.setPaintProperty('flat-buildings', 'fill-outline-color', '#d7dcde')
+    map.setPaintProperty('rails-border', 'line-color', '#ffffff')
+    map.setPaintProperty('journey-border', 'line-color', '#fff')
+  }
 }

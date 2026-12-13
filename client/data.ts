@@ -5,9 +5,15 @@ import { nowSeconds } from '../shared/time'
 
 const session = new EventTarget()
 
-export async function api<T>(name: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function api<T>(
+  name: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  keepalive = false,
+): Promise<T> {
   const response = await fetch('/api/' + name, {
     redirect: 'manual',
+    keepalive,
     ...(body
       ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
       : {}),

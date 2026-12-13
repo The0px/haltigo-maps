@@ -1,0 +1,261 @@
+.cab {
+  position: absolute;
+  inset: 0 0 var(--edge, 0px) var(--map-left);
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: none;
+  container-type: size;
+  background:
+    radial-gradient(ellipse 42% 6% at 20% 27%, #ffffffa1, transparent),
+    radial-gradient(ellipse 38% 5% at 97% 21%, #ffffff85, transparent),
+    linear-gradient(#5694d1, #b6d9ee 33%, #e0e9eb 46%, #cad6d8 63%);
+}
+.cab canvas,
+.windshield,
+.windshield svg {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.windshield {
+  box-shadow: inset 0 0 7cqw #1119267a;
+  background:
+    linear-gradient(119deg, transparent 11%, #eeffff11 11.5%, #efffff08 18%, transparent 18.5%),
+    linear-gradient(156deg, transparent 63%, #cbf0ff08 63.5%, #d1e8fa0a 70%, transparent 70.5%);
+  border-top: 4px solid #111927;
+}
+.console {
+  pointer-events: none;
+  position: absolute;
+  bottom: 0;
+  left: -3%;
+  width: 106%;
+  height: clamp(72px, 17cqh, 155px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6% 6px;
+  background: linear-gradient(
+    180deg,
+    #526174 0%,
+    #293546 7%,
+    #141c2b 19%,
+    #314055 23%,
+    #1e2a38 78%,
+    #121a27 100%
+  );
+  border-radius: 47% 47% 0 0 / 17% 17% 0 0;
+  box-shadow:
+    0 -4px 1px #0f1725,
+    0 -10px 24px #1726385e;
+}
+.cab[data-tunnel] .console {
+  box-shadow:
+    0 -4px 1px #07111f,
+    0 -12px 24px #00102c99;
+  background: linear-gradient(180deg, #344559, #0f1725 18%, #263344 22%, #0d1625 93%);
+}
+.dash-top {
+  position: absolute;
+  width: min(464px, 80cqw);
+  height: 96%;
+  top: -5%;
+  background: linear-gradient(#667285 1%, #3f5166 2%, #1c2633 10%, #111924 84%, #101722);
+  clip-path: polygon(5% 10%, 7% 4%, 10% 1%, 90% 1%, 93% 4%, 95% 10%, 100% 91%, 0% 91%);
+}
+.instrument {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(7px, 2.4cqw, 17px);
+  color: #fff;
+  background: #07111d;
+  border-radius: 10px;
+  width: min(374px, 66cqw);
+  padding: clamp(6px, 1.3cqh, 13px) clamp(9px, 2.4cqw, 19px);
+  box-shadow:
+    inset 0 2px 6px #000b,
+    0 1px 1px #7f91ac6b,
+    0 -1px 1px #050c12;
+}
+.dash-line {
+  background: #009d73;
+  font:
+    800 clamp(13px, 3cqw, 21px)/1 Manrope,
+    Inter,
+    sans-serif;
+  border-radius: 6px;
+  padding: 0.42em;
+  letter-spacing: -0.05em;
+  box-shadow: 0 0 12px #00a76918;
+}
+.dash-station {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dash-station small {
+  color: #9fbbd4;
+  font-size: clamp(9px, 1.85cqw, 12px);
+  font-weight: 580;
+}
+.dash-station strong {
+  color: #fae3aa;
+  text-shadow: 0 0 8px #f7af465e;
+  font-size: clamp(13px, 2.7cqw, 19px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dash-range {
+  margin-left: auto;
+  color: #9fe0fa;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(11px, 2.2cqw, 16px);
+  white-space: nowrap;
+}
+.dash-lights,
+.dash-vents {
+  position: absolute;
+  top: 40%;
+  right: 8%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(4px, 1.1cqw, 16px);
+}
+.dash-lights i {
+  display: block;
+  width: clamp(8px, 2.2cqw, 22px);
+  aspect-ratio: 1;
+  background: radial-gradient(circle at 35% 20%, #fff5b4, #e8a325 70%, #865209);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #121923,
+    0 0 0 3px #485367,
+    0 3px 4px #0a1623;
+}
+.dash-lights i:first-child {
+  background: radial-gradient(circle at 35% 20%, #e0fff0, #35d69a 64%, #06765b);
+}
+.dash-lights i:last-child {
+  background: radial-gradient(circle at 35% 20%, #ffb294, #9e4639 70%, #76302b);
+}
+.dash-vents {
+  left: 8%;
+  right: auto;
+  width: min(16cqw, 124px);
+  height: 28%;
+  border-radius: 7px;
+  background: repeating-linear-gradient(90deg, #0d1828 0 4px, #364456 4px 7px);
+  box-shadow:
+    inset 0 3px 7px #080f18,
+    0 1px 0 #62758a4a;
+}
+.cab-credit {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(6px, env(safe-area-inset-bottom));
+  font-size: 11px;
+  line-height: 1.2;
+  color: #cfdae5;
+}
+.cab-error {
+  position: absolute;
+  max-width: 80%;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: 15px;
+  padding: 20px;
+  text-align: center;
+  color: #fff;
+  background: #172535;
+  border-radius: 22px;
+}
+@container (max-width:740px) {
+  .dash-vents {
+    width: 7cqw;
+    left: 8%;
+  }
+  .dash-lights {
+    right: 8%;
+    width: 7cqw;
+    justify-content: center;
+    gap: 7px;
+  }
+  .dash-lights i:last-child {
+    display: none;
+  }
+  .cab-credit {
+    font-size: 10px;
+    right: 50%;
+    transform: translateX(50%);
+    white-space: nowrap;
+    bottom: max(4px, env(safe-area-inset-bottom));
+  }
+  .console {
+    height: clamp(74px, 17cqh, 100px);
+    padding-bottom: 12px;
+  }
+}
+@container (max-height:420px) {
+  .console {
+    height: 60px;
+    padding-bottom: 13px;
+  }
+  .instrument {
+    padding: 4px 9px;
+    border-radius: 6px;
+  }
+  .dash-range,
+  .dash-lights,
+  .dash-vents {
+    display: none;
+  }
+  .dash-line {
+    font-size: 12px;
+  }
+  .dash-station strong {
+    font-size: 13px;
+  }
+  .dash-station {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+  }
+  .dash-station small {
+    white-space: nowrap;
+    font-size: 10px;
+  }
+  .cab-credit {
+    font-size: 10px;
+  }
+}
+@container (max-height:300px) {
+  .dash-station small {
+    font-size: 9px;
+  }
+  .console {
+    height: 41px;
+    padding-bottom: 9px;
+  }
+  .dash-line {
+    font-size: 10px;
+    padding: 0.2em;
+  }
+  .instrument {
+    padding: 2px 8px;
+  }
+  .cab-credit {
+    font-size: 9px;
+    bottom: 2px;
+  }
+}

@@ -9,6 +9,22 @@
   background: #e8ebe7;
   overflow: hidden;
 }
+.map-host .maplibregl-canvas-container {
+  position: absolute;
+  inset: 0;
+}
+.map-host.maplibregl-map {
+  font: inherit;
+}
+/* Gestures on the map and its floating controls belong to the map. The
+   planner, timetables, and dialogs retain the browser's reading zoom. */
+.map-shell,
+.map-host,
+.map-host .maplibregl-canvas-container,
+.map-shell .markers,
+.map-shell button {
+  touch-action: none;
+}
 .markers {
   pointer-events: none;
   overflow: hidden;
@@ -345,4 +361,24 @@ html[data-phone] {
     width: 38px;
     height: 38px;
   }
+}
+
+.map-shell[data-tunnel] .stop-title {
+  color: #edf5ff;
+  -webkit-text-stroke-color: #132337;
+  text-shadow: 0 2px 6px #000b;
+}
+.map-shell[data-tunnel] :is(.current, .destination) .stop-title {
+  color: #18263c;
+  text-shadow: none;
+  background: #f6fafc;
+}
+.map-shell[data-tunnel] .dot {
+  box-shadow:
+    0 0 0 1px #e4f4ff,
+    0 0 12px #9ff7ffcc;
+}
+.map-shell[data-tunnel] .credits {
+  background: #142138dc;
+  color: #e7edf5;
 }

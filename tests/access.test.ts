@@ -67,7 +67,18 @@ describe('Accès à MyTEC', () => {
   })
 
   test('les en-têtes seuls ne donnent accès ni à la carte ni aux données', async () => {
-    for (const path of ['/', '/assets/map.js', '/api/network', '/api/live', '/api/walk']) {
+    for (const path of [
+      '/',
+      '/assets/map.js',
+      '/api/network',
+      '/api/live',
+      '/api/walk',
+      '/api/push',
+      '/api/push/key',
+      '/api/scenery',
+      '/alerts.js',
+      '/manifest.webmanifest',
+    ]) {
       const target = new URL(path, origin)
       const request = new Request(target, {
         headers: {

@@ -2,15 +2,18 @@ import type { Timetable } from '../shared/metro'
 import type { WalkingPace } from '../shared/types'
 import { isWalkingPace, paceAdjustment } from '../shared/walking'
 
-export type AlertMode = 'all' | 'arrival'
+import type { AlertMode } from '../shared/notifications'
+export type { AlertMode } from '../shared/notifications'
 export type RideSettings = {
   notifications: boolean
+  background: boolean
   voice: boolean
   keepAwake: boolean
   alertMode: AlertMode
 }
 export type MapSettings = {
   threeD: boolean
+  tunnelMode: boolean
   stationLabels: boolean
   reduceMotion: boolean
 }
@@ -49,9 +52,11 @@ export function preferencesFor(tt: Timetable, raw: unknown = {}): Preferences {
     pace: isWalkingPace(values.pace) ? values.pace : 'normal',
     autoPreview: values.autoPreview !== false,
     threeD: values.threeD !== false,
+    tunnelMode: values.tunnelMode !== false,
     stationLabels: values.stationLabels !== false,
     reduceMotion: values.reduceMotion === true,
     notifications: values.notifications === true,
+    background: values.notifications === true && values.background === true,
     voice: values.voice === true,
     keepAwake: values.keepAwake !== false,
     alertMode: values.alertMode === 'arrival' ? 'arrival' : 'all',

@@ -55,6 +55,8 @@ export function useLocation(enabled: boolean) {
     let alive = true
     function start() {
       if (watch != null) navigator.geolocation.clearWatch(watch)
+      watch = undefined
+      if (document.hidden) return
       watch = navigator.geolocation.watchPosition(
         (pos) => {
           if (!alive) return
@@ -71,14 +73,11 @@ export function useLocation(enabled: boolean) {
       )
     }
     start()
-    const resume = () => {
-      if (!document.hidden) start()
-    }
-    document.addEventListener('visibilitychange', resume)
+    document.addEventListener('visibilitychange', start)
     return () => {
       alive = false
       if (watch != null) navigator.geolocation.clearWatch(watch)
-      document.removeEventListener('visibilitychange', resume)
+      document.removeEventListener('visibilitychange', start)
     }
   }, [enabled, retry])
   return { fix, error, retry: () => inc((n) => n + 1) }
@@ -150,9 +149,17 @@ export async function notificationPermission() {
     return 'unsupported'
   }
 }
-export async function notify(notice: Notice) {
+export async function notify(notice: Notice, arrival: boolean) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return false
-  const opts = { body: notice.body, tag: 'mytec-stop', icon: '/metro.svg' }
+  const opts = {
+    body: notice.body,
+    tag: 'mytec-stop',
+    renotify: true,
+    vibrate: arrival ? [300, 150, 300] : [160],
+    lang: 'fr-BE',
+    icon: '/icon-192.png',
+    badge: '/badge.png',
+  }
   try {
     if ('serviceWorker' in navigator) {
       const registration = await navigator.serviceWorker.getRegistration()

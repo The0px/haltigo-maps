@@ -13,6 +13,7 @@
 !data/foot.json.gz
 !data/metro.json.gz
 !data/rails.json
+!data/scenery.json.gz
 !tests/
 !tests/**
 **/.env*
@@ -20,3 +21,4 @@
 **/*.pem
 **/*.key
 **/.DS_Store
+**/__pycache__

@@ -1,10 +1,18 @@
 {
+  "id": "/",
   "name": "MyTEC · Métro de Charleroi",
   "short_name": "MyTEC",
-  "display": "standalone",
-  "start_url": "/",
-  "background_color": "#f4f4f1",
-  "theme_color": "#ffffff",
+  "description": "Itinéraires, horaires et suivi des trams de Charleroi arrêt par arrêt.",
   "lang": "fr-BE",
-  "icons": [{ "src": "/metro.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "scope": "/",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "categories": ["travel", "navigation"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }

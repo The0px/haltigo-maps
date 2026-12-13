@@ -1,18 +1,27 @@
 import surveyed from '../../data/rails.json'
 import type { Station, Coord, Line } from '../../shared/types'
 import type { Timetable } from '../../shared/metro'
+import type { Progress } from '../../shared/tracking'
 import { bearing, clamp, distance, mix, move, track, turnAngle, type Track } from '../../shared/geo'
 
 export type Segment = { from: string; coords: Coord[]; lines: Line[]; surveyed: boolean }
+export type Span = [start: number, end: number]
 export type Rail = {
   path: Track
   line: Line
   offsets: number[]
   schedule: number[]
   lanes: number[]
+  tunnels?: Span[]
+  bridges?: Span[]
 }
 
-const references = surveyed.map((r) => ({ line: r.line, path: track(r.coords as Coord[]) }))
+const references = surveyed.map((r) => {
+  const path = track(r.coords as Coord[])
+  const distances = (spans: number[][]): Span[] =>
+    spans.map(([a, b]) => [path.lengths[a], path.lengths[b]])
+  return { line: r.line, path, tunnels: distances(r.tunnels), bridges: distances(r.bridges) }
+})
 const edgeKey = (a: Station, b: Station) => [a.id, b.id].sort().join('>')
 export const lineGap = (count: number) => (count > 2 ? 5.8 : 7)
 export const lineOffset = (count: number, i: number) => (i - (count - 1) / 2) * lineGap(count)
@@ -60,7 +69,7 @@ function match(line: Line, stops: Station[], scheduled: number[]) {
         return length > 25 && length > planned * 0.4 && length < planned * 1.8
       })
     )
-      return { path: reference.path, offsets: points.map((p) => p.offset) }
+      return { ...reference, offsets: points.map((p) => p.offset) }
   }
 }
 
@@ -135,12 +144,15 @@ export function buildRails(tt: Timetable) {
     index,
     stations: p.stops.map((id) => tt.data.stations[tt.data.platforms[id].station]),
   }))
+  const mappings = routes.map(({ p, index, stations }) =>
+    match(p.line, stations, tt.tracks[index].offsets),
+  )
   const ordered = [...routes].sort(
     (a, b) => a.p.line.localeCompare(b.p.line) || b.p.stops.length - a.p.stops.length,
   )
   for (const { p, index, stations } of ordered) {
     const scheduled = tt.tracks[index]
-    const mapped = match(p.line, stations, scheduled.offsets)
+    const mapped = mappings[index]
     const { path, offsets } = mapped ?? scheduled
     stations.forEach((s, i) => {
       if (!stops.has(s.id)) stops.set(s.id, mapped ? path.at(offsets[i]) : s.coord)
@@ -179,10 +191,21 @@ export function buildRails(tt: Timetable) {
       lanes.push((forward ? 1 : -1) * lineOffset(edge.lines.length, edge.lines.indexOf(p.line)))
     }
     const path = track(coords)
+    const offsets = indexes.map((i) => path.lengths[i])
+    // Use the same station anchors as the smoothed rails. The two directions
+    // can run on different tracks, with slightly different tunnel mouths.
+    const mapped = mappings[index]
+    function align(spans: Span[] = []): Span[] {
+      if (!mapped) return []
+      const convert = (s: number) => mapOffset(mapped.offsets, offsets, s)
+      return spans.map(([a, b]): Span => [convert(a), convert(b)]).filter(([a, b]) => b > a)
+    }
     return {
       path,
       line: p.line,
-      offsets: indexes.map((i) => path.lengths[i]),
+      offsets,
+      tunnels: align(mapped?.tunnels),
+      bridges: align(mapped?.bridges),
       schedule: tt.tracks[index].offsets,
       lanes,
     }
@@ -194,9 +217,31 @@ export type RailNetwork = ReturnType<typeof buildRails>
 // Preserve timetable progress between the same two stops even when the detailed
 // physical track is longer than the simplified GTFS polyline.
 export function railOffset(rail: Rail, offset: number) {
-  const { schedule, offsets } = rail
+  return mapOffset(rail.schedule, rail.offsets, offset)
+}
+function mapOffset(schedule: number[], offsets: number[], offset: number) {
   const i = schedule.findIndex((s, i) => i > 0 && s >= offset)
-  if (i < 0) return rail.path.total
+  if (i < 0) return offsets.at(-1)!
   const t = clamp((offset - schedule[i - 1]) / Math.max(0.01, schedule[i] - schedule[i - 1]), 0, 1)
   return offsets[i - 1] + t * (offsets[i] - offsets[i - 1])
 }
+
+export function inSpan(spans: Span[] | undefined, offset: number) {
+  return spans?.some(([a, b]) => offset >= a && offset <= b) ?? false
+}
+export function underground(rail: Rail, offset: number) {
+  return inSpan(rail.tunnels, offset)
+}
+
+// Panels and instruments measure the distance along the physical track.
+// Stop detection and notifications keep the original GPS/TEC progress.
+export function rideDisplay(rail: Rail, p: Progress, offset: number) {
+  const uncertain = ['waiting', 'outside', 'conflict', 'lost'].includes(p.source)
+  const ahead = p.next ? Math.max(0, rail.offsets[p.next.index] - offset) : 0
+  const atStop = !!p.current && !uncertain
+  return {
+    station: (p.current ?? (uncertain ? p.last : p.next) ?? p.last).station,
+    distance: uncertain ? undefined : atStop ? 0 : ahead,
+  }
+}
+export type RideDisplay = ReturnType<typeof rideDisplay>
