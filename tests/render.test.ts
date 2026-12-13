@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three'
 import { bounds, clipCamera, includeTram, tramRegion } from '../client/map/surface'
-import { renderLoop, renderScale, RenderQuality } from '../client/render'
+import { renderLoop, renderScale, RenderQuality, watchContext } from '../client/render'
 import { needsRecentering, safeArea } from '../client/map/viewport'
 
 function screen(refresh = 120) {
@@ -40,6 +40,40 @@ function screen(refresh = 120) {
 }
 
 describe('Consommation du rendu 3D', () => {
+  test('une interruption graphique suspend le rendu puis le réveille une fois sans perdre la vue', () => {
+    const clock = screen(60)
+    const canvas = new EventTarget()
+    let frames = 0
+    const changes: boolean[] = []
+    const loop = renderLoop(() => {
+      frames++
+      return true
+    }, clock.host)
+    const stop = watchContext(canvas, (lost) => {
+      changes.push(lost)
+      if (lost) loop.cancel()
+      else loop.request()
+    })
+    const lose = () => canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
+    const resume = () => canvas.dispatchEvent(new Event('webglcontextrestored'))
+    loop.request()
+    clock.step(2)
+    expect(lose()).toBe(false)
+    expect(lose()).toBe(false)
+    clock.step(30)
+    expect(frames).toBe(2)
+    resume()
+    resume()
+    expect(clock.pending()).toBe(1)
+    clock.step(1)
+    expect(frames).toBe(3)
+    lose()
+    stop()
+    resume()
+    expect(changes).toEqual([true, false, true])
+    expect(clock.pending()).toBe(0)
+    expect(lose()).toBe(true)
+  })
   test('carte et cabine visent 60 images par seconde sur écran 60, 90, 120 et 144 Hz', () => {
     for (const hz of [60, 90, 120, 144]) {
       const clock = screen(hz)

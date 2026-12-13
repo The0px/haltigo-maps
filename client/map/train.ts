@@ -6,7 +6,7 @@ import {
   type CustomRenderMethodInput,
 } from 'maplibre-gl'
 import { clamp, move } from '../../shared/geo'
-import { renderLoop, renderScale } from '../render'
+import { renderLoop, renderScale, watchContext } from '../render'
 import { bounds, clipCamera, includeTram, tramRegion, type Region } from './surface'
 import { TramModels } from './tramModel'
 import {
@@ -54,6 +54,8 @@ export class Trams implements CustomLayerInterface {
   private layout?: (vehiclesOnly?: boolean) => void
   private ready = false
   private suspended = false
+  private lost = false
+  private stopWatching?: () => void
   private dirty = false
   private nextLayout = 0
   private nextLabel = 0
@@ -66,8 +68,12 @@ export class Trams implements CustomLayerInterface {
   private lastUpdate = 0
   private loop = renderLoop((time, quality) => this.paint(time, quality))
 
+  private get paused() {
+    return this.suspended || this.lost
+  }
+
   private refresh = () => {
-    if (this.suspended || document.hidden) this.loop.cancel()
+    if (this.paused || document.hidden) this.loop.cancel()
     else {
       this.dirty = true
       this.lastUpdate = 0
@@ -85,7 +91,11 @@ export class Trams implements CustomLayerInterface {
     canvas.setAttribute('aria-hidden', 'true')
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true })
     map.getCanvas().after(canvas)
-    canvas.addEventListener('webglcontextrestored', this.refresh)
+    this.stopWatching = watchContext(canvas, (lost) => {
+      this.lost = lost
+      this.region = undefined
+      this.refresh()
+    })
     document.addEventListener('visibilitychange', this.refresh)
   }
 
@@ -143,7 +153,7 @@ export class Trams implements CustomLayerInterface {
         if (model.visible) this.dirty = true
         this.models.delete(key)
       }
-    if (!this.suspended) this.loop.request()
+    if (!this.paused) this.loop.request()
   }
 
   // Labels and meshes must use exactly the same timestamp. Reading the
@@ -182,7 +192,7 @@ export class Trams implements CustomLayerInterface {
     this.projection.fromArray(matrix)
     this.cameraMatrix.copy(this.projection).multiply(this.transform)
     this.dirty = true
-    if (!this.suspended) this.loop.flush()
+    if (!this.paused) this.loop.flush()
   }
 
   private renderTrams(quality: number, overview: boolean) {
@@ -221,7 +231,7 @@ export class Trams implements CustomLayerInterface {
   }
 
   private paint(time: number, quality: number) {
-    if (!this.ready || this.suspended) return
+    if (!this.ready || this.paused) return
     const zoom = this.map.getZoom()
     const zooming = this.map.isZooming()
     const metersPerPx = 1 / (this.unit * 512 * 2 ** zoom)
@@ -301,7 +311,7 @@ export class Trams implements CustomLayerInterface {
     this.assets.dispose()
     this.models.clear()
     if (this.renderer) {
-      this.renderer.domElement.removeEventListener('webglcontextrestored', this.refresh)
+      this.stopWatching?.()
       this.renderer.domElement.remove()
       this.renderer.dispose()
       this.renderer.forceContextLoss()

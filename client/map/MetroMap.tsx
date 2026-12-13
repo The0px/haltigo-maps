@@ -135,7 +135,11 @@ export function MetroMap(props: Props) {
   const motion = still ? 0 : 550
   const holder = useRef<HTMLDivElement>(null)
   const marks = useRef<HTMLDivElement>(null)
-  const [map, setMap] = useState<GlMap>()
+  // A restored style has new custom layers but keeps the same map and camera.
+  // Use a new identity so even a batched loss + restore reapplies the current trip.
+  const [surface, setSurface] = useState<{ map: GlMap } | null>()
+  const map = surface?.map
+  const clearTunnel = useRef<(() => void) | undefined>(undefined)
   const [error, setError] = useState(false)
   const [bearing, setBearing] = useState(settings.threeD ? -18 : 0)
   const [threeD, setThreeD] = useState(settings.threeD)
@@ -303,7 +307,13 @@ export function MetroMap(props: Props) {
     m.on('sourcedata', (e) => {
       if (e.sourceId === 'base' && e.isSourceLoaded) setBaseReady(true)
     })
-    m.once('style.load', () => {
+    m.on('webglcontextlost', () => {
+      // MapLibre disposes both custom layers. Don't feed updates to their old renderers.
+      fleet.current = undefined
+      city.current = undefined
+      setSurface(null)
+    })
+    m.on('style.load', () => {
       try {
         const districts = new CityLayer()
         m.addLayer(districts, 'major-labels')
@@ -311,15 +321,17 @@ export function MetroMap(props: Props) {
       } catch {
         // The vector map and clickable trams work without the extra city meshes.
       }
-      attachRails(m)
+      // The serialized style already includes the GeoJSON sources on restoration.
+      if (!m.getSource('rails')) attachRails(m)
       try {
         const trams = new Trams()
         m.addLayer(trams)
         fleet.current = trams
+        setError(false)
       } catch {
         setError(true)
       }
-      setMap(m)
+      setSurface({ map: m })
     })
     const observer = new ResizeObserver(() => {
       if (camera.current?.map === m && current.current.screen !== 'panel') {
@@ -330,6 +342,7 @@ export function MetroMap(props: Props) {
     observer.observe(m.getContainer())
     return () => {
       observer.disconnect()
+      clearTunnel.current = undefined
       m.remove()
       fleet.current = undefined
       city.current = undefined
@@ -337,21 +350,25 @@ export function MetroMap(props: Props) {
   }, [])
   useLayoutEffect(() => {
     city.current?.setHidden(!!props.tunnel || screen === 'panel')
-  }, [screen, map, props.tunnel])
+  }, [screen, surface, props.tunnel])
   useLayoutEffect(() => {
-    if (map && props.tunnel) return tunnelStyle(map, props.tunnel, cityStyle().layers)
-  }, [map, props.tunnel])
+    if (!map) return
+    // A snapshot taken inside a tunnel already has the dark palette. Wait for
+    // a usable style to undo it, then apply the current view exactly once.
+    clearTunnel.current?.()
+    clearTunnel.current = props.tunnel ? tunnelStyle(map, props.tunnel, cityStyle().layers) : undefined
+  }, [surface, props.tunnel])
   useLayoutEffect(() => {
     if (map && !props.tunnel)
       map.setLayoutProperty('buildings', 'visibility', threeD ? 'visible' : 'none')
-  }, [map, threeD, props.tunnel])
+  }, [surface, threeD, props.tunnel])
   useEffect(() => {
     if (!map) return
     drawRails(map, railData.sections, line, highlights)
-  }, [map, railData, line, highlights])
+  }, [surface, railData, line, highlights])
   useLayoutEffect(() => {
     if (map) syncCamera(map)
-  }, [map, focus, screen, onboard, settings.threeD, props.pinMode])
+  }, [surface, focus, screen, onboard, settings.threeD, props.pinMode])
   useLayoutEffect(() => {
     obstacles.current = undefined
     if (!map || screen === 'desktop' || screen === 'panel') return
@@ -371,20 +388,17 @@ export function MetroMap(props: Props) {
     for (const element of [host, ...controls]) observer.observe(element)
     measure()
     return () => observer.disconnect()
-  }, [map, screen, onboard, !!trains.length, !!props.tunnel, !!visit])
+  }, [surface, screen, onboard, !!trains.length, !!props.tunnel, !!visit])
   useLayoutEffect(() => {
-    if (!map || !visit) return
+    if (!map) return
     // Keep underground lines and floating badges from crossing a facade
     // in the dedicated tour. Returning to the journey restores every layer.
     const layers = ['rails', 'rails-border', 'journey', 'journey-border', 'walk', 'walk-border']
-    for (const id of layers) map.setLayoutProperty(id, 'visibility', 'none')
-    return () => {
-      for (const id of layers) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible')
-    }
-  }, [map, !!visit])
+    for (const id of layers) map.setLayoutProperty(id, 'visibility', visit ? 'none' : 'visible')
+  }, [surface, !!visit])
   useLayoutEffect(() => {
     fleet.current?.setSuspended(screen === 'panel' || props.suspended || !!visit)
-  }, [screen, props.suspended, map, !!visit])
+  }, [screen, props.suspended, surface, !!visit])
   useLayoutEffect(() => {
     if (!map || !marks.current || screen === 'panel' || props.suspended || visit) return
     markers.current = collectMarkers(marks.current, train, station, props.end)
@@ -397,7 +411,7 @@ export function MetroMap(props: Props) {
       draw,
     )
   }, [
-    map,
+    surface,
     screen,
     props.suspended,
     !!visit,
@@ -417,6 +431,8 @@ export function MetroMap(props: Props) {
   ])
   useEffect(() => {
     setPicked(undefined)
+  }, [props.pinMode])
+  useEffect(() => {
     if (map) map.getCanvas().style.cursor = props.pinMode ? 'crosshair' : ''
   }, [props.pinMode, map])
   const displayedPins: Pin[] =
@@ -559,10 +575,16 @@ export function MetroMap(props: Props) {
           )}
         </div>
       )}
-      {(!baseReady || error) && (
-        <p className="map-error">
-          {error ? 'Vue 3D indisponible sur ce navigateur.' : 'Fond de carte indisponible.'}
+      {surface === null ? (
+        <p className="map-error" role="status">
+          Rétablissement de la carte…
         </p>
+      ) : (
+        (!baseReady || error) && (
+          <p className="map-error">
+            {error ? 'Vue 3D indisponible sur ce navigateur.' : 'Fond de carte indisponible.'}
+          </p>
+        )
       )}
       {visit && !onboard && !props.pinMode && (
         <CityTour

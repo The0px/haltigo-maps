@@ -19,29 +19,32 @@ import { cabLayout, driverDesk, passengerCar } from './interior'
 
 export type Readout = { line: Line; label: string; station: string; range: string }
 
-// A static reflection of this very carriage. Render it once on entry, never
-// run a second camera during playback. Its illumination follows the tunnel.
+// Draw the reflection once per WebGL context. Only the tint changes in motion.
 function reflection(renderer: WebGLRenderer, car: Mesh) {
   const rear = new Scene()
   rear.background = new Color('#bad0d8')
-  rear.add(car)
+  // Share the carriage geometry without inheriting the driver's position or yaw.
+  rear.add(new Mesh(car.geometry, car.material))
   const camera = new PerspectiveCamera(35, 3.3, 0.09, 18)
   camera.position.set(0, 0.27, -0.8)
   camera.lookAt(0, -0.63, 5.7)
   const target = new WebGLRenderTarget(384, 116)
-  const before = renderer.getRenderTarget()
-  try {
-    renderer.setRenderTarget(target)
-    renderer.render(rear, camera)
-  } finally {
-    renderer.setRenderTarget(before)
+  function redraw() {
+    const before = renderer.getRenderTarget()
+    try {
+      renderer.setRenderTarget(target)
+      renderer.render(rear, camera)
+    } finally {
+      renderer.setRenderTarget(before)
+    }
   }
+  redraw()
   const plane = new Mesh(
     new PlaneGeometry(1, 1),
     new MeshBasicMaterial({ map: target.texture, fog: false }),
   )
   plane.material.addEventListener('dispose', () => target.dispose())
-  return plane
+  return { mirror: plane, redraw }
 }
 export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMaterial) {
   const root = new Group()
@@ -54,7 +57,7 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
   const carriage = new Batch()
   passengerCar(carriage)
   const saloon = carriage.finish(finish)
-  const mirror = reflection(renderer, saloon)
+  const { mirror, redraw } = reflection(renderer, saloon)
   const canvas = document.createElement('canvas')
   canvas.width = 768
   canvas.height = 256
@@ -139,7 +142,17 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
     ctx.fillText(station, 22, 171 + size * 0.38, w - 44)
     texture.needsUpdate = true
   }
-  return { root, resize, show }
+  return {
+    root,
+    resize,
+    show,
+    restore() {
+      // Render targets lose their pixels even when the canvas size stays the same.
+      // The following frame applies tunnel lighting to the result once.
+      finish.color.setRGB(1, 1, 1)
+      redraw()
+    },
+  }
 }
 function clampSize(w: number) {
   return Math.max(70, Math.min(89, w * 0.111))

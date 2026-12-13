@@ -6,7 +6,7 @@ import { meters } from '../../shared/time'
 import type { Progress } from '../../shared/tracking'
 import type { Rail, RideDisplay } from '../map/railNetwork'
 import { advance, interpolate, type Travel } from './path'
-import { renderLoop } from '../render'
+import { renderLoop, watchContext } from '../render'
 import { cabWorld } from './world'
 import { cabLook } from './look'
 import { CityCredits } from '../city/Credits'
@@ -69,7 +69,7 @@ export default function Cabin(props: Props) {
   const update = useRef<
     ((target: number, duration: number, active: boolean, stopping: boolean) => void) | undefined
   >(undefined)
-  const [unavailable, fail] = useState(false)
+  const [unavailable, fail] = useState<'restoring' | 'failed'>()
   const [sceneryFailed, hideCity] = useState(false)
   useLayoutEffect(() => {
     const canvas = ref.current!
@@ -85,7 +85,7 @@ export default function Cabin(props: Props) {
     function halt() {
       stopped = true
       loop.cancel()
-      fail(true)
+      fail('failed')
     }
     function paint(now: number, quality: number) {
       if (!visible || !travel || stopped) return
@@ -125,7 +125,18 @@ export default function Cabin(props: Props) {
     }
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
-    canvas.addEventListener('webglcontextlost', halt)
+    fail(undefined)
+    const stopWatching = watchContext(canvas, (lost) => {
+      stopped = lost
+      fail(lost ? 'restoring' : undefined)
+      if (lost) return loop.cancel()
+      try {
+        world.restore()
+        resize()
+      } catch {
+        halt()
+      }
+    })
     document.addEventListener('visibilitychange', request)
     resize()
     update.current = (target, duration, show, stopping) => {
@@ -142,7 +153,7 @@ export default function Cabin(props: Props) {
       loop.cancel()
       observer.disconnect()
       document.removeEventListener('visibilitychange', request)
-      canvas.removeEventListener('webglcontextlost', halt)
+      stopWatching()
       world.dispose()
     }
   }, [rail, ride.run.key, preview, props.reduced])
@@ -167,7 +178,11 @@ export default function Cabin(props: Props) {
       />
       {unavailable ? (
         <div className="cab-error" role="status">
-          <strong>Vue 3D indisponible sur cet appareil</strong>
+          <strong>
+            {unavailable === 'restoring'
+              ? 'Rétablissement de la cabine…'
+              : 'Vue 3D indisponible sur cet appareil'}
+          </strong>
           <button className="primary" onClick={onExit}>
             <MapIcon size={18} />
             Revenir à la carte

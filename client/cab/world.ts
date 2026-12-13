@@ -198,6 +198,10 @@ export function cabWorld(
   return {
     draw,
     resize,
+    restore() {
+      ratio = 0
+      cab.restore()
+    },
     dispose() {
       closed = true
       for (const chunk of sections.values()) dispose(chunk.group, surfaces)

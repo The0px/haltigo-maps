@@ -10,6 +10,29 @@ export function renderScale(
   return Math.min(full, Math.max(1, full * quality))
 }
 
+// Three restores GPU resources on its original canvas. Stop drawing until
+// that transition has completed, keeping the live journey and camera intact.
+export function watchContext(canvas: EventTarget, onChange: (lost: boolean) => void) {
+  let lost = false
+  const pause = (event: Event) => {
+    event.preventDefault()
+    if (lost) return
+    lost = true
+    onChange(true)
+  }
+  const resume = () => {
+    if (!lost) return
+    lost = false
+    onChange(false)
+  }
+  canvas.addEventListener('webglcontextlost', pause)
+  canvas.addEventListener('webglcontextrestored', resume)
+  return () => {
+    canvas.removeEventListener('webglcontextlost', pause)
+    canvas.removeEventListener('webglcontextrestored', resume)
+  }
+}
+
 // Lower supersampling only after sustained missed frames, with a much slower
 // recovery. Pauses at stations, background tabs and single stalls are idle time.
 export class RenderQuality {
