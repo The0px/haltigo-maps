@@ -1036,8 +1036,22 @@ html[data-phone] {
     font-size: 14px;
     text-align: right;
   }
+  .preview-actions .soft-btn {
+    min-height: 48px;
+    font-size: 14px;
+    gap: 6px;
+  }
+  .guide-phrase,
+  .tracking-scroll .hint {
+    font-size: 14px;
+  }
+  .guide-toggle {
+    height: 44px;
+    width: 44px;
+    border-radius: 12px;
+  }
   .scrubber {
-    gap: 12px;
+    gap: clamp(5px, 2vw, 11px);
     margin: 4px 0 12px;
   }
   .scrubber input,
@@ -1109,6 +1123,14 @@ html[data-phone] {
       grid-area: 1/2;
       margin: 0;
       justify-self: end;
+    }
+    .motion-consent {
+      display: flex;
+      grid-column: 1/-1;
+      min-height: 44px;
+      color: var(--ink);
+      margin-top: 6px;
+      width: 100%;
     }
     .current-stop .stop-now {
       grid-area: 1/1;

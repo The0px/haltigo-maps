@@ -24,6 +24,7 @@ import { concernsRide } from '../../shared/alerts'
 import type { RouteState } from '../routing'
 import { recentRides, requiresPreview, type Ride, stepText } from '../../shared/journey'
 import { ChoiceField } from './ChoiceField'
+import { VoiceTrial } from './RunPanel'
 import { MarginPicker } from './Preferences'
 import { Badge, DepartureRow, Header } from './Common'
 import type { Fields } from './Planner'
@@ -47,6 +48,7 @@ type Props = Common & {
   focusWalk: (walk: Walk, reveal?: boolean) => void
   timing: TimeChoice
   board: (ride: Ride) => void
+  testVoice: (ride: Ride) => void
   preview: boolean
 }
 function Loading() {
@@ -500,6 +502,9 @@ export function JourneyPanel(props: Props) {
                   </div>
                 )}
                 <JourneyLeg leg={ride} open={() => openRide(ride)} tt={tt} />
+                {!walking && !ride.run.cancelled && !ride.from.skipped && !ride.to.skipped && (
+                  <VoiceTrial line={ride.run.line} start={() => props.testVoice(ride)} />
+                )}
               </div>
             ))}
             {details?.fromStation && (

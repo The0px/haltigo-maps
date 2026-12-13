@@ -199,6 +199,7 @@ function details(train: Train, drawing: Drawing) {
       board: action,
       chooseRide: action,
       cabin: action,
+      testVoice: action,
       focus: action,
     }),
   )
@@ -211,6 +212,8 @@ describe('Détail de la rame', () => {
     const held = trainDrawing(fresh, rails, time + 1, true, prior)
     const html = details(fresh, held)
     expect(html).toContain('Arrêt estimé · Leernes')
+    expect(html).toContain('Tester le guide vocal')
+    expect(html).toContain('Essai vocal')
     expect(html.match(/aria-current="step".*?<\/button>/)?.[0]).toContain('Leernes')
     const resumed = trainDrawing(fresh, rails, time + 5, true, held)
     const moved = details(fresh, resumed)

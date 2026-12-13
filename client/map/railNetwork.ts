@@ -219,6 +219,9 @@ export type RailNetwork = ReturnType<typeof buildRails>
 export function railOffset(rail: Rail, offset: number) {
   return mapOffset(rail.schedule, rail.offsets, offset)
 }
+export function scheduleOffset(rail: Rail, meters: number) {
+  return mapOffset(rail.offsets, rail.schedule, meters)
+}
 function mapOffset(schedule: number[], offsets: number[], offset: number) {
   const i = schedule.findIndex((s, i) => i > 0 && s >= offset)
   if (i < 0) return offsets.at(-1)!
@@ -248,7 +251,8 @@ export function rideDisplay(rail: Rail, p: Progress, offset: number, waypoint?: 
   const current = Math.abs(gap) <= 2 ? p.current : undefined
   const next = gap > 2 ? p.current : p.next
   const ahead = next ? Math.max(0, rail.offsets[next.index] - offset) : 0
-  const estimatedStop = projected ? platformAt(rail, offset, waypoint, next) : undefined
+  const estimatedStop =
+    p.source === 'hybrid' ? current : projected ? platformAt(rail, offset, waypoint, next) : undefined
   const stop = estimatedStop ?? current
   const visit = stop ?? (uncertain ? p.last : next) ?? p.last
   return {

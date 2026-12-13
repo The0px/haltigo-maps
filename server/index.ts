@@ -31,7 +31,7 @@ const baseHeaders: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
-  'Permissions-Policy': 'geolocation=(self)',
+  'Permissions-Policy': 'geolocation=(self), accelerometer=(self), gyroscope=(self)',
   'Cache-Control': 'no-store',
 }
 function respond(value: unknown, status = 200) {

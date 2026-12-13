@@ -25,19 +25,22 @@ type Props = {
 }
 
 function Dashboard({ ride: { run }, source, reading: { station, distance, estimatedStop } }: Props) {
-  const label = estimatedStop
-    ? 'Estimation'
-    : source === 'preview'
-      ? 'Aperçu'
-      : source === 'tec'
-        ? 'Tram TEC'
-        : source === 'gps'
-          ? 'GPS'
-          : source === 'timetable'
-            ? 'Estimation'
-            : source === 'waiting'
-              ? 'En attente'
-              : 'Signal incertain'
+  const label =
+    source === 'hybrid'
+      ? 'Capteurs · estimé'
+      : estimatedStop
+        ? 'Estimation'
+        : source === 'preview'
+          ? 'Aperçu'
+          : source === 'tec'
+            ? 'Tram TEC'
+            : source === 'gps'
+              ? 'GPS'
+              : source === 'timetable'
+                ? 'Estimation'
+                : source === 'waiting'
+                  ? 'En attente'
+                  : 'Signal incertain'
   return (
     <div className="console">
       <div className="dash-top" />

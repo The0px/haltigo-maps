@@ -15,8 +15,10 @@ import {
   Send,
   RotateCcw,
   Settings2,
+  Smartphone,
   TramFront,
   Volume2,
+  Square,
   type LucideIcon,
 } from 'lucide-react'
 import type { Timetable } from '../../shared/metro'
@@ -31,11 +33,13 @@ import {
   type AlertMode,
 } from '../preferences'
 import { notificationPermission } from '../location'
+import type { SensorControl } from '../rideSensors'
 import { sendTest, subscription, supportsPush, type PushState } from '../push'
 import { testDelay } from '../../shared/notifications'
 import { InstallButton } from './Install'
 import { Lines } from './Common'
 import { useSlide } from '../motion'
+import { useVoice, voiceAvailable } from '../voice'
 import { Modal, useModal } from './Modal'
 import { ChoiceField } from './ChoiceField'
 import './preferences.css'
@@ -96,7 +100,7 @@ export function supportedRideSettings(p: RideSettings): RideSettings {
     alertMode: p.alertMode,
     notifications: allowed,
     background: allowed && p.background && supportsPush(),
-    voice: p.voice && 'speechSynthesis' in window,
+    voice: p.voice && voiceAvailable(),
     keepAwake: p.keepAwake && 'wakeLock' in navigator,
   }
 }
@@ -104,6 +108,7 @@ export function supportedRideSettings(p: RideSettings): RideSettings {
 export function RideControls({
   settings,
   change,
+  sensors,
   live = false,
   awake,
   pushState,
@@ -111,6 +116,7 @@ export function RideControls({
 }: {
   settings: RideSettings
   change: (v: Partial<RideSettings>) => void
+  sensors: SensorControl
   live?: boolean
   awake?: boolean
   pushState?: PushState
@@ -122,6 +128,7 @@ export function RideControls({
   const { voice, notifications, background, alertMode, keepAwake } = settings
   const canNotify = 'Notification' in window && window.isSecureContext
   const canPush = supportsPush()
+  const sample = useVoice()
   useEffect(() => {
     if (test !== 'scheduled') return
     const handle = setTimeout(() => setTest('sent'), (testDelay + 4) * 1000)
@@ -178,6 +185,7 @@ export function RideControls({
   }
   return (
     <div className="rider-tools">
+      <Switch label="Localisation hybride" icon={Smartphone} {...sensors} />
       <Switch
         label="Notifications"
         icon={notifications ? BellRing : Bell}
@@ -254,16 +262,39 @@ export function RideControls({
           {problem}
         </p>
       )}
-      {'speechSynthesis' in window && (
-        <Switch
-          label="Annonces vocales"
-          icon={Volume2}
-          active={voice}
-          toggle={() => {
-            if (live && voice) window.speechSynthesis.cancel()
-            change({ voice: !voice })
-          }}
-        />
+      <Switch
+        label="Annonces vocales"
+        icon={Volume2}
+        active={voice}
+        disabled={!sample.available}
+        detail={!sample.available ? 'Synthèse vocale indisponible sur cet appareil.' : undefined}
+        toggle={() => change({ voice: !voice })}
+      />
+      {!live && sample.available && (
+        <div className="push-test">
+          <button
+            type="button"
+            className="soft-btn"
+            onClick={() =>
+              sample.speaking
+                ? sample.stop()
+                : sample.speak('Essai du guide vocal de MyTEC. Prochain arrêt, Palais.')
+            }
+          >
+            {sample.speaking ? <Square size={15} /> : <Volume2 size={16} />}
+            {sample.speaking ? 'Arrêter l’essai' : 'Tester la voix'}
+          </button>
+          <p role="status">
+            {sample.error ||
+              (sample.speaking
+                ? (sample.voice ? 'Voix de ' + sample.voice + ' · ' : '') +
+                  'Lecture de l’annonce de Palais…'
+                : sample.finished
+                  ? (sample.voice ? 'Essai terminé avec ' + sample.voice : 'Essai terminé') +
+                    '. Si tu n’as rien entendu, vérifie le volume multimédia.'
+                  : 'Pour écouter ton trajet, choisis une rame puis « Essai vocal ».')}
+          </p>
+        </div>
       )}
       {(!live || notifications || voice) && (
         <div className="margin-picker">
@@ -452,7 +483,16 @@ export function PreferencesModal({
               En direct, touche « Suivre à bord » pour lancer tes alertes. Pour les recevoir écran
               verrouillé, le serveur utilise ta course et les arrêts, sans tes coordonnées GPS.
             </p>
-            <RideControls settings={draft} change={change} />
+            <RideControls
+              settings={draft}
+              change={change}
+              sensors={{
+                active: draft.sensors,
+                toggle: () => change({ sensors: !draft.sensors }),
+                detail:
+                  'En cas de perte du signal, estimer ta progression sur les rails avec les capteurs de mouvement. MyTEC doit rester visible.',
+              }}
+            />
           </>
         )}
       </div>

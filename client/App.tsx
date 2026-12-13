@@ -21,7 +21,7 @@ import { preferencesFor, type Preferences } from './preferences'
 import { useReducedMotion, useSlide } from './motion'
 import { useModalOpen } from './components/Modal'
 import { PreferencesModal } from './components/Preferences'
-import { fresh, passage, type Timetable, type Departure, type Train, type Visit } from '../shared/metro'
+import { fresh, type Timetable, type Departure, type Train, type Visit } from '../shared/metro'
 import type { Line, Station, Place, Walk, Polling } from '../shared/types'
 import {
   linePath,
@@ -31,7 +31,9 @@ import {
   type Continuation,
   type Ride,
 } from '../shared/journey'
-import { rideProgress, type Progress } from '../shared/tracking'
+import { previewTime, rideProgress, type Progress } from '../shared/tracking'
+import { estimatedTrain, hybridStep, type StationFix, type TrackingState } from './hybrid'
+import { useRideSensors } from './rideSensors'
 import { arrivalMinute, clock, today } from '../shared/time'
 import type { Focus, Pin } from './map/MetroMap'
 import { buildRails, railOffset, rideDisplay, underground } from './map/railNetwork'
@@ -132,10 +134,12 @@ function Home({
   const [wide, setWide] = useState(false)
   const [spectator, setSpectator] = useState(false)
   const [rate, setRate] = useState(10)
+  const [testGuide, setTestGuide] = useState(false)
   const [resumed, setResumed] = useState<SavedWatch>()
   const [simulation, setSimulation] = useState<number>()
   const [continuation, setContinuation] = useState<Continuation>()
   const [arrival, setArrival] = useState<Progress>()
+  const [stationFix, setStationFix] = useState<StationFix>()
   const [notice, setNotice] = useState('')
   const [requesting, setRequesting] = useState(false)
   const [walking, setWalking] = useState(false)
@@ -169,11 +173,20 @@ function Home({
   const inRoutes = history.includes('routes')
   const station = tt.data.stations[stationId] ?? Object.values(tt.data.stations)[0]
   const connected = !offline && fresh(tt.live?.vehicles, now, 125) && !tt.live?.vehicles.error
-  const {
-    fix,
-    error: gpsError,
-    retry,
-  } = useLocation(walking || (onboard && !sim && !spectator && !arrival))
+  const ride = useMemo(() => refreshRide(tt, selected), [tt, selected])
+  const previewEnd = sim && ride ? previewTime(ride, ride.to) : undefined
+  const personal =
+    onboard &&
+    !sim &&
+    !spectator &&
+    !arrival &&
+    ride &&
+    !ride.run.cancelled &&
+    !ride.from.skipped &&
+    !ride.to.skipped
+      ? ride.run.key
+      : undefined
+  const { fix, error: gpsError, retry } = useLocation(walking || !!personal)
   const routeFields = walking && walkOrigin ? { ...fields, origin: walkOrigin } : fields
   const earliest = arriveBy == null ? (preview ?? now) : now
   const state = useRoutes(
@@ -200,13 +213,42 @@ function Home({
   const at = (onboard ? (simulation ?? now) : mapPreview) ?? now
   const timed = onboard ? sim : mapPreview !== null
   const timeline = useMemo(() => tt.trains(at, timed), [tt, at, timed])
-  const ride = useMemo(() => refreshRide(tt, selected), [tt, selected])
   const transfer = useMemo(() => refreshRide(tt, continuation?.next), [tt, continuation])
   const tracked = current === 'run' || onboard ? ride : undefined
   const train = tracked && timeline.find((t) => t.key === tracked.run.key)
   const visibleLine = tracked?.run.line ?? line
+  const track = ride && rails.tracks[ride.run.trip.pattern]
+  const sensors = useRideSensors(personal, settings.sensors)
+  const previous = useRef<TrackingState | undefined>(undefined)
+  const stateAt =
+    onboard && ride && track && !arrival && !sim
+      ? hybridStep(
+          {
+            tt,
+            ride,
+            rail: track,
+            at,
+            fix: spectator ? undefined : fix,
+            vehicle: train?.observation,
+            motion: sensors.reading,
+            station: stationFix,
+          },
+          previous.current,
+        )
+      : undefined
+  const progress =
+    onboard && ride
+      ? (arrival ??
+        stateAt?.progress ??
+        rideProgress(tt, ride, at, undefined, undefined, undefined, sim))
+      : undefined
+  useLayoutEffect(() => {
+    previous.current = stateAt
+  }, [stateAt])
+  const projected = progress?.source === 'hybrid' ? progress : undefined
   const trains = useMemo(() => {
     if (onboard && tracked) {
+      if (projected && track) return [estimatedTrain(tracked, projected, track)]
       if (train) return [train]
       if (sim)
         return [
@@ -222,22 +264,20 @@ function Home({
     if (current === 'routes' && state.selected)
       return timeline.filter((t) => state.selected!.rides.some((r) => r.run.key === t.key))
     return timeline.filter((t) => !visibleLine || t.line === visibleLine)
-  }, [timeline, visibleLine, train, onboard, tracked, sim, at, tt, current, state.selected])
-  const previous = useRef<Progress | undefined>(undefined)
-  const progress =
-    onboard && ride
-      ? (arrival ??
-        rideProgress(
-          tt,
-          ride,
-          at,
-          spectator ? undefined : fix,
-          train?.observation,
-          previous.current,
-          sim,
-        ))
-      : undefined
-  const track = ride && rails.tracks[ride.run.trip.pattern]
+  }, [
+    timeline,
+    visibleLine,
+    train,
+    onboard,
+    tracked,
+    sim,
+    at,
+    tt,
+    current,
+    state.selected,
+    projected,
+    track,
+  ])
   const curves = useMemo(
     () => (sim && ride && track ? previewCurves(tt, ride, track) : []),
     [sim, ride, track, tt],
@@ -273,13 +313,13 @@ function Home({
       ? track.path.at(offset)
       : progress?.coord
   useEffect(() => {
-    previous.current = progress
     if (
       !arrival &&
       progress?.observed &&
       progress.completed &&
       ride &&
       !ride.run.cancelled &&
+      !ride.from.skipped &&
       !ride.to.skipped
     )
       setArrival(progress)
@@ -310,7 +350,6 @@ function Home({
     if (onboard) {
       setArrival(undefined)
       setSimulation(undefined)
-      window.speechSynthesis?.cancel()
     }
     if (current === 'run' && history.at(-2) === 'timetable') setFocus(stationFocus(station))
     if (history.length > 1) pages((h) => h.slice(0, -1))
@@ -488,9 +527,14 @@ function Home({
     )
     chooseRide({ run: t.run, from: t.run.visits[index], to: t.run.visits.at(-1)! })
   }
-  function board(r: Ride, watch?: SavedWatch, cabOnly = false) {
+  function board(r: Ride, watch?: SavedWatch, view: 'ride' | 'cab' | 'voice' = 'ride') {
+    const cabOnly = view === 'cab'
+    const voicePreview = view === 'voice'
+    setTestGuide(voicePreview)
+    previous.current = undefined
+    setStationFix(undefined)
     setResumed(watch)
-    const example = !watch && (requiresPreview(r, now, timed) || (cabOnly && !train))
+    const example = voicePreview || (!watch && (requiresPreview(r, now, timed) || (cabOnly && !train)))
     setWide(false)
     setCab(cabOnly)
     setSpectator(cabOnly && !example)
@@ -501,14 +545,18 @@ function Home({
     setSelected(r)
     setWalking(false)
     follow(true)
-    setSimulation(example ? Math.max(passage(r.from, r.run), r.from.departure) : undefined)
+    setSimulation(example ? previewTime(r, r.from) : undefined)
     setFocus({ points: [rails.station(r.from.station)], zoom: 16.3 })
     push('ride')
-    if (cabOnly && example && !reduced) setPlaying(true)
+    if (voicePreview) expand()
+    if (voicePreview || (cabOnly && example && !reduced)) setPlaying(true)
+  }
+  function testVoice(ride: Ride) {
+    board(ride, undefined, 'voice')
   }
   function togglePlay() {
     if (!ride) return
-    if (at >= ride.to.arrival) setSimulation(Math.max(passage(ride.from, ride.run), ride.from.departure))
+    if (previewEnd != null && at >= previewEnd) setSimulation(previewTime(ride, ride.from))
     setPlaying(!playing)
   }
   function switchView() {
@@ -518,7 +566,6 @@ function Home({
   }
   function finishRide(continueTrip = false) {
     if (!ride) return
-    window.speechSynthesis?.cancel()
     setArrival(undefined)
     setSimulation(undefined)
     setContinuation(undefined)
@@ -666,14 +713,14 @@ function Home({
   }, [phone])
   useEffect(() => {
     if (!playing) return
-    if (sim && ride && at >= ride.to.arrival) {
+    if (previewEnd != null && at >= previewEnd) {
       setPlaying(false)
       return
     }
     const step = () => {
-      if (sim && ride)
+      if (ride && previewEnd != null)
         setSimulation((t) =>
-          Math.min((t ?? ride.from.departure) + (rate * frameTime) / 1000, ride.to.arrival),
+          Math.min((t ?? previewTime(ride, ride.from)) + (rate * frameTime) / 1000, previewEnd),
         )
       else setPreview((a) => (a ? a + 2 : null))
     }
@@ -692,10 +739,10 @@ function Home({
     playing,
     sim,
     ride?.from.departure,
-    ride?.to.arrival,
+    previewEnd,
     rate,
     frameTime,
-    sim && ride && at >= ride.to.arrival,
+    previewEnd != null && at >= previewEnd,
   ])
   useEffect(() => {
     if (!notice) return
@@ -1066,6 +1113,7 @@ function Home({
                       fields={routeFields}
                       back={back}
                       openRide={chooseRide}
+                      testVoice={testVoice}
                       openRun={depart}
                       walking={walking}
                       beginWalk={changeWalking}
@@ -1096,7 +1144,8 @@ function Home({
                       estimatedStop={estimatedStop}
                       board={board}
                       chooseRide={chooseRide}
-                      cabin={() => board(ride, undefined, true)}
+                      cabin={() => board(ride, undefined, 'cab')}
+                      testVoice={() => testVoice(ride)}
                       focus={boardFocus}
                       preview={timed}
                     />
@@ -1104,9 +1153,17 @@ function Home({
                   {onboard && ride && progress && reading && (
                     <RidePanel
                       defaults={settings}
+                      testGuide={testGuide}
                       resumed={resumed}
                       spectator={spectator}
-                      join={() => setSpectator(false)}
+                      join={() => {
+                        previous.current = undefined
+                        setSpectator(false)
+                      }}
+                      sensors={sensors.control}
+                      markStation={
+                        sensors.reading ? (index) => setStationFix({ index, time: now }) : undefined
+                      }
                       key={ride.run.key}
                       now={now}
                       at={at}

@@ -1,6 +1,7 @@
 import { bearing, clamp, distance, mix, move, turnAngle } from '../../shared/geo'
 import type { Timetable, Train, Visit } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
+import { previewTime } from '../../shared/tracking'
 import type { Coord } from '../../shared/types'
 import { platformAt, railOffset, type Rail, type RailNetwork } from './railNetwork'
 
@@ -301,8 +302,8 @@ export function sampleAt(s: Samples, now: number): Articulation {
 // This reuses the timetable (including station dwell) and the model's wheelbase.
 export function previewCurves(tt: Timetable, ride: Ride, rail: Rail) {
   const turns: { at: number; angle: number }[] = []
-  const start = ride.from.departure
-  const stop = ride.to.arrival
+  const start = previewTime(ride, ride.from)
+  const stop = previewTime(ride, ride.to)
   const angleAt = (at: number) => {
     const progress = tt.estimate(ride.run, at)
     const p = onRail(rail, railOffset(rail, progress.offset))

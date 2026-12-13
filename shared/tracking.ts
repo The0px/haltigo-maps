@@ -4,7 +4,8 @@ import type { Ride } from './journey'
 import { clamp, distance } from './geo'
 
 export type Fix = { coord: Coord; time: number; accuracy: number; speed?: number }
-type Source = 'gps' | 'tec' | 'timetable' | 'preview' | 'lost' | 'outside' | 'waiting' | 'conflict'
+type Source =
+  'gps' | 'tec' | 'hybrid' | 'timetable' | 'preview' | 'lost' | 'outside' | 'waiting' | 'conflict'
 export interface Progress {
   source: Source
   measured: number
@@ -155,6 +156,36 @@ export function rideProgress(
 }
 
 export type Notice = { key: string; title: string; body: string }
+const arrivalMessage = 'Tu es à destination. Descends ici.'
+function nextMessage(ride: Ride, next: Visit) {
+  const warning = next.index === ride.to.index ? 'Prépare-toi à descendre. ' : ''
+  return warning + 'Prochain arrêt, ' + next.station.name + '.'
+}
+
+export function previewTime(ride: Ride, visit: Visit) {
+  const time = passage(visit, ride.run)
+  return visit.index === ride.to.index ? time : Math.max(time, visit.departure)
+}
+
+export function previewAnnouncement(ride: Ride, visit: Visit) {
+  const { run, from, to } = ride
+  if (
+    run.cancelled ||
+    from.skipped ||
+    to.skipped ||
+    visit.skipped ||
+    visit.index < from.index ||
+    visit.index > to.index
+  )
+    return
+  const name = visit.station.name + '. '
+  if (visit.index === to.index) return name + arrivalMessage
+  const next = run.visits.find((v) => v.index > visit.index && v.index <= to.index && !v.skipped)
+  if (!next) return
+  const intro = visit.index === from.index ? 'Ligne ' + run.line + '. Départ, ' : ''
+  return intro + name + nextMessage(ride, next)
+}
+
 export function journeyNotice(
   ride: Ride,
   progress: Progress,
@@ -168,7 +199,7 @@ export function journeyNotice(
     return {
       key: key + ride.to.index,
       title: prefix + ride.to.station.name,
-      body: 'Tu es à destination. Descends ici.',
+      body: arrivalMessage,
     }
   if (
     next?.index === ride.to.index &&
@@ -179,14 +210,14 @@ export function journeyNotice(
     return {
       key: key + last.index,
       title: prefix + (current?.station.name ?? 'Arrivée proche'),
-      body: 'Prépare-toi à descendre. Prochain arrêt, ' + ride.to.station.name + '.',
+      body: nextMessage(ride, ride.to),
     }
   }
   if (current && current.index !== ride.from.index && next && mode === 'all') {
     return {
       key: key + current.index,
       title: prefix + current.station.name,
-      body: 'Prochain arrêt, ' + next.station.name + '.',
+      body: nextMessage(ride, next),
     }
   }
 }

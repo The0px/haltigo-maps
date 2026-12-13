@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { MapPin, LocateFixed, Radio, TramFront, TriangleAlert, Eye } from 'lucide-react'
+import { MapPin, LocateFixed, Radio, TramFront, TriangleAlert, Eye, Volume2 } from 'lucide-react'
 import { requiresPreview, type Ride } from '../../shared/journey'
 import { color, headsign, type Run, type Timetable, type Train, type Visit } from '../../shared/metro'
 import { clock, dayLabel, duration } from '../../shared/time'
@@ -89,6 +89,21 @@ export function RunTitle({ run }: { run: Run }) {
     </div>
   )
 }
+export function VoiceTrial({ start, line }: { start: () => void; line?: string }) {
+  const suffix = line ? ' du ' + line : ''
+  return (
+    <button
+      className="soft-btn guide-button"
+      type="button"
+      onClick={start}
+      aria-label={'Tester le guide vocal' + suffix}
+      title={'Tester le guide vocal' + suffix}
+    >
+      <Volume2 size={18} /> Essai vocal{suffix}
+    </button>
+  )
+}
+
 export function RunPanel({
   tt,
   ride,
@@ -100,6 +115,7 @@ export function RunPanel({
   board,
   chooseRide,
   cabin,
+  testVoice,
   focus,
   preview,
 }: {
@@ -113,6 +129,7 @@ export function RunPanel({
   board: (r: Ride) => void
   chooseRide: (r: Ride) => void
   cabin: () => void
+  testVoice: () => void
   focus: (v?: Visit) => void
   preview: boolean
 }) {
@@ -212,10 +229,13 @@ export function RunPanel({
             </span>
             <b>{duration(to.arrival - from.departure)}</b>
           </div>
-          <button className="soft-btn open-cab" type="button" onClick={cabin}>
-            <Eye size={18} />
-            {requiresPreview(ride, now, preview) || !train ? 'Aperçu en cabine' : 'Vue cabine'}
-          </button>
+          <div className="preview-actions">
+            <button className="soft-btn open-cab" type="button" onClick={cabin}>
+              <Eye size={18} />
+              {requiresPreview(ride, now, preview) || !train ? 'Aperçu en cabine' : 'Vue cabine'}
+            </button>
+            <VoiceTrial start={testVoice} />
+          </div>
           <button className="primary" onClick={() => board(ride)}>
             <TramFront size={18} />
             {requiresPreview(ride, now, preview) ? 'Aperçu du suivi à bord' : 'Suivre à bord'}

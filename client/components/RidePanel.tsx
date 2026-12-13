@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  Activity,
   ChevronRight,
   Clock3,
   LocateFixed,
@@ -10,26 +11,35 @@ import {
   Radio,
   Spline,
   TriangleAlert,
+  Volume2,
+  VolumeX,
+  SkipForward,
+  RotateCcw,
   X,
 } from 'lucide-react'
 import { destinationArrival, type ArrivalTarget, type Ride } from '../../shared/journey'
-import type { Progress } from '../../shared/tracking'
 import type { RideDisplay } from '../map/railNetwork'
-import { journeyNotice } from '../../shared/tracking'
+import { journeyNotice, previewAnnouncement, previewTime, type Progress } from '../../shared/tracking'
+import { useVoice } from '../voice'
 import { arrivalMinute, clock, meters, minutes, preciseClock } from '../../shared/time'
 import { useWakeLock } from '../location'
 import { useRidePush, type SavedWatch } from '../push'
 import { Header } from './Common'
 import { RideControls, supportedRideSettings } from './Preferences'
+import type { SensorControl } from '../rideSensors'
+import { ChoiceField } from './ChoiceField'
 import type { RideSettings } from '../preferences'
 import { WalkLeg } from './JourneyPanel'
 import { ArrivalStatus } from './JourneyTime'
 import type { Walk } from '../../shared/types'
 import { RunTitle, StopList } from './RunPanel'
-import { passage, type Visit } from '../../shared/metro'
+import type { Visit } from '../../shared/metro'
 
 type Props = {
   defaults: RideSettings
+  testGuide: boolean
+  sensors: SensorControl
+  markStation?: (index: number) => void
   resumed?: SavedWatch
   spectator: boolean
   join: () => void
@@ -57,6 +67,9 @@ type Props = {
 }
 export function RidePanel({
   defaults,
+  testGuide,
+  sensors,
+  markStation,
   resumed,
   spectator,
   join,
@@ -93,7 +106,10 @@ export function RidePanel({
     ),
   )
   const { keepAwake, alertMode: mode } = settings
-  const voice = !spectator && settings.voice
+  const voice = !preview && !spectator && settings.voice
+  const audio = useVoice(voice)
+  const [guide, setGuide] = useState(preview && testGuide)
+  const announced = useRef<number | undefined>(undefined)
   const notifications = !spectator && settings.notifications
   const [error, setError] = useState('')
   const sent = useRef(new Set<string>())
@@ -102,24 +118,29 @@ export function RidePanel({
   const awake = useWakeLock(!preview && !spectator && !arrived && keepAwake)
   const lost =
     p.source === 'outside' || p.source === 'lost' || p.source === 'conflict' || p.source === 'waiting'
+  const hybrid = p.source === 'hybrid'
   const approaching = p.remaining === 1 && !lost
   const atStop = !!reading.stop && !lost
   const displayedStation = reading.station
   const reason = preview
-    ? 'Aperçu du trajet'
-    : p.source === 'gps'
-      ? 'GPS · ± ' + Math.round(p.accuracy ?? 0) + ' m'
-      : p.source === 'tec'
-        ? 'Position TEC · ' + Math.max(0, now - p.measured) + ' s'
-        : p.source === 'outside'
-          ? 'Hors du tracé'
-          : p.source === 'lost'
-            ? 'Signal perdu'
-            : p.source === 'conflict'
-              ? 'Signal TEC incertain'
-              : p.source === 'waiting'
-                ? 'Rame en approche'
-                : 'Estimation horaire'
+    ? guide
+      ? 'Essai vocal'
+      : 'Aperçu du trajet'
+    : hybrid
+      ? 'Capteurs · estimé'
+      : p.source === 'gps'
+        ? 'GPS · ± ' + Math.round(p.accuracy ?? 0) + ' m'
+        : p.source === 'tec'
+          ? 'Position TEC · ' + Math.max(0, now - p.measured) + ' s'
+          : p.source === 'outside'
+            ? 'Hors du tracé'
+            : p.source === 'lost'
+              ? 'Signal perdu'
+              : p.source === 'conflict'
+                ? 'Signal TEC incertain'
+                : p.source === 'waiting'
+                  ? 'Rame en approche'
+                  : 'Estimation horaire'
   const timeLeft = minutes(p.arrival - at)
   const warning = run.cancelled || to.skipped || from.skipped
   const push = useRidePush(
@@ -130,6 +151,41 @@ export function RidePanel({
   )
   const forecast = target && destinationArrival(target, arrived ? p.measured : p.arrival, transfer)
   const stops = run.visits.slice(from.index, to.index + 1)
+  const cue = p.current ?? p.last
+  const followingCue = stops.find((stop) => stop.index > cue.index && !stop.skipped)
+  function readStation(v: Visit, introductory = false) {
+    const words = previewAnnouncement(ride, v)
+    if (!words) return
+    announced.current = v.index
+    const prefix = introductory
+      ? 'Essai du guide vocal. '
+      : v.index === to.index
+        ? 'Fin de l’aperçu. '
+        : ''
+    audio.speak(prefix + words)
+  }
+  function toggleGuide() {
+    if (guide) {
+      audio.stop()
+      setGuide(false)
+      return
+    }
+    setGuide(true)
+    readStation(cue, true)
+  }
+  function selectStop(v: Visit) {
+    if (v.skipped || !preview) return
+    seek(previewTime(ride, v))
+    if (guide) readStation(v)
+  }
+  useEffect(() => {
+    if (warning || (!preview && !voice)) {
+      audio.stop()
+      return
+    }
+    if (!preview || !guide || audio.speaking || cue.index === announced.current) return
+    if (playing || p.completed) readStation(cue, announced.current === undefined)
+  }, [guide, preview, playing, cue.index, p.completed, voice, warning, audio.speaking])
   useEffect(() => {
     if (preview || warning || (!voice && !notifications)) return
     const notice = journeyNotice(ride, p, mode)
@@ -140,13 +196,8 @@ export function RidePanel({
         if (!sent) setError('Notification impossible. Garde cette page visible pour les alertes.')
       })
     }
-    if (voice && !document.hidden && 'speechSynthesis' in window) {
-      const utterance = new SpeechSynthesisUtterance(
-        (p.current ? p.current.station.name + '. ' : '') + notice.body,
-      )
-      utterance.lang = 'fr-BE'
-      speechSynthesis.speak(utterance)
-    }
+    if (voice && !document.hidden)
+      audio.speak((p.current ? p.current.station.name + '. ' : '') + notice.body)
   }, [p, voice, notifications, mode, warning, preview, ride])
   return (
     <>
@@ -171,7 +222,15 @@ export function RidePanel({
         aria-atomic="true"
       >
         <div className="progress-source">
-          {p.observed ? <Radio size={14} /> : lost ? <TriangleAlert size={14} /> : <Clock3 size={14} />}
+          {hybrid ? (
+            <Activity size={14} />
+          ) : p.observed ? (
+            <Radio size={14} />
+          ) : lost ? (
+            <TriangleAlert size={14} />
+          ) : (
+            <Clock3 size={14} />
+          )}
           {arrived ? 'Arrivée détectée · ' + clock(p.measured) : reason}
         </div>
         {warning ? (
@@ -199,7 +258,9 @@ export function RidePanel({
           <>
             <div className="stop-now">
               {p.completed
-                ? 'Destination'
+                ? hybrid
+                  ? 'Arrivée estimée'
+                  : 'Destination'
                 : atStop
                   ? p.source === 'timetable' || reading.estimatedStop
                     ? 'Arrêt estimé'
@@ -216,18 +277,35 @@ export function RidePanel({
                     ? 'Fin du trajet de la rame.'
                     : 'Descends ici.'
                   : 'Arrivée prévue. Vérifie le nom de la station.'
-                : reading.estimatedStop
-                  ? 'Position estimée à partir des relevés TEC.'
-                  : approaching && !spectator
-                    ? 'Prépare-toi à descendre à ' + to.station.name + '.'
-                    : atStop && p.next
-                      ? 'Prochain arrêt · ' + p.next.station.name
-                      : (reading.visit.index === p.last.index
-                          ? 'À '
-                          : 'Depuis ' + p.last.station.name + ' · ') +
-                        meters(reading.distance ?? p.toNext)}
+                : hybrid
+                  ? atStop
+                    ? 'Arrêt probable. Vérifie le nom de la station.'
+                    : 'Depuis ' +
+                      p.last.station.name +
+                      ' · environ ' +
+                      meters(reading.distance ?? p.toNext)
+                  : reading.estimatedStop
+                    ? 'Position estimée à partir des relevés TEC.'
+                    : approaching && !spectator
+                      ? 'Prépare-toi à descendre à ' + to.station.name + '.'
+                      : atStop && p.next
+                        ? 'Prochain arrêt · ' + p.next.station.name
+                        : (reading.visit.index === p.last.index
+                            ? 'À '
+                            : 'Depuis ' + p.last.station.name + ' · ') +
+                          meters(reading.distance ?? p.toNext)}
             </p>
           </>
+        )}
+        {sensors.prompt && (
+          <button type="button" className="motion-consent soft-btn" onClick={sensors.toggle}>
+            <Activity size={17} /> Autoriser les capteurs
+          </button>
+        )}
+        {audio.error && (
+          <p role="status" className="guide-error">
+            {audio.error}
+          </p>
         )}
         {target && (
           <ArrivalStatus
@@ -269,33 +347,60 @@ export function RidePanel({
           <button
             className="play"
             aria-label={playing ? 'Pause' : 'Lire le trajet'}
-            onClick={togglePlay}
+            onClick={() => {
+              if (playing) audio.stop()
+              togglePlay()
+            }}
           >
             {playing ? <Pause size={15} /> : <Play size={14} fill="currentColor" />}
           </button>
           <input
             type="range"
-            min={from.departure}
-            max={to.arrival}
+            min={previewTime(ride, from)}
+            max={previewTime(ride, to)}
             value={at}
-            onChange={(e) => seek(Number(e.target.value))}
+            onChange={(e) => {
+              audio.stop()
+              seek(Number(e.target.value))
+            }}
             aria-label="Avancer dans le trajet"
             aria-valuetext={time}
           />
           <b>{time}</b>
+          {!warning && (
+            <button
+              className="icon-btn guide-toggle"
+              aria-pressed={guide}
+              aria-label={guide ? 'Couper le guide vocal' : 'Tester le guide vocal'}
+              title={guide ? 'Couper le guide vocal' : 'Tester le guide vocal'}
+              onClick={toggleGuide}
+              type="button"
+            >
+              {guide ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            </button>
+          )}
           {curves.length > 0 && (
             <button
               type="button"
               className="next-curve"
               title={nextCurve ? 'Voir le prochain virage' : 'Revoir le premier virage'}
               aria-label={nextCurve ? 'Virage suivant' : 'Premier virage'}
-              onClick={() => seek(nextCurve ?? curves[0])}
+              onClick={() => {
+                audio.stop()
+                seek(nextCurve ?? curves[0])
+              }}
             >
               <Spline size={15} />
               <span>{nextCurve ? 'Virage suivant' : 'Premier virage'}</span>
             </button>
           )}
         </div>
+      )}
+      {preview && guide && !warning && (
+        <p className="guide-phrase" aria-live="polite">
+          <Volume2 size={16} aria-hidden />
+          {previewAnnouncement(ride, cue)}
+        </p>
       )}
       <div className="content-scroll tracking-scroll">
         {finished && !transfer && lastWalk && destination && (
@@ -314,8 +419,12 @@ export function RidePanel({
           </p>
         ) : preview ? (
           <p className="hint">
-            Choisis un arrêt ou lance la lecture. Le bouton × permet de changer de vitesse. Le GPS et les
-            notifications sont désactivés dans l’aperçu.
+            {guide
+              ? playing
+                ? 'Les annonces suivent le trajet. Touche un arrêt pour l’écouter.'
+                : 'Touche un arrêt ou relance la lecture.'
+              : 'Touche « Essai vocal » pour écouter les annonces.'}{' '}
+            L’aperçu n’utilise ni GPS, ni capteurs, ni notifications.
           </p>
         ) : spectator ? (
           <p className="hint">
@@ -335,7 +444,30 @@ export function RidePanel({
                 Aucune position fiable. Les horaires seuls ne déclenchent pas de notifications.
               </p>
             )}
+            {markStation &&
+              (hybrid || p.source === 'lost' || p.source === 'timetable' || p.source === 'conflict') && (
+                <div className="station-fix">
+                  <div className="margin-picker">
+                    <span>Indiquer ma station</span>
+                    <ChoiceField<number>
+                      label="Indiquer ma station"
+                      compact
+                      icon={MapPin}
+                      value={-1}
+                      onChange={markStation}
+                      options={stops
+                        .filter((v) => !v.skipped && v.index < to.index)
+                        .map((v) => ({ value: v.index, label: v.station.name }))}
+                    />
+                  </div>
+                  <p className="hint">
+                    À quai, choisis ta station pour recaler le suivi. Une estimation ne déclenche aucune
+                    annonce d’arrivée.
+                  </p>
+                </div>
+              )}
             <RideControls
+              sensors={sensors}
               settings={settings}
               live
               awake={awake}
@@ -361,12 +493,31 @@ export function RidePanel({
           autoScroll={!finished || !lastWalk}
           passed={reading.visit.index}
           select={(v) => {
-            if (preview) seek(v.index === to.index ? to.arrival : Math.max(passage(v, run), v.departure))
+            if (preview) {
+              selectStop(v)
+              if (guide) return
+            }
             focus(v)
           }}
         />
       </div>
       <div className="bottom-actions">
+        {preview && !warning && (
+          <div className="preview-actions">
+            <button
+              className="soft-btn guide-button"
+              type="button"
+              onClick={() => (guide ? readStation(cue) : toggleGuide())}
+            >
+              {guide ? <RotateCcw size={16} /> : <Volume2 size={17} />}
+              {guide ? 'Réécouter' : 'Essai vocal'}
+            </button>
+            <button className="soft-btn" type="button" onClick={() => selectStop(followingCue ?? from)}>
+              <SkipForward size={16} />
+              {followingCue ? 'Arrêt suivant' : 'Recommencer'}
+            </button>
+          </div>
+        )}
         {spectator && !arrived && !warning && (
           <button type="button" className="primary" onClick={join}>
             <Navigation size={17} />
