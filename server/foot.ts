@@ -169,6 +169,43 @@ export class FootGraph {
     return result
   }
 
+  private surroundings(path: Coord[], route: Set<Edge>) {
+    const roads: number[] = [],
+      paths: number[] = []
+    // Keep the streets being walked and both endpoints before spending the
+    // remaining budget on neighbouring blocks. A long walk should not lose
+    // its street context just before arrival.
+    const blocks = new Set<number>()
+    const corridor = new Set<number>()
+    const around = (id: number) => {
+      for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) blocks.add(id + cell(u, v))
+    }
+    const block = ([lon, lat]: Coord) => cell(cellX(lon), cellY(lat))
+    around(block(path[0]))
+    around(block(path.at(-1)!))
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1],
+        b = path[i]
+      const count = Math.max(1, Math.ceil(distance(a, b) / 55))
+      for (let j = 0; j <= count; j++) corridor.add(block(mix(a, b, j / count)))
+    }
+    for (const id of corridor) blocks.add(id)
+    for (const id of corridor) around(id)
+    const limit = 1600
+    fill: for (const id of blocks) {
+      for (const edge of this.grid.get(id) ?? []) {
+        if (route.size >= limit) break fill
+        route.add(edge)
+      }
+    }
+    for (const edge of route) {
+      const list = edge.road.kind === 'road' || edge.road.kind === 'main' ? roads : paths
+      for (const node of [this.nodes[edge.a], this.nodes[edge.b]])
+        list.push(Math.round(node[0] * 1e6), Math.round(node[1] * 1e6))
+      if (roads.length + paths.length >= limit * 4) break
+    }
+    return { roads, paths }
+  }
   search({ origin, points, mode, pace }: FootQuery): Walk | (WalkSummary | null)[] | undefined {
     const start = this.snap(origin)
     const targets = points.map((p) => this.snap(p))
@@ -229,14 +266,18 @@ export class FootGraph {
     const result = finish(end)
     if (!result) return
     const hops: Hop[] = [{ point: end.point, road: end.edge.road }]
+    const edges = new Set([start.edge, end.edge])
     for (let id = result.last; id !== -1;) {
       const edge = via.get(id)
+      if (edge) edges.add(edge)
       hops.push({ point: this.nodes[id], road: edge?.road ?? start.edge.road })
       id = edge ? (edge.a === id ? edge.b : edge.a) : -1
     }
+    const route = directions(start.point, hops.reverse())
     return {
       ...result.summary,
-      ...directions(start.point, hops.reverse()),
+      ...route,
+      streets: this.surroundings(route.path, edges),
       source: 'local',
       startGap: start.gap,
       endGap: end.gap,

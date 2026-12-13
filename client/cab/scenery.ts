@@ -1,4 +1,4 @@
-import type { MeshBasicMaterial } from 'three'
+import { Group, type Mesh, type MeshBasicMaterial } from 'three'
 import {
   bounds,
   checkProjection,
@@ -32,7 +32,7 @@ type Furniture = {
   crossings: Crossing[]
   signals: Crossing[]
   cars: Parked[]
-  landmarks: Pick<Landmark, 'draw' | 'at'>[]
+  landmarks: Pick<Landmark, 'draw' | 'at' | 'mapOnly'>[]
 }
 const streetDetails = new Map<number, Furniture>()
 const large = new Map<number, number[]>()
@@ -53,8 +53,7 @@ export function indexScene(data: Scenery) {
   for (const c of data.crossings) at(c[0], c[1]).crossings.push(c)
   for (const c of data.lights) at(c[0], c[1]).signals.push(c)
   for (const c of data.parking) at(c[0], c[1]).cars.push(c)
-  for (const l of [...landmarks.filter((l) => !l.mapOnly), ...industry])
-    at(l.at.x, l.at.z).landmarks.push(l)
+  for (const l of [...landmarks, ...industry]) at(l.at.x, l.at.z).landmarks.push(l)
   for (const feature of data.features) {
     const { left, top, right, bottom } = bounds(feature[2])
     if (right - left < 2 * size && bottom - top < 2 * size) {
@@ -82,6 +81,25 @@ export function loadScenery() {
       throw error
     })
   return pending
+}
+
+// Flat map guidance and the WebGL views use the same neighbourhood index.
+export function streetPlan(x: number, z: number) {
+  const ids = new Set<number>()
+  for (let i = -2; i <= 2; i++)
+    for (let j = -2; j <= 2; j++) {
+      const id = key(x + i * size, z + j * size)
+      ids.add(id)
+      for (const part of large.get(id) ?? []) ids.add(part)
+    }
+  const paths = { buildings: '', green: '', water: '', plaza: '' }
+  for (const id of ids)
+    for (const [kind, , coords] of tiles.get(id) ?? []) {
+      const layer = kind === 'building' || kind === 'factory' ? 'buildings' : kind
+      if (layer === 'buildings' || layer === 'green' || layer === 'water' || layer === 'plaza')
+        paths[layer] += 'M' + coords.join(' ') + 'Z'
+    }
+  return paths
 }
 
 // Ignore buildings which cover a platform, tunnel mouth or an offset track.
@@ -146,8 +164,10 @@ function avenue(g: Batch, path: number[], kind: Kind) {
 
 // Spatial buckets keep the complete local street plan off the GPU. Build
 // small nearby tiles as the cab moves. A large outline is only drawn once.
-export function neighborhood(rail: Rail, material?: MeshBasicMaterial) {
-  const blocked = clearance(rail)
+type Corridor = Rail | ((x: number, z: number) => boolean)
+export function neighborhood(route: Corridor, material?: MeshBasicMaterial) {
+  const walking = typeof route === 'function'
+  const blocked = walking ? route : clearance(route)
   function overTrack(path: number[]) {
     for (let i = 0; i < path.length; i += 2) {
       const j = (i + 2) % path.length,
@@ -155,7 +175,7 @@ export function neighborhood(rail: Rail, material?: MeshBasicMaterial) {
         z = path[i + 1]
       const dx = path[j] - x,
         dz = path[j + 1] - z
-      const samples = Math.ceil(Math.hypot(dx, dz) / 5)
+      const samples = Math.ceil(Math.hypot(dx, dz) / (walking ? 1 : 5))
       for (let n = 0; n < samples; n++)
         if (blocked(x + (dx * n) / samples, z + (dz * n) / samples)) return true
     }
@@ -192,7 +212,7 @@ export function neighborhood(rail: Rail, material?: MeshBasicMaterial) {
         for (const c of items.signals) lights(g, c, blocked)
         for (const car of items.cars) if (!blocked(car[0], car[1])) parkedCar(g, car)
       }
-      for (const l of items.landmarks) l.draw(g, l.at)
+      for (const l of items.landmarks) if (walking || !l.mapOnly) l.draw(g, l.at)
     }
     return g.finish(material)
   }
@@ -201,11 +221,79 @@ export function neighborhood(rail: Rail, material?: MeshBasicMaterial) {
     for (let i = -3; i <= 3; i++)
       for (let j = -3; j <= 3; j++) {
         const id = key(x + i * size, z + j * size)
-        if (Math.hypot(i, j) > 3.8) continue
+        if (Math.hypot(i, j) > (walking ? 2.85 : 3.8)) continue
         if (tiles.has(id) || streetDetails.has(id)) ids.set(id, Math.max(Math.abs(i), Math.abs(j)) < 2)
         for (const part of large.get(id) ?? []) ids.set(part, false)
       }
     return ids
   }
   return { build, nearby, key }
+}
+
+// The two street-level cameras share one spatial index. Keep only the meshes near
+// this camera on the GPU, with the old detail level in place until its replacement is ready.
+export function streamTown(
+  route: Corridor,
+  material: MeshBasicMaterial,
+  refresh: () => void,
+  noCity: () => void,
+) {
+  const buildings = new Group()
+  const blocks = new Map<number, { detail: boolean; mesh: Mesh }>()
+  let town: ReturnType<typeof neighborhood> | undefined
+  let queue: [number, boolean][] = []
+  let previousTile: number | undefined
+  let closed = false,
+    requested = false
+  function remove(mesh: Mesh) {
+    mesh.removeFromParent()
+    mesh.geometry.dispose()
+  }
+  function update(x: number, z: number, deadline: number) {
+    if (!requested) {
+      requested = true
+      void loadScenery()
+        .then(() => {
+          if (closed) return
+          town = neighborhood(route, material)
+          refresh()
+        })
+        .catch(() => {
+          if (!closed) noCity()
+        })
+    }
+    if (!town) return false
+    const tile = town.key(x, z)
+    if (tile !== previousTile) {
+      const ids = town.nearby(x, z)
+      for (const [id, block] of blocks) {
+        if (ids.has(id)) continue
+        remove(block.mesh)
+        blocks.delete(id)
+      }
+      queue = [...ids]
+        .filter(([id, detail]) => blocks.get(id)?.detail !== detail)
+        .sort((a, b) => Number(a[1]) - Number(b[1]) || Number(a[0] === tile) - Number(b[0] === tile))
+      previousTile = tile
+    }
+    while (queue.length && performance.now() < deadline) {
+      const [id, detail] = queue.pop()!
+      const old = blocks.get(id)
+      const mesh = town.build(id, detail)
+      if (old) remove(old.mesh)
+      blocks.set(id, { mesh, detail })
+      buildings.add(mesh)
+      mesh.updateMatrixWorld(true)
+    }
+    return queue.length > 0
+  }
+  return {
+    buildings,
+    update,
+    dispose() {
+      closed = true
+      for (const { mesh } of blocks.values()) remove(mesh)
+      blocks.clear()
+    },
+  }
 }

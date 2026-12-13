@@ -129,6 +129,8 @@ export interface Walk extends WalkSummary {
   source?: 'local' | 'osrm'
   startGap?: number
   endGap?: number
+  // Nearby public streets for the guidance inset. Pairs of endpoints in microdegrees.
+  streets?: { roads: number[]; paths: number[] }
   path: Coord[]
   steps: Step[]
 }

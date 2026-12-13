@@ -29,6 +29,7 @@ import { RideControls, supportedRideSettings } from './Preferences'
 import type { SensorControl } from '../rideSensors'
 import { ChoiceField } from './ChoiceField'
 import type { RideSettings } from '../preferences'
+import type { OpenWalk } from '../walk/course'
 import { WalkLeg } from './JourneyPanel'
 import { ArrivalStatus } from './JourneyTime'
 import type { Walk } from '../../shared/types'
@@ -63,6 +64,7 @@ type Props = {
   lastWalk?: Walk
   destination?: string
   onWalk: (w: Walk, reveal?: boolean) => void
+  openWalk: OpenWalk
   finish: (continueTrip?: boolean) => void
 }
 export function RidePanel({
@@ -93,6 +95,7 @@ export function RidePanel({
   lastWalk,
   destination,
   onWalk,
+  openWalk,
   finish,
 }: Props) {
   const { run, from, to } = ride
@@ -405,6 +408,9 @@ export function RidePanel({
       <div className="content-scroll tracking-scroll">
         {finished && !transfer && lastWalk && destination && (
           <WalkLeg
+            leg="fromStation"
+            openWalk={openWalk}
+            canStart={!preview}
             path={lastWalk}
             from={to.station.name}
             to={destination}

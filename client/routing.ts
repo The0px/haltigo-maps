@@ -4,6 +4,7 @@ import { connections, type Access, type Journey } from '../shared/journey'
 import type { Timetable } from '../shared/metro'
 import type { Coord, Line, Place, Walk, WalkSummary, WalkingPace } from '../shared/types'
 import { api } from './data'
+import { footPoint, stationReference } from './city/access'
 import type { Fix } from '../shared/tracking'
 import { walkProgress } from '../shared/walking'
 import type { Fields } from './components/Planner'
@@ -29,13 +30,21 @@ export async function access(
   const all = fixed ? [fixed] : tt.closest(place.coord, line, mode === 'from')
   if (!all.length) throw new Error('Aucune station disponible sur cette ligne.')
   const nearest = distance(place.coord, all[0].coord)
-  if (nearest < 19 && (fixed || place.source === 'gps' || place.source === 'pin')) {
+  if (
+    distance(place.coord, stationReference(all[0], place.coord)) < 19 &&
+    (fixed || place.source === 'gps' || place.source === 'pin')
+  ) {
     return [{ station: all[0], distance: 0, duration: 0 }]
   }
   const stops = all.filter((s) => distance(place.coord, s.coord) < nearest + 1600).slice(0, 7)
   const result = await api<(WalkSummary | null)[]>(
     'walk',
-    { origin: place.coord, points: stops.map((s) => s.coord), mode, pace },
+    {
+      origin: footPoint(place, all[0].coord),
+      points: stops.map((s) => footPoint(s, place.coord)),
+      mode,
+      pace,
+    },
     signal,
   )
   const candidates = result
@@ -120,12 +129,22 @@ export function useRoutes(
       })
     return () => signal.abort()
   }, [enabled, origin, destination, line, version, fixedId, pace])
+  const watched = tt.data.stations[stationId]
   const walkState = useMemo(
     () =>
       walking
-        ? walkProgress(details?.toStation, at, fix, tt.data.stations[stationId]?.coord)
+        ? walkProgress(
+            details?.toStation,
+            at,
+            fix,
+            watched && origin
+              ? details?.toStation
+                ? footPoint(watched, origin.coord)
+                : stationReference(watched, fix?.coord ?? origin.coord)
+              : watched?.coord,
+          )
         : undefined,
-    [walking, details, at, fix, tt.data, stationId],
+    [walking, details, at, fix, watched, origin],
   )
   const remaining = walkState?.source === 'gps' ? Math.ceil(walkState.duration / 15) * 15 : undefined
   const atStation = walkState?.source === 'gps' && walkState.atStation
@@ -148,21 +167,22 @@ export function useRoutes(
   const routes = arriveBy == null ? options : options.filter((j) => j.leave >= at)
 
   const selected = routes.find((j) => j.id === journeyId) ?? routes[0]
-  const accessPoint = destination ? selected?.start : effective?.start[0]
-  const departCoord = accessPoint?.station.coord
-  const arriveCoord = selected?.end.station.coord
+  // A missed departure must not erase a walk already in progress.
+  const accessPoint = selected?.start ?? (!destination || walking ? effective?.start[0] : undefined)
+  const departCoord = accessPoint && origin && footPoint(accessPoint.station, origin.coord)
+  const arriveCoord = selected && destination && footPoint(selected.end.station, destination.coord)
+  const startCoord = origin && departCoord && footPoint(origin, departCoord)
+  const endCoord = destination && arriveCoord && footPoint(destination, arriveCoord)
   const startWalk = !!pair?.start.find((a) => a.station.id === accessPoint?.station.id)?.duration
   const endWalk = !!selected?.end.duration
-  const key = JSON.stringify([origin?.coord, departCoord, arriveCoord, destination?.coord, pace])
+  const key = JSON.stringify([startCoord, departCoord, arriveCoord, endCoord, pace])
   useEffect(() => {
-    if (!enabled || !origin || !departCoord) return
+    if (!enabled || !startCoord || !departCoord) return
     const c = new AbortController()
     setDetailError('')
     Promise.allSettled([
-      startWalk ? route(origin.coord, departCoord, c.signal, pace) : undefined,
-      destination && arriveCoord && endWalk
-        ? route(arriveCoord, destination.coord, c.signal, pace)
-        : undefined,
+      startWalk ? route(startCoord, departCoord, c.signal, pace) : undefined,
+      endCoord && arriveCoord && endWalk ? route(arriveCoord, endCoord, c.signal, pace) : undefined,
     ]).then(([toStation, fromStation]) => {
       if (c.signal.aborted) return
       setDetails({

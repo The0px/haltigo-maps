@@ -15,7 +15,7 @@ import { railOffset, type Rail } from '../map/railNetwork'
 import { cameraView, sightDistance } from './path'
 import { makeSection, sectionLength } from './track'
 import { cabRoute, trackLimit } from './alignment'
-import { loadScenery, neighborhood } from './scenery'
+import { streamTown } from './scenery'
 import { cabPaint } from './materials'
 import { tramInterior, type Readout } from './instruments'
 import { landscape } from './landscape'
@@ -60,30 +60,12 @@ export function cabWorld(
     night = new Color('#141522')
   const floor = new Mesh(new PlaneGeometry(1000, 1000), new MeshBasicMaterial({ color: '#94b469' }))
   floor.rotation.x = -Math.PI / 2
-  const buildings = new Group()
+  const town = streamTown(rail, surfaces, refresh, noCity)
+  const { buildings } = town
   scene.add(floor, buildings, cab.root, terrain.mesh)
-  let town: ReturnType<typeof neighborhood> | undefined
   const sections = new Map<number, { group: Group; screens?: ReturnType<typeof displayGroup> }>()
-  const blocks = new Map<number, { detail: boolean; mesh: Mesh }>()
-  let requested = false,
-    closed = false
-  let previousSection: number | undefined,
-    previousEnd: number | undefined,
-    previousTile: number | undefined
+  let previousSection: number | undefined, previousEnd: number | undefined
   let trackQueue: number[] = []
-  let queue: [number, boolean][] = []
-  function prepareScenery() {
-    requested = true
-    void loadScenery()
-      .then(() => {
-        if (closed) return
-        town = neighborhood(rail, surfaces)
-        refresh()
-      })
-      .catch(() => {
-        if (!closed) noCity()
-      })
-  }
   let width = 0,
     height = 0,
     ratio = 0
@@ -152,37 +134,11 @@ export function cabWorld(
       scene.add(part)
       part.updateMatrixWorld(true)
     }
-    if (sight.prepareTown && !requested) prepareScenery()
-    const tile = town?.key(eye[0], eye[2])
-    if (town && sight.prepareTown && previousTile !== tile) {
-      const ids = town.nearby(eye[0], eye[2])
-      for (const [id, block] of blocks)
-        if (!ids.has(id)) {
-          dispose(block.mesh, surfaces)
-          blocks.delete(id)
-        }
-      queue = [...ids]
-        .filter(([id, detail]) => blocks.get(id)?.detail !== detail)
-        .sort((a, b) => Number(a[1]) - Number(b[1]))
-      previousTile = tile
-    }
-    // Load the nearest blocks first and spread new streets across frames.
-    // Keep an old level of detail until its replacement is available.
-    if (town && sight.prepareTown) {
-      while (queue.length && performance.now() < deadline) {
-        const [id, detail] = queue.pop()!
-        const old = blocks.get(id)
-        const mesh = town.build(id, detail)
-        if (old) dispose(old.mesh, surfaces)
-        blocks.set(id, { mesh, detail })
-        buildings.add(mesh)
-        mesh.updateMatrixWorld(true)
-      }
-    }
+    const pendingTown = sight.prepareTown && town.update(eye[0], eye[2], deadline)
     const info = platformTime()
     for (const { screens } of sections.values()) screens?.refresh(info)
     renderer.render(scene, camera)
-    return trackQueue.length > 0 || (sight.prepareTown && queue.length > 0)
+    return trackQueue.length > 0 || pendingTown
   }
   function resize(w: number, h: number) {
     if (w === width && h === height) return
@@ -203,9 +159,8 @@ export function cabWorld(
       cab.restore()
     },
     dispose() {
-      closed = true
+      town.dispose()
       for (const chunk of sections.values()) dispose(chunk.group, surfaces)
-      for (const { mesh } of blocks.values()) dispose(mesh, surfaces)
       dispose(floor, surfaces)
       dispose(cab.root, surfaces)
       terrain.mesh.geometry.dispose()

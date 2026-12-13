@@ -1,3 +1,4 @@
+import { waterlooAccess } from './access'
 import type { Batch } from './batch'
 import { surface } from './blocks'
 import { offset, place, point, type Frame } from './space'
@@ -67,14 +68,6 @@ function descent(g: Batch, f: Frame, w: number, len: number, stairs: boolean) {
   }
 }
 
-// The entrance fronts and the extent of the roof are from the three
-// mapped pavilions around square Jules Hiernaux. The two shorter sides
-// of each concrete shell are different, glazed at the rear.
-export const waterlooAccess = [
-  { at: place(373.05, -559.46, 37.4), width: 3.66, length: 10.12 },
-  { at: place(381.08, -552.72, 38.9), width: 3.39, length: 7.09 },
-  { at: place(377.21, -644, 24.5), width: 3.88, length: 10.12 },
-]
 function pavilion(g: Batch, { at: f, width, length }: (typeof waterlooAccess)[number]) {
   const w = width / 2,
     l = length / 2

@@ -6,9 +6,9 @@ import { meters } from '../../shared/time'
 import type { Progress } from '../../shared/tracking'
 import type { Rail, RideDisplay } from '../map/railNetwork'
 import { advance, interpolate, type Travel } from './path'
-import { renderLoop, watchContext } from '../render'
+import { viewport } from '../city/viewport'
 import { cabWorld } from './world'
-import { cabLook } from './look'
+import type { cabLook } from './look'
 import { CityCredits } from '../city/Credits'
 import './cab.css'
 
@@ -73,88 +73,47 @@ export default function Cabin(props: Props) {
   const [sceneryFailed, hideCity] = useState(false)
   useLayoutEffect(() => {
     const canvas = ref.current!
-    let world: ReturnType<typeof cabWorld>
-    let visible = false,
-      stopped = false
+    let visible = false
     let travel: Travel | undefined
-    const loop = renderLoop(paint)
-    const request = () => {
-      if (!stopped && visible && !document.hidden) loop.request()
-      else loop.cancel()
-    }
-    function halt() {
-      stopped = true
-      loop.cancel()
-      fail('failed')
-    }
-    function paint(now: number, quality: number) {
-      if (!visible || !travel || stopped) return
-      try {
-        const view = look.current!.sample(now)
+    const view = viewport(
+      canvas,
+      props.reduced,
+      turn,
+      fail,
+      (request) =>
+        cabWorld(
+          canvas,
+          rail,
+          () => platformTime.current,
+          preview,
+          request,
+          () => hideCity(true),
+        ),
+      (world, now, quality, gaze) => {
+        if (!travel) return false
         const loading = world.draw(
           interpolate(travel, now),
           quality,
           display.current,
-          view.yaw,
-          view.tilt,
+          gaze.yaw,
+          gaze.tilt,
         )
-        return loading || view.returning || now < travel.start + travel.duration
-      } catch {
-        halt()
-      }
-    }
-    try {
-      world = cabWorld(
-        canvas,
-        rail,
-        () => platformTime.current,
-        preview,
-        request,
-        () => hideCity(true),
-      )
-    } catch {
-      halt()
-      return
-    }
-    turn(false)
-    redraw.current = request
-    look.current = cabLook(canvas, request, turn, props.reduced)
-    const resize = () => {
-      world.resize(canvas.clientWidth, canvas.clientHeight)
-      request()
-    }
-    const observer = new ResizeObserver(resize)
-    observer.observe(canvas)
-    fail(undefined)
-    const stopWatching = watchContext(canvas, (lost) => {
-      stopped = lost
-      fail(lost ? 'restoring' : undefined)
-      if (lost) return loop.cancel()
-      try {
-        world.restore()
-        resize()
-      } catch {
-        halt()
-      }
-    })
-    document.addEventListener('visibilitychange', request)
-    resize()
+        return loading || now < travel.start + travel.duration
+      },
+    )
+    if (!view) return
+    redraw.current = view.request
+    look.current = view.look
     update.current = (target, duration, show, stopping) => {
       travel = advance(travel, target, performance.now(), visible ? duration : 0, preview || stopping)
       visible = show
-      request()
+      view.show(show)
     }
     return () => {
-      stopped = true
       update.current = undefined
       redraw.current = undefined
-      look.current?.dispose()
       look.current = undefined
-      loop.cancel()
-      observer.disconnect()
-      document.removeEventListener('visibilitychange', request)
-      stopWatching()
-      world.dispose()
+      view.dispose()
     }
   }, [rail, ride.run.key, preview, props.reduced])
   useLayoutEffect(() => {

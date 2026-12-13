@@ -1069,3 +1069,77 @@ html[data-phone] .app,
     min-height: 30px;
   }
 }
+
+.walk-launch,
+.walk-launch button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.walk-launch {
+  padding: 0 0 4px 49px;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.walk-launch button {
+  color: #214dcf;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 680;
+}
+.walk-launch button:hover {
+  text-decoration: underline;
+}
+.walk-launch button + button {
+  background: var(--yellow);
+  color: var(--ink);
+  padding: 0 12px;
+  border-radius: 14px;
+}
+@media (max-width: 700px) {
+  .walk-launch button {
+    min-height: 44px;
+    font-size: 14px;
+  }
+}
+
+.plan-button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.plan-button:has(.walk-direct) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.walk-direct {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  background: #edf2ff;
+  color: #204abb;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 710;
+}
+.walk-direct:hover {
+  background: #e2ebff;
+}
+.walk-direct-error {
+  grid-column: 1/-1;
+  font-size: 13px;
+  color: #9b4c00;
+  line-height: 1.4;
+}
+@media (max-width: 385px) {
+  .walk-direct {
+    font-size: 13px;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 11px;
+  }
+  .plan-button:has(.walk-direct) .primary {
+    font-size: 14px;
+  }
+}

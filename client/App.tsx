@@ -54,6 +54,9 @@ import { RidePanel } from './components/RidePanel'
 import { ResumeWatch } from './components/ResumeWatch'
 import type { SavedWatch } from './push'
 import { useRoutes } from './routing'
+import { footPoint } from './city/access'
+import type { OpenWalk, WalkPlan } from './walk/course'
+import { WalkNavigation } from './walk/WalkNavigation'
 import { asPlace, locate, useLocation, useReroute } from './location'
 import './panels.css'
 
@@ -143,6 +146,7 @@ function Home({
   const [notice, setNotice] = useState('')
   const [requesting, setRequesting] = useState(false)
   const [walking, setWalking] = useState(false)
+  const [walkPlan, setWalkPlan] = useState<WalkPlan>()
   const [walkOrigin, setWalkOrigin] = useState<Place>()
   const [following, follow] = useState(false)
   const [located, setLocated] = useState<Place>()
@@ -186,7 +190,7 @@ function Home({
     !ride.to.skipped
       ? ride.run.key
       : undefined
-  const { fix, error: gpsError, retry } = useLocation(walking || !!personal)
+  const { fix, error: gpsError, retry } = useLocation(walking || !!personal || !!walkPlan?.live)
   const routeFields = walking && walkOrigin ? { ...fields, origin: walkOrigin } : fields
   const earliest = arriveBy == null ? (preview ?? now) : now
   const state = useRoutes(
@@ -328,9 +332,10 @@ function Home({
   useReroute(
     walking && !state.atStation,
     fix,
-    routeFields.origin,
+    routeFields.origin?.coord,
     state.walkState?.source === 'off-route',
     setWalkOrigin,
+    !!walkPlan,
   )
 
   function push(p: Page) {
@@ -615,20 +620,56 @@ function Home({
       setFocus({ points: [point], zoom: 16.5 })
     }
   }
-  function changeWalking() {
-    if (!walking) {
-      if (timed) {
+  function launchWalk(plan: WalkPlan) {
+    setPlaying(false)
+    if (plan.live) {
+      const approach = plan.leg === 'toStation'
+      if (approach && !walking) {
         setAuto(false)
         setPreview(null)
-        setPlaying(false)
+        setWalkOrigin(undefined)
+        if (plan.stationId) state.selectStation(plan.stationId)
+        setFocus({ points: plan.walk.path, maxZoom: 17 })
       }
-      setWalkOrigin(undefined)
-      if (state.accessPoint) state.selectStation(state.accessPoint.station.id)
-      const start = state.details?.toStation
-      if (start) setFocus({ points: start.path, maxZoom: 17 })
+      setWalking(approach)
     }
-    setWalking(!walking)
-    minimize(!walking)
+    setWalkPlan(plan)
+  }
+  const openWalk: OpenWalk = (leg, live) => {
+    const j = state.selected
+    if (leg === 'toStation') {
+      const walk = state.details?.toStation
+      const station = state.accessPoint?.station
+      if (!walk || !station) return
+      launchWalk({
+        leg,
+        live,
+        walk,
+        target: footPoint(station, walk.path[0]),
+        stationId: station.id,
+        to: station.name,
+        start: j?.leave ?? earliest,
+        connection: j && { line: j.rides[0].run.line, departure: j.board },
+      })
+    } else {
+      const walk = onboard ? continuation?.walk : state.details?.fromStation
+      const to = onboard ? continuation?.destination : fields.destination?.name
+      if (!walk || !to) return
+      launchWalk({
+        leg,
+        live,
+        walk,
+        to,
+        target: fields.destination ? footPoint(fields.destination, walk.path[0]) : walk.path.at(-1)!,
+        start: onboard && ride ? ride.to.arrival : j ? j.arrival - j.end.duration : now,
+        arriveBy: onboard ? continuation?.target?.by : arriveBy,
+      })
+    }
+  }
+  function changeWalking() {
+    if (!walking) return openWalk('toStation', true)
+    setWalking(false)
+    minimize(false)
   }
   function focusWalk(w: Walk, reveal = false) {
     if (reveal) showMap()
@@ -751,7 +792,7 @@ function Home({
   }, [notice])
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || showTime || showSettings) return
+      if (e.key !== 'Escape' || e.defaultPrevented || showTime || showSettings || walkPlan) return
       if (picking) setPicking(undefined)
       else if (active) setActive(undefined)
       else if (immersive) setWide(false)
@@ -1043,6 +1084,20 @@ function Home({
                           recent={recent}
                           onClear={() => setRecent([])}
                           timing={timing}
+                          pace={settings.pace}
+                          onWalk={(walk) => {
+                            if (!fields.destination) return
+                            launchWalk({
+                              leg: 'direct',
+                              stationId: fields.destination.station,
+                              walk,
+                              live: false,
+                              target: footPoint(fields.destination, walk.path[0]),
+                              to: fields.destination.name,
+                              start: arriveBy != null ? arriveBy - walk.duration : earliest,
+                              arriveBy,
+                            })
+                          }}
                           onPlan={() => {
                             setLocated(undefined)
                             push('routes')
@@ -1120,6 +1175,7 @@ function Home({
                       openRun={depart}
                       walking={walking}
                       beginWalk={changeWalking}
+                      openWalk={openWalk}
                       gpsError={gpsError}
                       traffic={() => push('traffic')}
                       viewSchedule={(id) => {
@@ -1178,6 +1234,7 @@ function Home({
                       target={continuation?.target}
                       lastWalk={!transfer ? continuation?.walk : undefined}
                       destination={continuation?.destination}
+                      openWalk={openWalk}
                       onWalk={(w, reveal) => {
                         follow(false)
                         setCab(false)
@@ -1336,6 +1393,27 @@ function Home({
             </button>
           )}
         </>
+      )}
+      {walkPlan && (
+        <WalkNavigation
+          plan={walkPlan}
+          now={now}
+          fix={fix}
+          gpsError={gpsError}
+          retry={retry}
+          access={state}
+          pace={settings.pace}
+          keepAwake={settings.keepAwake}
+          reduced={reduced}
+          start={() => launchWalk({ ...walkPlan, live: true })}
+          close={(keepTracking) => {
+            setWalkPlan(undefined)
+            if (walkPlan.live && walkPlan.leg === 'toStation') {
+              setWalking(keepTracking)
+              minimize(false)
+            }
+          }}
+        />
       )}
       {needsLogin && !notice && !requesting && (
         <div className="toast" role="status">

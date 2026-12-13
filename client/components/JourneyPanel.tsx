@@ -1,4 +1,5 @@
 import { motionReduced } from '../motion'
+import type { OpenWalk, Leg } from '../walk/course'
 import { MapAction } from '../mobile'
 import { useContext, useEffect, useRef, useState } from 'react'
 import {
@@ -12,6 +13,7 @@ import {
   LocateFixed,
   MapPin,
   Navigation,
+  ScanEye,
   Route,
   TriangleAlert,
   TramFront,
@@ -40,6 +42,7 @@ type Props = Common & {
   openRun: (dep: Departure) => void
   walking: boolean
   beginWalk: () => void
+  openWalk: OpenWalk
   gpsError: string
   viewSchedule: (id: string) => void
   setMargin: (seconds: number) => void
@@ -68,7 +71,13 @@ export function WalkLeg({
   active,
   progress,
   stationArrival,
+  leg: direction,
+  openWalk,
+  canStart,
 }: {
+  leg: Leg
+  openWalk: OpenWalk
+  canStart?: boolean
   path: Walk
   from: string
   to: string
@@ -121,6 +130,21 @@ export function WalkLeg({
         </div>
         <ChevronDown size={16} />
       </button>
+      {path.distance > 0 && path.path.length > 1 && (
+        <div className="walk-launch">
+          <button
+            onClick={() => openWalk(direction, active)}
+            aria-label={(active ? 'Reprendre la vue à pied vers ' : 'Aperçu à pied en 3D vers ') + to}
+          >
+            <ScanEye size={17} /> {active ? 'Reprendre la vue 3D' : 'Aperçu à pied en 3D'}
+          </button>
+          {canStart && (
+            <button onClick={() => openWalk(direction, true)}>
+              <Navigation size={16} /> Démarrer
+            </button>
+          )}
+        </div>
+      )}
       {expanded && (
         <div className="instructions">
           <button className="text-button" onClick={() => focus(path, true)}>
@@ -295,6 +319,8 @@ function AccessOnly(props: Props) {
       <StationChoice {...props} />
       {details?.toStation && !state.atStation && (
         <WalkLeg
+          leg="toStation"
+          openWalk={props.openWalk}
           path={details.toStation}
           from={fields.origin!.name}
           to={s.station.name}
@@ -484,6 +510,8 @@ export function JourneyPanel(props: Props) {
             )}
             {details?.toStation && !state.atStation && (
               <WalkLeg
+                leg="toStation"
+                openWalk={props.openWalk}
                 path={details.toStation}
                 from={start.name}
                 to={j.start.station.name}
@@ -509,6 +537,8 @@ export function JourneyPanel(props: Props) {
             ))}
             {details?.fromStation && (
               <WalkLeg
+                leg="fromStation"
+                openWalk={props.openWalk}
                 path={details.fromStation}
                 from={j.end.station.name}
                 to={dest.name}

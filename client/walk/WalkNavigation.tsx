@@ -1,0 +1,416 @@
+import { useMemo, useRef, useState } from 'react'
+import {
+  CircleCheck,
+  Footprints,
+  Flag,
+  LocateFixed,
+  Map as MapIcon,
+  MapPin,
+  Maximize2,
+  Navigation,
+  Pause,
+  Play,
+  RotateCcw,
+  ScanEye,
+  SignalZero,
+  SkipBack,
+  SkipForward,
+  TriangleAlert,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react'
+import type { Fix } from '../../shared/tracking'
+import { arrivalMinute, clock, duration, meters } from '../../shared/time'
+import type { WalkingPace } from '../../shared/types'
+import { CityCredits } from '../city/Credits'
+import type { ViewFailure } from '../city/viewport'
+import { Badge } from '../components/Common'
+import { arrivalMargin } from '../components/JourneyTime'
+import { Modal, useModal } from '../components/Modal'
+import { useWakeLock } from '../location'
+import type { RouteState } from '../routing'
+import { nextStep, streetCourse, walkCue, type WalkPlan } from './course'
+import { useWalkMotion, useWalkPath, useWalkVoice, useWalkBack, useWalkPosition } from './guidance'
+import { DirectionIcon, Street } from './Street'
+import { WalkMap } from './WalkMap'
+import './walk.css'
+
+type Props = {
+  plan: WalkPlan
+  now: number
+  fix?: Fix
+  gpsError: string
+  retry: () => void
+  access: RouteState
+  pace: WalkingPace
+  keepAwake: boolean
+  reduced: boolean
+  start: () => void
+  close: (keepTracking: boolean) => void
+}
+
+export function WalkNavigation({
+  plan,
+  now,
+  fix,
+  gpsError,
+  retry,
+  access,
+  pace,
+  keepAwake,
+  reduced,
+  start,
+  close,
+}: Props) {
+  const { live, leg, to } = plan
+  const keepFollowing = useRef(false)
+  const control = useModal(() => close(keepFollowing.current))
+  useWalkBack(control.cancel)
+  const { walk, progress, error, recalculate } = useWalkPath(plan, access, now, pace, fix)
+  const course = useMemo(() => streetCourse(walk, plan), [walk, plan])
+  const total = course.path.total
+  const gps = progress?.source === 'gps' && !gpsError ? progress : undefined
+  const ready = !live || !!gps
+  const measured = useWalkPosition(course, gps?.atStation ? total : gps?.offset, gps?.accuracy ?? 0)
+  const player = useWalkMotion(course, live, measured, reduced)
+  const position = Math.min(total, measured ?? player.position)
+  const cue = walkCue(course, position, to)
+  const done = ready && cue.done
+  const voice = useWalkVoice(course, cue, ready)
+  const [display, setDisplay] = useState<'street' | 'overview' | 'follow'>('street')
+  const [failure, setFailure] = useState<ViewFailure>()
+  const [partial, setPartial] = useState(false)
+  const gapAtStart = progress?.source === 'approach'
+  const map = display !== 'street' || !!failure || gapAtStart
+  const following = map && display !== 'overview' && !gapAtStart
+  useWakeLock(keepAwake && live && !done)
+  const trip = access.selected
+  const connection = live
+    ? leg === 'toStation' && trip
+      ? { line: trip.rides[0].run.line, departure: trip.board }
+      : undefined
+    : plan.connection
+  const eta = live ? now + cue.duration : plan.start + walk.duration
+  const offRoute = progress?.source === 'off-route'
+  const warning = live && (gpsError || (offRoute && error) || (!ready && progress?.message))
+  const retryAction = offRoute ? recalculate : retry
+  const retryNeeded = !!gpsError || progress?.source === 'stale' || (offRoute && !!error)
+  const gap =
+    (walk.endGap ?? 0) > 30 && cue.end
+      ? 'Le chemin finit à ' + meters(walk.endGap!) + ' du point choisi. Vérifie l’accès sur place.'
+      : (walk.startGap ?? 0) > 30 && position < 8 && !done
+        ? 'Le chemin commence à ' + meters(walk.startGap!) + ' du point de départ.'
+        : ''
+  const timingWarning =
+    live && ready && plan.arriveBy != null && eta > plan.arriveBy
+      ? 'Arrivée prévue avec ' + arrivalMargin(plan.arriveBy - eta).toLocaleLowerCase('fr-BE') + '.'
+      : !live && leg === 'direct' && plan.arriveBy != null && plan.start < now
+        ? 'L’heure de départ pour arriver à temps est dépassée.'
+        : live && ready && plan.connection && !connection && !access.loading && !error
+          ? 'Aucun départ accessible pour ce trajet. Consulte les horaires à la station.'
+          : ''
+  const later = walk.steps[cue.index + 2]
+  const message =
+    voice.error ||
+    (ready && gap) ||
+    timingWarning ||
+    (failure === 'failed'
+      ? 'Vue 3D indisponible. Guidage sur le plan.'
+      : failure
+        ? 'Rétablissement de la vue 3D…'
+        : '')
+  const preview = !live
+  const exitLabel = preview ? 'Fermer l’aperçu à pied' : 'Arrêter la navigation à pied'
+  return (
+    <Modal
+      title={'Navigation à pied vers ' + to}
+      icon={Footprints}
+      className="walking-view"
+      control={control}
+      fullscreen
+    >
+      <Street
+        course={course}
+        motion={player.motion}
+        step={cue.next}
+        active={!map}
+        ready={ready}
+        reduced={reduced}
+        failure={setFailure}
+        partial={setPartial}
+      />
+      <div className="walking-ui" data-map={map || undefined}>
+        <header className="walking-head">
+          <div className="walking-direction" data-waiting={!ready || undefined}>
+            <div className="walking-arrow">
+              {!ready ? (
+                <SignalZero size={36} />
+              ) : done ? (
+                <CircleCheck size={42} />
+              ) : (
+                <DirectionIcon step={cue.next} size={46} />
+              )}
+            </div>
+            <div className="walking-instruction" role="status">
+              {warning ? (
+                <>
+                  <h2>{offRoute ? 'Nouveau chemin' : 'Localisation'}</h2>
+                  <span>{warning}</span>
+                  {retryNeeded && (
+                    <button className="walking-retry" onClick={retryAction}>
+                      <RotateCcw size={15} />
+                      Réessayer
+                    </button>
+                  )}
+                </>
+              ) : done ? (
+                <>
+                  <h2>
+                    {(walk.endGap ?? 0) > 30
+                      ? 'Fin du chemin'
+                      : preview
+                        ? 'Fin de l’aperçu'
+                        : 'À proximité'}
+                  </h2>
+                  <span>
+                    {to}
+                    {live && leg === 'toStation' && !gap ? ' · Vérifie le quai' : ''}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <h2 aria-live="off">{cue.untilTurn < 4 ? 'Ici' : meters(cue.untilTurn)}</h2>
+                    <strong>{cue.manoeuvre}</strong>
+                  </div>
+                  {cue.street && <span>{cue.street}</span>}
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              className="walking-close"
+              data-autofocus
+              aria-label={exitLabel}
+              title={exitLabel}
+              onClick={control.cancel}
+            >
+              <X size={21} />
+            </button>
+          </div>
+          {ready && !done && later && cue.next && cue.next.distance < 160 && (
+            <div className="walking-after">
+              Puis <DirectionIcon size={17} step={later} /> dans {meters(cue.next.distance)}
+            </div>
+          )}
+        </header>
+        <div className="walking-middle">
+          <div className="walking-mode" data-preview={preview || undefined}>
+            {preview ? (
+              <>
+                <Footprints size={15} />
+                Aperçu
+              </>
+            ) : (
+              <>
+                <LocateFixed size={15} />
+                {gps ? 'GPS ± ' + gps.accuracy + ' m' : 'GPS en pause'}
+              </>
+            )}
+          </div>
+          <div className="walking-tools">
+            {voice.available && (
+              <button
+                type="button"
+                aria-pressed={voice.enabled}
+                aria-label={voice.enabled ? 'Couper le guidage vocal' : 'Activer le guidage vocal'}
+                title={voice.enabled ? 'Couper le guidage vocal' : 'Activer le guidage vocal'}
+                onClick={voice.toggle}
+              >
+                {voice.enabled ? <Volume2 size={21} /> : <VolumeX size={21} />}
+              </button>
+            )}
+            {!failure && !gapAtStart && (
+              <button
+                aria-pressed={map}
+                aria-label={map ? 'Revenir à la première personne' : 'Voir le plan du parcours'}
+                title={map ? 'Vue à la première personne' : 'Plan du parcours'}
+                onClick={() => setDisplay(map ? 'street' : 'follow')}
+              >
+                {map ? <ScanEye size={22} /> : <MapIcon size={21} />}
+              </button>
+            )}
+            {map && !gapAtStart && (
+              <button
+                aria-label={following ? 'Voir tout le parcours' : 'Suivre la marche sur le plan'}
+                title={following ? 'Voir tout le parcours' : 'Suivre la marche sur le plan'}
+                onClick={() => setDisplay(following ? 'overview' : 'follow')}
+              >
+                {following ? <Maximize2 size={20} /> : <Navigation size={21} />}
+              </button>
+            )}
+          </div>
+          {map ? (
+            <div
+              className="walking-overview"
+              data-follow={following || undefined}
+              role="img"
+              aria-label={'Plan du chemin à pied vers ' + to}
+            >
+              <WalkMap
+                course={course}
+                overview={!following}
+                following={following}
+                located={ready}
+                offset={position}
+                origin={progress?.source === 'approach' && !gpsError ? fix?.coord : undefined}
+                goal={(walk.endGap ?? 0) > 30 ? plan.target : undefined}
+              />
+              {!following && <span className="walking-north">N</span>}
+            </div>
+          ) : (
+            <button
+              className="walking-inset"
+              aria-label="Agrandir le plan"
+              onClick={() => setDisplay('overview')}
+            >
+              <WalkMap course={course} overview={false} located={ready} offset={position} />
+              <Maximize2 size={13} />
+            </button>
+          )}
+          {ready && !done && cue.current && <div className="walking-current">{cue.current}</div>}
+        </div>
+        <div className="walking-bottom">
+          {message && (
+            <div className="walking-message" role="status">
+              <TriangleAlert size={16} />
+              {message}
+            </div>
+          )}
+          <div className="walk-attribution">
+            {map
+              ? walk.source === 'local'
+                ? 'MyTEC'
+                : 'OSRM'
+              : partial
+                ? 'Décor partiel'
+                : 'Reconstitution 3D'}{' '}
+            · <CityCredits cab={!map} />
+          </div>
+          <footer className="walking-dock">
+            <div className="walking-summary">
+              <div className="walking-metrics">
+                <strong>{!ready ? 'Trajet prévu' : done ? 'Arrivée' : duration(cue.duration)}</strong>
+                <span>{meters(ready ? cue.remaining : total)}</span>
+                {ready && (
+                  <time
+                    title="Arrivée estimée"
+                    aria-label={'Arrivée estimée à ' + clock(arrivalMinute(eta))}
+                  >
+                    {clock(arrivalMinute(eta))}
+                  </time>
+                )}
+              </div>
+              {preview ? (
+                <button
+                  className="walking-start"
+                  onClick={start}
+                  aria-label="Démarrer la marche avec le GPS"
+                >
+                  <Navigation size={17} />
+                  Guidage GPS
+                </button>
+              ) : (
+                <button
+                  className="walking-start"
+                  onClick={() => {
+                    keepFollowing.current = leg === 'toStation'
+                    control.cancel()
+                  }}
+                >
+                  {leg === 'toStation' ? (done ? 'Départs' : 'Mon trajet') : 'Terminer'}
+                </button>
+              )}
+              <div className="walking-goal">
+                {leg === 'toStation' ? <MapPin size={15} /> : <Flag size={14} />}
+                <strong>{to}</strong>
+                {connection && (
+                  <>
+                    <Badge line={connection.line} />
+                    <time>{clock(connection.departure)}</time>
+                  </>
+                )}
+                {plan.arriveBy != null && (
+                  <span>
+                    {preview && leg === 'direct'
+                      ? 'Pars à ' + clock(plan.start)
+                      : 'Avant ' + clock(plan.arriveBy)}
+                  </span>
+                )}
+              </div>
+            </div>
+            {preview && (
+              <div className="walking-player">
+                <button
+                  type="button"
+                  className="walking-play"
+                  aria-label={
+                    player.playing
+                      ? 'Mettre en pause'
+                      : done
+                        ? 'Rejouer le parcours'
+                        : 'Lire l’aperçu à pied'
+                  }
+                  onClick={player.play}
+                >
+                  {player.playing ? (
+                    <Pause size={17} fill="currentColor" />
+                  ) : done ? (
+                    <RotateCcw size={18} />
+                  ) : (
+                    <Play size={16} fill="currentColor" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Étape précédente"
+                  disabled={position < 0.1}
+                  onClick={() => player.seek(nextStep(course, position, true))}
+                >
+                  <SkipBack size={17} />
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={total}
+                  value={position}
+                  step="any"
+                  aria-label="Position sur le parcours"
+                  aria-valuetext={meters(position) + ' sur ' + meters(total)}
+                  onChange={(e) => player.seek(e.currentTarget.valueAsNumber)}
+                />
+                <button
+                  type="button"
+                  aria-label="Étape suivante"
+                  disabled={done}
+                  onClick={() => player.seek(nextStep(course, position))}
+                >
+                  <SkipForward size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="walking-speed"
+                  aria-label={'Vitesse de l’aperçu, fois ' + player.rate}
+                  onClick={player.speed}
+                >
+                  ×{player.rate}
+                </button>
+              </div>
+            )}
+          </footer>
+        </div>
+      </div>
+    </Modal>
+  )
+}

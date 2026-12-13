@@ -1,0 +1,215 @@
+import { describe, expect, test } from 'bun:test'
+import { bearing, distance, move, track, turnAngle } from '../shared/geo'
+import { walkCourse, walkProgress, walkReading } from '../shared/walking'
+import type { Coord, Walk } from '../shared/types'
+import { footPoint, stationReference } from '../client/city/access'
+import { access } from '../client/routing'
+import { coordinates, location } from '../client/city/space'
+import {
+  nextStep,
+  playWalk,
+  sampleMotion,
+  stopped,
+  followFix,
+  stableOffset,
+  streetCourse,
+  streets,
+  walkCue,
+  walkHeading,
+  walkView,
+  stepHeading,
+} from '../client/walk/course'
+import { approachStreets, footClearance, ribbonGeometry } from '../client/walk/geometry'
+import { localWalk } from '../server/foot'
+import { morning, station, tt } from './network'
+
+const a: Coord = [4.444609, 50.411324]
+const b = move(a, 0, 100),
+  c = move(b, 90, 100)
+const walk: Walk = {
+  path: [a, b, c],
+  distance: 200,
+  duration: 180,
+  steps: [
+    { type: 'depart', coord: a, name: 'Rue du Parc', distance: 100 },
+    { type: 'turn', modifier: 'right', name: 'Rue des Jardins', coord: b, distance: 100 },
+    { type: 'arrive', name: '', coord: c, distance: 0 },
+  ],
+}
+const course = walkCourse(walk)
+const fix = (coord: Coord, accuracy = 4) => ({ coord, accuracy, time: morning })
+
+describe('Navigation piétonne à hauteur des yeux', () => {
+  test('la consigne, la voix, les mètres et la caméra utilisent le même virage', () => {
+    const reading = walkCue(course, 70, 'Destination')
+    expect(reading.spoken).toBe('Dans 30 mètres, Tourne à droite sur Rue des Jardins')
+    expect(stepHeading(reading.next)).toBe('right')
+    expect(reading.current).toBe('Rue du Parc')
+    expect(reading.remaining).toBeCloseTo(130)
+    const corner = nextStep(course, 70)
+    expect(corner).toBeCloseTo(100)
+    expect(walkCue(course, corner - 1, 'Destination').manoeuvre).toBe('Tourne à droite')
+    expect(walkCue(course, corner, 'Destination').street).toBe('Destination')
+    expect(nextStep(course, corner, true)).toBe(0)
+    expect(walkCue(course, course.path.total, 'Destination').done).toBe(true)
+    expect(walkReading(course, course.path.total + 1).duration).toBe(0)
+  })
+
+  test('un virage est anticipé sans sortir du champ sur un écran vertical', () => {
+    expect(walkHeading(course.path, 90)).toBeCloseTo(0)
+    expect(walkHeading(course.path, 98)).toBeGreaterThan(30)
+    expect(walkHeading(course.path, 100)).toBeGreaterThan(76)
+    expect(walkHeading(course.path, 102)).toBeCloseTo(90, 0)
+    const s = move(a, 179, 45)
+    const south = track([a, s, move(s, -178, 45)])
+    expect(Math.abs(walkHeading(south, 43))).toBeGreaterThan(175)
+  })
+
+  test('le trajet GPS n’avance jamais au-delà du dernier relevé et se fige en cas de perte', () => {
+    const from = stopped(14)
+    const live = followFix(from, 18, 500, false)
+    expect(sampleMotion(live, 500)).toBe(14)
+    expect(sampleMotion(live, 850)).toBeGreaterThan(14)
+    expect(sampleMotion(live, 90_000)).toBe(18)
+    const pause = followFix(live, undefined, 850, false)
+    expect(sampleMotion(pause, 90_000)).toBe(sampleMotion(live, 850))
+    expect(followFix(live, 190, 850, false)).toEqual(stopped(190))
+    expect(followFix(live, 19, 850, true)).toEqual(stopped(19))
+  })
+
+  test('le bruit GPS à un carrefour ne fait pas répéter le virage, un vrai retour reste possible', () => {
+    expect(stableOffset(102, 98, 6)).toBe(102)
+    expect(stableOffset(102, 102.2, 6)).toBe(102)
+    expect(stableOffset(102, 89, 6)).toBe(89)
+    expect(stableOffset(102, undefined, 6)).toBeUndefined()
+    expect(stableOffset(undefined, 98, 6)).toBe(98)
+  })
+  test('la vitesse de lecture ne modifie ni les distances ni les horaires', () => {
+    const normal = playWalk(course, 0, 1, 123)
+    const fast = playWalk(course, 0, 3, 123)
+    expect(sampleMotion(normal, 90_123)).toBeCloseTo(100)
+    expect(sampleMotion(fast, 30_123)).toBeCloseTo(100)
+    const restarted = playWalk(course, course.path.total, 8, 900)
+    expect(restarted.from).toBe(0)
+    expect(sampleMotion(restarted, 30_000)).toBe(course.path.total)
+    expect(walk.duration).toBe(180)
+  })
+
+  test('un point à côté de la fin de la rue ne valide pas la destination', () => {
+    const beside = move(c, 90, 24)
+    expect(walkProgress(walk, morning, fix(beside), c, true).source).toBe('off-route')
+    const actual = walkProgress(walk, morning, fix(c), c, true)
+    expect(actual.source).toBe('gps')
+    expect(actual.message).toContain('destination')
+    expect(actual.message).not.toContain('quai')
+    expect(walkProgress(walk, morning, fix(c, 120), c, true).source).toBe('poor')
+  })
+
+  test('les lacunes du réseau sont signalées sans inventer de liaison ou de nouvelle position', () => {
+    const incomplete = { ...walk, startGap: 55, endGap: 58 }
+    const start = walkProgress(incomplete, morning, fix(move(a, 180, 55)))
+    expect(start.source).toBe('approach')
+    expect(start.message).toContain('55 m')
+    expect(walkCue(walkCourse(incomplete), course.path.total, 'Adresse').spoken).toContain(
+      'Fin du chemin',
+    )
+  })
+
+  test('les doublons et demi-tours restent finis, sans trou dans les indices du ruban', () => {
+    for (const shape of [
+      [a, b, c],
+      [a, a, b, b, a],
+      [a, a],
+      [a, move(a, 31, 0.008), b],
+    ]) {
+      const path = track(shape)
+      const geometry = ribbonGeometry(path)
+      const vertices = geometry.getAttribute('position'),
+        uv = geometry.getAttribute('uv')
+      expect(vertices.array.every(Number.isFinite)).toBe(true)
+      expect(uv.array.every(Number.isFinite)).toBe(true)
+      expect(geometry.index!.array.every((v) => v < vertices.count)).toBe(true)
+      expect(vertices.count).toBe(uv.count)
+      expect(Number.isFinite(walkHeading(path, path.total))).toBe(true)
+      for (let i = 2; i < uv.count; i += 2) expect(uv.getY(i)).toBeGreaterThanOrEqual(uv.getY(i - 2))
+      geometry.dispose()
+    }
+    const blocked = footClearance(course.path)
+    expect(blocked(...location(b))).toBe(true)
+    expect(blocked(...location(move(b, 270, 5)))).toBe(false)
+  })
+
+  test('un recalcul sur une autre entrée de Waterloo valide l’arrivée sans trajet fictif', async () => {
+    const stop = station('Waterloo')
+    const other = footPoint(stop, move(stop.coord, 0, 300))
+    expect(distance(other, footPoint(stop, a))).toBeGreaterThan(35)
+    for (const coord of [other, stop.coord]) {
+      const place = { name: 'Ma position', coord, source: 'gps' as const, detail: '' }
+      const result = await access(tt, place, 'from', 'M2', AbortSignal.abort(), stop.id)
+      expect(result).toEqual([{ station: stop, duration: 0, distance: 0 }])
+      expect(walkProgress(undefined, morning, fix(coord), stationReference(stop, coord))).toMatchObject({
+        source: 'gps',
+        atStation: true,
+        remaining: 0,
+      })
+    }
+  })
+
+  test('un long parcours garde les rues aux deux extrémités et en chemin, à budget constant', async () => {
+    const origin = station('Fontaine').coord
+    const target = footPoint(station('Waterloo'), origin)
+    const result = await localWalk({ mode: 'route', origin, points: [target] })
+    if (!result || Array.isArray(result)) throw new Error('Chemin local attendu')
+    const { roads, paths } = streets(result)
+    const segments = [...roads, ...paths].map(([x, z, u, v]) =>
+      track([coordinates({ x, z }), coordinates({ x: u, z: v })]),
+    )
+    expect(segments.length).toBeLessThanOrEqual(1600)
+    const line = track(result.path)
+    for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+      const point = line.at(fraction * line.total)
+      expect(segments.some((s) => s.project(point).distance < 0.1)).toBe(true)
+    }
+  })
+
+  for (const name of ['Waterloo', 'Palais'])
+    test(name + ' · chemin vers l’entrée, regard et plan local', async () => {
+      const stop = station(name),
+        target = footPoint(stop, a)
+      expect(distance(target, stop.coord)).toBeGreaterThan(16)
+      const result = await localWalk({ mode: 'route', origin: a, points: [target] })
+      if (!result || Array.isArray(result)) throw new Error('Chemin local attendu')
+      expect(result.endGap).toBeLessThan(8)
+      const view = streetCourse(result, {
+        leg: 'toStation',
+        live: false,
+        walk: result,
+        target,
+        stationId: stop.id,
+        start: morning,
+        to: name,
+      })
+      const end = walkView(view, view.path.total)
+      expect(view.door).toBeDefined()
+      expect(Math.abs(turnAngle(end.angle, bearing(end.point, view.door!)))).toBeLessThan(0.1)
+      for (const s of view.offsets.slice(0, -1)) {
+        if (s + 5 > view.path.total) continue
+        const { point, angle } = walkView(view, s)
+        expect(Math.abs(turnAngle(angle, bearing(point, view.path.at(s + 4))))).toBeLessThan(18)
+      }
+      const context = streets(result)
+      expect(context.roads.length).toBeGreaterThan(0)
+      expect(context.paths.length).toBeGreaterThan(0)
+      expect(context.paths.length + context.roads.length).toBeLessThanOrEqual(1600)
+      const mesh = approachStreets(result)
+      expect(mesh.geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true)
+      mesh.geometry.dispose()
+      const table = await localWalk({ mode: 'from', origin: a, points: [target] })
+      if (!Array.isArray(table)) throw new Error('Durées attendues')
+      expect(table[0]?.duration).toBe(result.duration)
+      expect(table[0]).not.toHaveProperty('streets')
+      const returnPath = await localWalk({ mode: 'route', origin: target, points: [a] })
+      if (!returnPath || Array.isArray(returnPath)) throw new Error('Chemin retour attendu')
+      expect(returnPath.startGap).toBeLessThan(8)
+    })
+})

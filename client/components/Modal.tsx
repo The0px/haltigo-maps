@@ -45,11 +45,20 @@ type ModalProps = {
   children: ReactNode
   footer?: ReactNode
   className?: string
+  fullscreen?: boolean
 }
 
 const focusable = 'button:not(:disabled), input:not(:disabled), [href], [tabindex="0"]'
 
-export function Modal({ title, icon: Icon, control, children, footer, className = '' }: ModalProps) {
+export function Modal({
+  title,
+  icon: Icon,
+  control,
+  children,
+  footer,
+  className = '',
+  fullscreen = false,
+}: ModalProps) {
   const titleId = useId()
   const { layer, cancel: close } = control
   const panel = useRef<HTMLElement>(null)
@@ -98,7 +107,7 @@ export function Modal({ title, icon: Icon, control, children, footer, className 
   }
   return createPortal(
     <div
-      className="modal-layer"
+      className={'modal-layer' + (fullscreen ? ' modal-fullscreen' : '')}
       ref={layer}
       onPointerDown={(e) => {
         backdropPress.current = e.target === e.currentTarget
@@ -112,19 +121,22 @@ export function Modal({ title, icon: Icon, control, children, footer, className 
         className={'modal ' + className}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-labelledby={fullscreen ? undefined : titleId}
+        aria-label={fullscreen ? title : undefined}
         tabIndex={-1}
         ref={panel}
         onKeyDown={keyDown}
       >
-        <header className="modal-header">
-          <span className="modal-emblem">
-            <Icon size={20} aria-hidden />
-          </span>
-          <h2 id={titleId}>{title}</h2>
-          <Close onClick={close} />
-        </header>
-        <div className="modal-content">{children}</div>
+        {!fullscreen && (
+          <header className="modal-header">
+            <span className="modal-emblem">
+              <Icon size={20} aria-hidden />
+            </span>
+            <h2 id={titleId}>{title}</h2>
+            <Close onClick={close} />
+          </header>
+        )}
+        {fullscreen ? children : <div className="modal-content">{children}</div>}
         {footer && <footer className="modal-footer">{footer}</footer>}
       </section>
     </div>,

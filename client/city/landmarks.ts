@@ -1,7 +1,8 @@
 import type { Batch } from './batch'
 import { offset, place, point, type Frame, type Vec } from './space'
 import { providence, piges } from './viaduct'
-import { palaisEntrance, waterlooAccess, waterlooEntrances } from './entrances'
+import { palaisEntrance, waterlooEntrances } from './entrances'
+import { palaisAccess, waterlooAccess } from './access'
 import { replacedTowers } from './industry'
 
 const stone = '#ebd6bc',
@@ -796,7 +797,7 @@ export const landmarks: Landmark[] = [
   },
   {
     name: 'Entrée de Palais',
-    at: place(-71.96, -281.9, -12.2),
+    at: palaisAccess,
     draw: palaisEntrance,
     zoom: 19.95,
     bearing: -58,

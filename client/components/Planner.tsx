@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Circle,
   CornerUpRight,
+  Footprints,
   LocateFixed,
   MapPin,
   MapPinned,
@@ -14,10 +15,12 @@ import {
   TramFront,
   X,
 } from 'lucide-react'
-import type { Line, Place, Station } from '../../shared/types'
+import type { Line, Place, Station, Walk, WalkingPace } from '../../shared/types'
 import { normalize } from '../../shared/geo'
 import { type Timetable } from '../../shared/metro'
 import { api } from '../data'
+import { route } from '../routing'
+import { footPoint } from '../city/access'
 import { phoneLayout } from '../mobile'
 import { Badge, Lines } from './Common'
 import { JourneyTime, type TimeChoice } from './JourneyTime'
@@ -53,6 +56,8 @@ type Props = {
   active?: Field
   setActive: (f?: Field) => void
   onPlan: () => void
+  onWalk: (path: Walk) => void
+  pace: WalkingPace
   timing: TimeChoice
   onPick: (f: Field) => void
   onGps: (f: Field) => void
@@ -71,6 +76,8 @@ export function Planner({
   active,
   setActive,
   onPlan,
+  onWalk,
+  pace,
   timing,
   onPick,
   onGps,
@@ -343,37 +350,98 @@ export function Planner({
         <span>Ligne</span>
         <Lines value={line} onChange={onLine} lines={tt.lines} />
       </div>
-      <button
-        className="primary plan-button"
-        onClick={() => {
-          if (!fields.origin) {
-            inputs.current.origin?.focus()
-            return
-          }
-          if (timing.arriveBy != null && !fields.destination) {
-            inputs.current.destination?.focus()
-            return
-          }
-          onPlan()
-        }}
-      >
-        {fields.origin && !fields.destination && timing.arriveBy == null ? (
-          <>
-            <MapPin size={18} />
-            Trouver ma station
-          </>
-        ) : (
-          <>
-            <CornerUpRight size={19} strokeWidth={2.5} />
-            Calculer l’itinéraire
-          </>
+      <div className="plan-button">
+        <button
+          className="primary"
+          onClick={() => {
+            if (!fields.origin) {
+              inputs.current.origin?.focus()
+              return
+            }
+            if (timing.arriveBy != null && !fields.destination) {
+              inputs.current.destination?.focus()
+              return
+            }
+            onPlan()
+          }}
+        >
+          {fields.origin && !fields.destination && timing.arriveBy == null ? (
+            <>
+              <MapPin size={18} />
+              Trouver ma station
+            </>
+          ) : (
+            <>
+              <CornerUpRight size={19} strokeWidth={2.5} />
+              Calculer l’itinéraire
+            </>
+          )}
+        </button>
+        {fields.origin && fields.destination && !active && (
+          <DirectWalk from={fields.origin} to={fields.destination} pace={pace} open={onWalk} />
         )}
-      </button>
+      </div>
       {fields.origin && !fields.destination && !active && timing.arriveBy == null && (
         <small className="helper">
           <Check size={14} /> Arrivée facultative pour rejoindre une station
         </small>
       )}
     </div>
+  )
+}
+
+function DirectWalk({
+  from,
+  to,
+  pace,
+  open,
+}: {
+  from: Place
+  to: Place
+  pace: WalkingPace
+  open: (walk: Walk) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const request = useRef<AbortController>(undefined)
+  useEffect(() => {
+    setBusy(false)
+    setError('')
+    return () => request.current?.abort()
+  }, [from, to, pace])
+  async function start() {
+    const controller = new AbortController()
+    request.current = controller
+    setBusy(true)
+    setError('')
+    try {
+      const result = await route(
+        footPoint(from, to.coord),
+        footPoint(to, from.coord),
+        controller.signal,
+        pace,
+      )
+      if (controller.signal.aborted) return
+      if (result.distance < 1 || result.path.length < 2)
+        setError('Les deux points rejoignent le même chemin. Choisis une autre adresse.')
+      else open(result)
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Chemin indisponible.')
+    } finally {
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+  return (
+    <>
+      <button className="walk-direct" type="button" disabled={busy} onClick={start}>
+        <Footprints size={18} />
+        {busy ? 'Calcul…' : 'Tout à pied'}
+      </button>
+      {error && (
+        <span className="walk-direct-error" role="status">
+          {error}
+        </span>
+      )}
+    </>
   )
 }

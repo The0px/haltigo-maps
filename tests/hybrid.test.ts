@@ -90,6 +90,7 @@ function panel(progress: Progress) {
         retry: noop,
         focus: noop,
         onWalk: noop,
+        openWalk: noop,
         finish: noop,
       }),
     )

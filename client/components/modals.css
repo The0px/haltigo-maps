@@ -476,3 +476,20 @@
     padding-bottom: 8px;
   }
 }
+
+html body .modal-layer.modal-fullscreen {
+  --lift: 0px;
+  --shrink: 1;
+  padding: 0;
+  backdrop-filter: none;
+  background: transparent;
+}
+html body .modal-layer.modal-fullscreen > .modal {
+  width: 100%;
+  height: var(--view-height, 100dvh);
+  max-height: none;
+  border-radius: 0;
+  padding: 0;
+  position: relative;
+  isolation: isolate;
+}

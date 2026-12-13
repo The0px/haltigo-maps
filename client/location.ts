@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Fix, Notice } from '../shared/tracking'
 import { distance } from '../shared/geo'
-import type { Place } from '../shared/types'
+import type { Coord, Place } from '../shared/types'
 import { nowSeconds } from '../shared/time'
 
 function fixFor(p: GeolocationPosition): Fix {
@@ -86,9 +86,10 @@ export function useLocation(enabled: boolean) {
 export function useReroute(
   enabled: boolean,
   fix: Fix | undefined,
-  origin: Place | undefined,
+  origin: Coord | undefined,
   offRoute: boolean,
   onMove: (p: Place) => void,
+  onlyOffRoute = false,
 ) {
   const last = useRef(0)
   useEffect(() => {
@@ -96,15 +97,24 @@ export function useReroute(
       last.current = 0
       return
     }
-    if (!fix || nowSeconds() - fix.time > 18 || fix.accuracy > 60 || fix.accuracy <= 0 || !origin) return
     if (
-      distance(origin.coord, fix.coord) > Math.max(offRoute ? 25 : 75, fix.accuracy) &&
+      !fix ||
+      nowSeconds() - fix.time > 18 ||
+      fix.time > nowSeconds() + 3 ||
+      fix.accuracy > 60 ||
+      fix.accuracy <= 0 ||
+      !origin ||
+      (onlyOffRoute && !offRoute)
+    )
+      return
+    if (
+      distance(origin, fix.coord) > Math.max(offRoute ? 25 : 75, fix.accuracy) &&
       fix.time - last.current >= 16
     ) {
       onMove(asPlace(fix))
       last.current = fix.time
     }
-  }, [enabled, fix, origin, offRoute, onMove])
+  }, [enabled, fix, origin, offRoute, onMove, onlyOffRoute])
 }
 
 export function useWakeLock(active: boolean) {
