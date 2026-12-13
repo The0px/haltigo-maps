@@ -389,3 +389,90 @@ html[data-phone] {
   background: #142138dc;
   color: #e7edf5;
 }
+
+.map-tools .visit-city[aria-pressed='true'] {
+  background: var(--yellow);
+  color: var(--ink);
+}
+.city-tour {
+  position: absolute;
+  bottom: calc(27px + var(--edge, 0px));
+  left: calc(var(--map-left) + 10px);
+  right: max(84px, env(safe-area-inset-right));
+  width: min(340px, calc(100% - var(--map-left) - 96px));
+  margin: auto;
+  display: flex;
+  align-items: center;
+  padding: 6px;
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  z-index: 5;
+  outline: none;
+  container-type: inline-size;
+}
+.city-tour > div {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+}
+.city-tour small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.city-tour strong {
+  display: block;
+  font-size: 15px;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin-top: 3px;
+}
+.city-tour button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--ink);
+  border-radius: 14px;
+}
+.city-tour button:last-child {
+  background: #f1f3f6;
+}
+.city-tour button:hover {
+  background: #f9d862;
+}
+.map-stage:has(.city-tour) ~ .preview-toolbar {
+  visibility: hidden;
+}
+.map-shell[data-visit] :is(.markers, .tram-canvas) {
+  display: none;
+}
+@container (max-width:260px) {
+  .city-tour small {
+    font-size: 10px;
+  }
+  .city-tour small svg {
+    display: none;
+  }
+  .city-tour strong {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .city-tour > div {
+    padding-inline: 1px;
+  }
+  .city-tour button {
+    width: 39px;
+  }
+}
+@media (min-width: 761px) and (max-height: 480px) {
+  .map-tools .zoom {
+    display: none;
+  }
+}

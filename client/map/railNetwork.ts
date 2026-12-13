@@ -10,23 +10,35 @@ export type Rail = {
   path: Track
   line: Line
   offsets: number[]
+  names?: string[]
   schedule: number[]
   lanes: number[]
   tunnels?: Span[]
   bridges?: Span[]
+  upper?: Span[]
+  survey?: NonNullable<ReturnType<typeof match>>
+  cab?: { halfLengths: number[]; buffer: boolean; single: Span[]; left?: Span }
 }
 
 const references = surveyed.map((r) => {
   const path = track(r.coords as Coord[])
   const distances = (spans: number[][]): Span[] =>
     spans.map(([a, b]) => [path.lengths[a], path.lengths[b]])
-  return { line: r.line, path, tunnels: distances(r.tunnels), bridges: distances(r.bridges) }
+  return {
+    line: r.line,
+    path,
+    platforms: r.platforms,
+    tunnels: distances(r.tunnels),
+    bridges: distances(r.bridges),
+    upper: distances(r.upper),
+    junctions: distances(r.junctions),
+  }
 })
 const edgeKey = (a: Station, b: Station) => [a.id, b.id].sort().join('>')
 export const lineGap = (count: number) => (count > 2 ? 5.8 : 7)
 export const lineOffset = (count: number, i: number) => (i - (count - 1) / 2) * lineGap(count)
 
-function rounded(points: Coord[], limit: number) {
+export function rounded(points: Coord[], limit: number) {
   const clean = points.filter(
     (p, i) => !i || i === points.length - 1 || distance(p, points[i - 1]) > 0.6,
   )
@@ -204,8 +216,11 @@ export function buildRails(tt: Timetable) {
       path,
       line: p.line,
       offsets,
+      survey: mapped,
+      names: stations.map((s) => s.name),
       tunnels: align(mapped?.tunnels),
       bridges: align(mapped?.bridges),
+      upper: align(mapped?.upper),
       schedule: tt.tracks[index].offsets,
       lanes,
     }

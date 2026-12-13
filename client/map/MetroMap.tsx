@@ -7,6 +7,7 @@ import {
   Crosshair,
   LocateFixed,
   Layers3,
+  Landmark,
   MapPin,
   Maximize2,
   Minus,
@@ -19,6 +20,9 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './map.css'
 import { cityStyle } from './style'
+import { CityLayer } from './cityLayer'
+import { CityCredits } from '../city/Credits'
+import { CityTour, visitCamera, type VisitView } from './CityTour'
 import { Trams } from './train'
 import type { Drawing } from './motion'
 import { collectMarkers, layoutMarkers, markerObstacles, moveVehicles, type MarkerRef } from './markers'
@@ -66,7 +70,7 @@ type Props = Layout & {
   onPan?: () => void
 }
 const empty: Highlight[] = []
-const mapView = (threeD: boolean) => ({ pitch: threeD ? 46 : 0, bearing: threeD ? -18 : 0 })
+const mapView = (threeD: boolean) => ({ pitch: threeD ? 51 : 0, bearing: threeD ? -18 : 0 })
 
 function moveTo(
   map: GlMap,
@@ -139,6 +143,9 @@ export function MetroMap(props: Props) {
     (Layout & { map: GlMap; threeD: boolean; focus?: Focus; width: number; height: number }) | null
   >(null)
   const manualView = useRef(false)
+  const [visit, setVisit] = useState<VisitView>()
+  const touring = useRef<VisitView | undefined>(undefined)
+  touring.current = visit
   const [toolsOpen, setToolsOpen] = useState(false)
   const toolBox = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -166,6 +173,7 @@ export function MetroMap(props: Props) {
   const [picked, setPicked] = useState<Coord>()
   const [baseReady, setBaseReady] = useState(true)
   const fleet = useRef<Trams | undefined>(undefined)
+  const city = useRef<CityLayer | undefined>(undefined)
   const markers = useRef<MarkerRef[]>([])
   const obstacles = useRef<ReturnType<typeof markerObstacles> | undefined>(undefined)
   const current = useRef(props)
@@ -192,10 +200,22 @@ export function MetroMap(props: Props) {
     const switched = prev?.screen !== screen || prev.onboard !== onboard
     const moved = prev?.focus !== focus || prev?.map !== m
     const view = prev?.threeD !== settings.threeD ? mapView(settings.threeD) : undefined
-    if (!resized && !switched && !moved && !view) return
+    const picking = current.current.pinMode && touring.current
+    if (!resized && !switched && !moved && !view && !picking) return
     camera.current = { map: m, focus, screen, onboard, threeD: settings.threeD, width, height }
     if (moved) manualView.current = false
     if (resized) m.resize()
+    if (touring.current) {
+      if (moved || view || onboard || current.current.pinMode) {
+        m.jumpTo({ ...touring.current.previous, ...view })
+        manualView.current = moved ? false : touring.current.manual
+        touring.current = undefined
+        setVisit(undefined)
+      } else if (resized || switched) {
+        m.easeTo({ ...visitCamera(m, current.current, touring.current.index), duration: 0 })
+        return
+      }
+    }
     if (focus && !manualView.current && (moved || resized)) {
       if (
         focus.tracking &&
@@ -284,6 +304,13 @@ export function MetroMap(props: Props) {
       if (e.sourceId === 'base' && e.isSourceLoaded) setBaseReady(true)
     })
     m.once('style.load', () => {
+      try {
+        const districts = new CityLayer()
+        m.addLayer(districts, 'major-labels')
+        city.current = districts
+      } catch {
+        // The vector map and clickable trams work without the extra city meshes.
+      }
       attachRails(m)
       try {
         const trams = new Trams()
@@ -305,18 +332,26 @@ export function MetroMap(props: Props) {
       observer.disconnect()
       m.remove()
       fleet.current = undefined
+      city.current = undefined
     }
   }, [])
   useLayoutEffect(() => {
+    city.current?.setHidden(!!props.tunnel || screen === 'panel')
+  }, [screen, map, props.tunnel])
+  useLayoutEffect(() => {
     if (map && props.tunnel) return tunnelStyle(map, props.tunnel, cityStyle().layers)
   }, [map, props.tunnel])
+  useLayoutEffect(() => {
+    if (map && !props.tunnel)
+      map.setLayoutProperty('buildings', 'visibility', threeD ? 'visible' : 'none')
+  }, [map, threeD, props.tunnel])
   useEffect(() => {
     if (!map) return
     drawRails(map, railData.sections, line, highlights)
   }, [map, railData, line, highlights])
   useLayoutEffect(() => {
     if (map) syncCamera(map)
-  }, [map, focus, screen, onboard, settings.threeD])
+  }, [map, focus, screen, onboard, settings.threeD, props.pinMode])
   useLayoutEffect(() => {
     obstacles.current = undefined
     if (!map || screen === 'desktop' || screen === 'panel') return
@@ -325,7 +360,7 @@ export function MetroMap(props: Props) {
     if (!root) return
     const controls = [
       ...root.querySelectorAll(
-        '.map-tools,.credits,.top-controls > button,.data-link,.pick-banner,.preview-toolbar,.ride-view',
+        '.map-tools,.credits,.top-controls > button,.data-link,.pick-banner,.preview-toolbar,.ride-view,.city-tour',
       ),
     ]
     function measure() {
@@ -336,12 +371,22 @@ export function MetroMap(props: Props) {
     for (const element of [host, ...controls]) observer.observe(element)
     measure()
     return () => observer.disconnect()
-  }, [map, screen, onboard, !!trains.length, !!props.tunnel])
+  }, [map, screen, onboard, !!trains.length, !!props.tunnel, !!visit])
   useLayoutEffect(() => {
-    fleet.current?.setSuspended(screen === 'panel' || props.suspended)
-  }, [screen, props.suspended, map])
+    if (!map || !visit) return
+    // Keep underground lines and floating badges from crossing a facade
+    // in the dedicated tour. Returning to the journey restores every layer.
+    const layers = ['rails', 'rails-border', 'journey', 'journey-border', 'walk', 'walk-border']
+    for (const id of layers) map.setLayoutProperty(id, 'visibility', 'none')
+    return () => {
+      for (const id of layers) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible')
+    }
+  }, [map, !!visit])
   useLayoutEffect(() => {
-    if (!map || !marks.current || screen === 'panel' || props.suspended) return
+    fleet.current?.setSuspended(screen === 'panel' || props.suspended || !!visit)
+  }, [screen, props.suspended, map, !!visit])
+  useLayoutEffect(() => {
+    if (!map || !marks.current || screen === 'panel' || props.suspended || visit) return
     markers.current = collectMarkers(marks.current, train, station, props.end)
     if (!fleet.current) return draw()
     fleet.current.update(
@@ -355,6 +400,7 @@ export function MetroMap(props: Props) {
     map,
     screen,
     props.suspended,
+    !!visit,
     props.drawings,
     trains,
     station,
@@ -376,13 +422,40 @@ export function MetroMap(props: Props) {
   const displayedPins: Pin[] =
     picked && props.pinMode ? [...pins, { kind: 'target', coord: picked }] : pins
   function goHome() {
+    setVisit(undefined)
     pan()
     if (map) moveTo(map, { home: true, points: [] }, settings, props)
+  }
+  function showPlace(v?: VisitView) {
+    if (!map) return
+    const state = v ?? {
+      index: 0,
+      manual: manualView.current,
+      previous: {
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+        pitch: map.getPitch(),
+        bearing: map.getBearing(),
+      },
+    }
+    pan()
+    setVisit(state)
+    map.easeTo({ ...visitCamera(map, props, state.index), duration: still ? 0 : 860 })
+  }
+  function leaveTour() {
+    if (!visit || !map) return
+    manualView.current = visit.manual
+    setVisit(undefined)
+    map.easeTo({ ...visit.previous, padding: safeArea(map.getContainer(), props), duration: motion })
+    toolBox.current
+      ?.querySelector<HTMLButtonElement>('.tools-toggle,.visit-city')
+      ?.focus({ preventScroll: true })
   }
   return (
     <div
       className={'map-shell' + (props.pinMode ? ' picking' : '')}
       data-tunnel={props.tunnel ? '' : undefined}
+      data-visit={visit ? '' : undefined}
     >
       <div ref={holder} className="map-host" aria-label="Carte interactive des métros de Charleroi" />
       {/* A pinch can start on a label and end on the canvas. MapLibre must receive both touches. */}
@@ -491,6 +564,14 @@ export function MetroMap(props: Props) {
           {error ? 'Vue 3D indisponible sur ce navigateur.' : 'Fond de carte indisponible.'}
         </p>
       )}
+      {visit && !onboard && !props.pinMode && (
+        <CityTour
+          visit={visit}
+          step={showPlace}
+          close={leaveTour}
+          suspended={toolsOpen || props.suspended}
+        />
+      )}
       <div className="map-tools" aria-label="Outils cartographiques" ref={toolBox}>
         {screen !== 'desktop' && (
           <button
@@ -524,6 +605,7 @@ export function MetroMap(props: Props) {
             aria-label={threeD ? 'Afficher la carte en 2D' : 'Afficher la carte en 3D'}
             title={threeD ? 'Passer en 2D' : 'Passer en 3D'}
             onClick={() => {
+              setVisit(undefined)
               if (threeD !== settings.threeD) map?.easeTo({ ...mapView(!threeD), duration: motion })
               props.setView(!threeD)
             }}
@@ -532,11 +614,25 @@ export function MetroMap(props: Props) {
             {screen !== 'desktop' && 'Passer en '}
             {threeD ? '2D' : '3D'}
           </button>
+          {city.current && !onboard && !props.pinMode && (
+            <button
+              type="button"
+              className="isolate visit-city"
+              aria-label="Repères 3D"
+              title="Repères 3D"
+              aria-pressed={!!visit}
+              onClick={() => (visit ? leaveTour() : showPlace())}
+            >
+              <Landmark size={19} />
+              {screen !== 'desktop' && 'Repères 3D'}
+            </button>
+          )}
           <button
             className="isolate"
             title="Voir tout le réseau"
             aria-label="Voir tout le réseau"
             onClick={() => {
+              setVisit(undefined)
               pan()
               if (map) moveTo(map, { points: stations.map((s) => s.coord) }, settings, props)
             }}
@@ -582,10 +678,7 @@ export function MetroMap(props: Props) {
         <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">
           OpenMapTiles
         </a>{' '}
-        ·{' '}
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-          © OpenStreetMap
-        </a>
+        · <CityCredits />
       </div>
     </div>
   )

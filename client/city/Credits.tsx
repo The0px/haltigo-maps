@@ -1,0 +1,77 @@
+const surface = 'https://geoportail.wallonie.be/catalogue/5a4c28fe-d30c-493e-861e-a80ebc703b64.html'
+const relief =
+  'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM'
+
+export function CityCredits({ cab = false }: { cab?: boolean }) {
+  return (
+    <>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+        © OpenStreetMap
+      </a>
+      {' · '}
+      <a href={surface} target="_blank" rel="noreferrer" title="Service public de Wallonie">
+        SPW
+      </a>
+      {cab && (
+        <>
+          {' · '}
+          <a href={relief} target="_blank" rel="noreferrer">
+            Copernicus
+          </a>
+        </>
+      )}
+    </>
+  )
+}
+
+export function CitySources() {
+  return (
+    <>
+      <p>
+        La carte et la cabine partagent les mêmes bâtiments. Le tracé des voies, les tunnels, les viaducs
+        et les contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des
+        façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou
+        les horaires en aperçu.
+      </p>
+      <p>
+        MyTEC estime les hauteurs et les pentes des toits à partir des données du Service public de
+        Wallonie. Les corniches et les pieds de façade du{' '}
+        <a
+          href="https://geoportail.wallonie.be/catalogue/b795de68-726c-4bdf-a62a-a42686aa5b6f.html"
+          target="_blank"
+          rel="noreferrer"
+        >
+          PICC
+        </a>{' '}
+        sont croisés avec les modèles numériques de{' '}
+        <a href={surface} target="_blank" rel="noreferrer">
+          surface
+        </a>{' '}
+        et de{' '}
+        <a
+          href="https://geoportail.wallonie.be/catalogue/a004e570-99d6-4fe5-b83d-49b774409278.html"
+          target="_blank"
+          rel="noreferrer"
+        >
+          terrain
+        </a>{' '}
+        2021–2022, adaptés sous licence{' '}
+        <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" target="_blank" rel="noreferrer">
+          CC BY 4.0
+        </a>
+        . Là où les données manquent, les volumes sont approximatifs.
+      </p>
+      <p>
+        Le relief à l’horizon de la cabine provient du modèle{' '}
+        <a href={relief} target="_blank" rel="noreferrer">
+          Copernicus DEM
+        </a>{' '}
+        simplifié.{' '}
+        <span lang="en">
+          Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH
+          2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+        </span>
+      </p>
+    </>
+  )
+}

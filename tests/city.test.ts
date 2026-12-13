@@ -1,0 +1,185 @@
+import { describe, expect, test } from 'bun:test'
+import type { BufferGeometry } from 'three'
+import { walls, architecture } from '../client/city/architecture'
+import { Batch, columns, tiles } from '../client/city/batch'
+import { roofTop, townHouse } from '../client/city/blocks'
+import { building } from '../client/cab/facades'
+import { landmarks, replacedBuilding } from '../client/city/landmarks'
+import { checkProjection, dimensions, seedAt, type Feature } from '../client/city/plan'
+import { coordinates, location } from '../client/city/space'
+import { blockGeometry, cityBlocks } from '../client/map/cityLayer'
+import { centreline } from '../client/map/coverage'
+import { scenery } from './scenery'
+
+function validFeature(f: Feature) {
+  const [kind, height, path, profile, frontage] = f
+  if (!Number.isFinite(height) || path.length % 2 || !path.every(Number.isFinite)) return false
+  if (kind !== 'building' && kind !== 'factory') return f.length === 3
+  if (f.length !== 5 || frontage?.length !== 2 || path.length < 6) return false
+  if (
+    profile !== null &&
+    (!profile || ![1, 3, 4].includes(profile.length) || !profile.every(Number.isInteger))
+  )
+    return false
+  const [index, use] = frontage
+  return (
+    Number.isInteger(index) &&
+    index >= -1 &&
+    index * 2 < path.length &&
+    /^(house|plain|hall|shop|office|apartments)$/.test(use)
+  )
+}
+
+// Sum the horizontal projection of the roof triangles, including neither
+// the vertical gables nor an artificial fill across a courtyard.
+function coveredArea(g: BufferGeometry) {
+  const pos = g.attributes.position
+  const ids = g.index!.array
+  let sum = 0
+  for (let i = 0; i < ids.length; i += 3) {
+    const a = ids[i],
+      b = ids[i + 1],
+      c = ids[i + 2]
+    sum +=
+      Math.abs(
+        (pos.getX(b) - pos.getX(a)) * (pos.getZ(c) - pos.getZ(a)) -
+          (pos.getZ(b) - pos.getZ(a)) * (pos.getX(c) - pos.getX(a)),
+      ) / 2
+  }
+  return sum
+}
+const home: Feature = ['building', 0, [0, 0, 10, 0, 10, 4, 4, 4, 4, 8, 0, 8], [66, 31, 35], [0, 'house']]
+
+describe('Plan commun à la carte et à la cabine', () => {
+  test('le décor local contient des géométries, des profils et des usages sans noms ni adresses', () => {
+    checkProjection(scenery)
+    expect(scenery.features.every(validFeature)).toBe(true)
+    const homes = scenery.features.filter((f) => f[4])
+    expect(homes.length).toBeGreaterThan(20000)
+    expect(homes.filter((f) => f[3]).length).toBeGreaterThan(homes.length * 0.85)
+    expect(homes.filter((f) => f[3]?.[1]).length).toBeGreaterThan(9000)
+    for (const [items, length] of [
+      [scenery.trees, 2],
+      [scenery.crossings, 4],
+      [scenery.lights, 4],
+      [scenery.parking, 3],
+    ] as const) {
+      expect(items.length).toBeGreaterThan(50)
+      expect(items.every((p) => p.length === length && p.every(Number.isFinite))).toBe(true)
+    }
+  })
+  test('les façades regardent la rue quel que soit le sens du contour', () => {
+    for (const [path, index] of [
+      [[0, 0, 8, 0, 8, 6, 0, 6], 0],
+      [[0, 0, 0, 6, 8, 6, 8, 0], 3],
+    ] as [number[], number][]) {
+      let front = 0,
+        ends = 0
+      walls(path, index, (side) => {
+        if (side.end) ends++
+        if (side.front) {
+          front++
+          expect(side.at(0.5, 2, 0.75)).toEqual([4, 2, -0.75])
+          expect(side.end).toBe(false)
+        }
+      })
+      expect([front, ends]).toEqual([1, 2])
+    }
+  })
+  test('toit plat, en pente ou à plusieurs travées, les pans couvrent le même L', () => {
+    for (const angle of [0, 35, 90, 138])
+      for (const bays of [1, 2]) {
+        const g = new Batch()
+        const shape = dimensions(['building', 0, home[2], [66, 31, angle, bays]], 0)
+        roofTop(g, home[2], shape, '#58758b', '#ff9545')
+        const { geometry } = g.finish()
+        expect(coveredArea(geometry)).toBeCloseTo(56, 3)
+        geometry.computeBoundingBox()
+        expect(geometry.boundingBox!.min.y).toBeCloseTo(6.6)
+        expect(geometry.boundingBox!.max.y).toBeCloseTo(9.7)
+        geometry.dispose()
+      }
+    const flat = new Batch()
+    roofTop(flat, home[2], dimensions(['building', 0, home[2], [73]], 2), '#58758b', '#ff9545')
+    expect(coveredArea(flat.finish().geometry)).toBeCloseTo(56, 3)
+  })
+  test('la silhouette reste en place en passant de la carte au poste de conduite', () => {
+    const seed = seedAt(home[2][0], home[2][1])
+    expect(dimensions(['building', 14, home[2], home[3]], seed).top).toBe(14)
+    expect(architecture(home, seed, false).front).toBe(architecture(home, seed, true).front)
+    for (const detail of [true, false]) {
+      const overhead = new Batch(),
+        cab = new Batch()
+      townHouse(overhead, home, detail)
+      building(cab, home, seed, detail)
+      for (const group of [overhead, cab]) {
+        const { geometry } = group.finish()
+        geometry.computeBoundingBox()
+        expect(geometry.boundingBox!.max.y).toBeCloseTo(9.7)
+        geometry.dispose()
+      }
+    }
+  })
+  test('les dix repères se retrouvent à la même adresse dans les deux projections', () => {
+    expect(new Set(landmarks.map((l) => l.name)).size).toBe(10)
+    for (const { at, draw, mapOnly } of landmarks) {
+      const [x, z] = location(coordinates(at))
+      expect(x).toBeCloseTo(at.x, 5)
+      expect(z).toBeCloseTo(at.z, 5)
+      if (!mapOnly) expect(replacedBuilding(x, z)).toBe(true)
+      const g = new Batch()
+      draw(g, at)
+      const { geometry } = g.finish()
+      expect(geometry.attributes.position.count).toBeGreaterThan(100)
+      expect(geometry.attributes.position.array.every(Number.isFinite)).toBe(true)
+      geometry.computeBoundingBox()
+      expect(geometry.boundingBox!.max.y).toBeGreaterThan(3)
+      geometry.dispose()
+    }
+    // Marchienne's nave and belfry have separate OSM footprints.
+    expect(replacedBuilding(-3478, 595)).toBe(true)
+    expect(replacedBuilding(-3457, 591)).toBe(false)
+    expect(replacedBuilding(-2737, -128.5)).toBe(true)
+  })
+  test('le quartier central simplifié utilise moins de sommets tout en gardant les maisons', () => {
+    const blocks = cityBlocks(scenery)
+    const block = blocks
+      .filter((b) => Math.hypot(b.x, b.z) < 500)
+      .sort((a, b) => b.homes.length - a.homes.length)[0]
+    const counts = [true, false].map((detail) => {
+      const { geometry } = blockGeometry(block, detail)
+      expect(geometry.attributes.position.array.every(Number.isFinite)).toBe(true)
+      geometry.dispose()
+      return geometry.attributes.position.count
+    })
+    expect(counts[1]).toBeGreaterThan(block.homes.length * 8)
+    expect(counts[1]).toBeLessThan(counts[0])
+  })
+  test('le masque des bâtiments conserve les virages et les deux extrémités', () => {
+    const p = (x: number, z: number) => coordinates({ x, z })
+    const a = p(0, 0),
+      b = p(200, 0),
+      c = p(200, 100)
+    expect(centreline([a, p(40, 2), b, p(196, 70), c])).toEqual([a, b, c])
+  })
+  test('chaque texture occupe sa propre case, la peinture unie reste blanche', () => {
+    const g = new Batch()
+    const ids = Object.values(tiles)
+    expect(new Set(ids).size).toBe(columns ** 2)
+    for (const id of ids) g.quad([0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], '#ffffff', 1, 1, id)
+    const { geometry } = g.finish()
+    const uv = geometry.attributes.uv
+    expect(uv.count).toBe(ids.length * 4)
+    for (const [j, id] of ids.entries())
+      for (let i = 4 * j; i < 4 * j + 4; i++) {
+        const u = uv.getX(i),
+          v = uv.getY(i)
+        expect(Math.floor(columns * u) + columns * Math.floor(columns * (1 - v))).toBe(id)
+        if (!id) {
+          expect(u).toBeCloseTo(0.1)
+          expect(v).toBeCloseTo(0.9)
+        }
+      }
+    geometry.dispose()
+  })
+})

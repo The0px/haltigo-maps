@@ -1,37 +1,60 @@
-import { ShapeUtils, Vector2 } from 'three'
-import { api } from '../data'
+import type { MeshBasicMaterial } from 'three'
+import {
+  bounds,
+  checkProjection,
+  cityPlan,
+  seedAt,
+  type Scenery,
+  type Feature,
+  type Kind,
+  type Planting,
+  type Crossing,
+  type Parked,
+} from '../city/plan'
+import { surface, tree, crossing } from '../city/blocks'
+import { building } from './facades'
+import { lights, parkedCar, structure } from '../city/streets'
+import { landmarks, replacedBuilding, type Landmark } from '../city/landmarks'
+import { industry } from '../city/industry'
+export type { Scenery } from '../city/plan'
 import type { Rail } from '../map/railNetwork'
-import { Batch } from './batch'
-import { frame, origin, scale, type Vec } from './path'
+import { Batch } from '../city/batch'
+import { frame } from './path'
+import { trackLimit } from './alignment'
+import { trackGap, stationPlans } from './stations'
+import { type Vec } from '../city/space'
 
-type Kind = 'building' | 'factory' | 'street' | 'avenue' | 'river' | 'green' | 'water'
-type Feature = [kind: Kind, height: number, coords: number[]]
-export type Scenery = { origin: number[]; scale: number[]; features: Feature[] }
 const size = 120
 const key = (x: number, z: number) => Math.floor(x / size) * 10000 + Math.floor(z / size)
 const tiles = new Map<number, Feature[]>()
+type Furniture = {
+  trees: Planting[]
+  crossings: Crossing[]
+  signals: Crossing[]
+  cars: Parked[]
+  landmarks: Pick<Landmark, 'draw' | 'at'>[]
+}
+const streetDetails = new Map<number, Furniture>()
 const large = new Map<number, number[]>()
 let pending: Promise<void> | undefined
 
-function bounds(path: number[]) {
-  let left = Infinity,
-    top = Infinity,
-    right = -Infinity,
-    bottom = -Infinity
-  for (let i = 0; i < path.length; i += 2) {
-    left = Math.min(left, path[i])
-    right = Math.max(right, path[i])
-    top = Math.min(top, path[i + 1])
-    bottom = Math.max(bottom, path[i + 1])
-  }
-  return { left, top, right, bottom }
-}
-
 export function indexScene(data: Scenery) {
-  if (!origin.every((v, i) => data.origin[i] === v && data.scale[i] === scale[i]))
-    throw Error('Projection incompatible')
+  checkProjection(data)
   tiles.clear()
   large.clear()
+  streetDetails.clear()
+  function at(x: number, z: number) {
+    const id = key(x, z)
+    if (!streetDetails.has(id))
+      streetDetails.set(id, { trees: [], crossings: [], signals: [], cars: [], landmarks: [] })
+    return streetDetails.get(id)!
+  }
+  for (const t of data.trees) at(t[0], t[1]).trees.push(t)
+  for (const c of data.crossings) at(c[0], c[1]).crossings.push(c)
+  for (const c of data.lights) at(c[0], c[1]).signals.push(c)
+  for (const c of data.parking) at(c[0], c[1]).cars.push(c)
+  for (const l of [...landmarks.filter((l) => !l.mapOnly), ...industry])
+    at(l.at.x, l.at.z).landmarks.push(l)
   for (const feature of data.features) {
     const { left, top, right, bottom } = bounds(feature[2])
     if (right - left < 2 * size && bottom - top < 2 * size) {
@@ -52,7 +75,7 @@ export function indexScene(data: Scenery) {
 }
 
 export function loadScenery() {
-  pending ??= api<Scenery>('scenery')
+  pending ??= cityPlan()
     .then(indexScene)
     .catch((error) => {
       pending = undefined
@@ -65,20 +88,18 @@ export function loadScenery() {
 // The simplified ground plane cannot show streets passing over a tunnel.
 function clearance(rail: Rail) {
   const grid = new Set<number>()
+  const stops = stationPlans(rail)
   const cell = (x: number, z: number) => Math.floor(x / 4) * 10000 + Math.floor(z / 4)
-  for (let m = -32; m < rail.path.total + 33; m += 3) {
+  const end = Math.min(trackLimit(rail), rail.path.total + 360)
+  for (let m = -32; m < end; m += 3) {
     const { x, z, sin, cos } = frame(rail, m)
-    const id = cell(x - 1.7 * cos, z - 1.7 * sin)
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) grid.add(id + i * 10000 + j)
+    const gap = trackGap(rail, stops, m)
+    for (const shift of Math.abs(gap) > 4 ? [0, gap] : [gap / 2]) {
+      const id = cell(x - shift * cos, z - shift * sin)
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) grid.add(id + i * 10000 + j)
+    }
   }
   return (x: number, z: number) => grid.has(cell(x, z))
-}
-
-function surface(g: Batch, path: number[], h: number, color: string) {
-  const shape: Vector2[] = []
-  for (let i = 0; i < path.length; i += 2) shape.push(new Vector2(path[i], path[i + 1]))
-  const v = (i: number): Vec => [shape[i].x, h, shape[i].y]
-  for (const [a, b, c] of ShapeUtils.triangulateShape(shape, [])) g.triangle(v(a), v(b), v(c), color)
 }
 
 function avenue(g: Batch, path: number[], kind: Kind) {
@@ -97,8 +118,17 @@ function avenue(g: Batch, path: number[], kind: Kind) {
     const a = dz / d,
       b = -dx / d
     const p = (u: number, v: number, h = y): Vec => [x + a * u + dx * v, h, z + b * u + dz * v]
-    const shade = water ? '#619ba7' : major ? '#888b91' : '#999c9d'
-    g.quad(p(-half, 0), p(half, 0), p(half, 1), p(-half, 1), shade)
+    const shade = water ? '#56b6d2' : major ? '#8c929d' : '#9a9ea6'
+    g.quad(
+      p(-half, 0),
+      p(half, 0),
+      p(half, 1),
+      p(-half, 1),
+      shade,
+      0.96,
+      1.08,
+      water ? undefined : 'asphalt',
+    )
     if (before.length)
       g.quad([before[0], y, before[1]], [before[2], y, before[3]], p(half, 0), p(-half, 0), shade)
     before = [path[i] - a * half, path[i + 1] - b * half, path[i] + a * half, path[i + 1] + b * half]
@@ -113,146 +143,10 @@ function avenue(g: Batch, path: number[], kind: Kind) {
         )
   }
 }
-const wallPalette = [
-  '#a66d59',
-  '#cdae90',
-  '#b07860',
-  '#d7c6ba',
-  '#ba846d',
-  '#d5d4cb',
-  '#d4c2b9',
-  '#995342',
-]
-const roofPalette = ['#776358', '#964f3f', '#565d68', '#6b717b']
-const leaves = ['#72984d', '#4d8053', '#638a54', '#8aa455']
-
-function tree(g: Batch, x: number, z: number, seed: number) {
-  const h = 4 + (seed % 7) * 0.61,
-    r = h * 0.4
-  const f = { x, z, y: 0, sin: 0, cos: 1 }
-  g.box(f, 0, -0.4, 0, 0.33, h * 0.55, 0.36, '#6a5145')
-  const shade = leaves[seed % leaves.length]
-  const shadow: Vec = [x - 0.45 * r, -0.35, z - 0.4 * r]
-  for (let i = 0; i < 7; i++) {
-    const p = (j: number, w: number, y: number): Vec => [
-      x + r * w * Math.sin((j * Math.PI * 2) / 7),
-      h * y,
-      z + r * w * Math.cos((j * Math.PI * 2) / 7),
-    ]
-    const tip = (j: number): Vec => [
-      shadow[0] + r * 1.35 * Math.sin((j * Math.PI * 2) / 7),
-      -0.35,
-      shadow[2] + r * Math.cos((j * Math.PI * 2) / 7),
-    ]
-    g.triangle(tip(i), tip(i + 1), shadow, '#82a467', 0.87, 0.36)
-    const l = 0.68 + 0.34 * Math.cos(i)
-    g.quad(p(i, 0.58, 0.34), p(i + 1, 0.58, 0.34), p(i + 1, 1, 0.61), p(i, 1, 0.61), shade, l * 0.45, l)
-    g.quad(p(i, 1, 0.61), p(i + 1, 1, 0.61), p(i + 1, 0.52, 0.97), p(i, 0.52, 0.97), shade, l, l * 1.35)
-    g.triangle(p(i, 0.52, 0.97), p(i + 1, 0.52, 0.97), p(0, 0, 1.08), shade, 1.25)
-  }
-}
-
-function roofTop(g: Batch, path: number[], h: number, rise: number, roof: string, wall: string) {
-  if (!rise) return surface(g, path, h, roof)
-  const corners: Vec[] = []
-  for (let i = 0; i < 8; i += 2) corners.push([path[i], h, path[i + 1]])
-  const length = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[2] - b[2])
-  if (length(corners[0], corners[1]) > length(corners[1], corners[2])) corners.push(corners.shift()!)
-  const [a, b, c, d] = corners
-  const ridge = (p: Vec, q: Vec): Vec => [(p[0] + q[0]) / 2, h + rise, (p[2] + q[2]) / 2]
-  const u = ridge(a, b),
-    v = ridge(c, d)
-  g.triangle(a, b, u, wall, 0.69, 0.8)
-  g.triangle(c, d, v, wall, 0.78, 0.9)
-  g.quad(b, c, v, u, roof, 0.66, 0.82)
-  g.quad(d, a, u, v, roof, 1, 1.15)
-}
-
-function building(g: Batch, feature: Feature, seed: number, detailed: boolean) {
-  const [kind, height, path] = feature
-  const factory = kind === 'factory'
-  const top = height || (factory ? 7 + (seed % 6) : 7 + (seed % 5))
-  const rise =
-    !factory && path.length === 8 && top > 5 && top < 15 && seed % 5 ? Math.min(top * 0.23, 2.1) : 0
-  const h = top - rise
-  const wall = factory ? '#b4b8bc' : wallPalette[seed % wallPalette.length],
-    roof = roofPalette[(seed >> 2) % 4]
-  const floors = Math.max(1, Math.round(h / 3.15))
-  let area = 0
-  for (let i = 0; i < path.length; i += 2) {
-    const j = (i + 2) % path.length
-    area += path[i] * path[j + 1] - path[j] * path[i + 1]
-  }
-  for (let i = 0; i < path.length; i += 2) {
-    const next = (i + 2) % path.length
-    const x = path[i],
-      z = path[i + 1],
-      dx = path[next] - x,
-      dz = path[next + 1] - z
-    const length = Math.hypot(dx, dz)
-    if (!length) continue
-    const a = (dz / length) * Math.sign(area),
-      b = (-dx / length) * Math.sign(area)
-    const p = (u: number, y: number, offset = 0): Vec => [
-      x + dx * u + a * offset,
-      y,
-      z + dz * u + b * offset,
-    ]
-    const lit = 0.8 + 0.24 * a + 0.22 * b
-    g.quad(p(0, -0.45), p(1, -0.45), p(1, h), p(0, h), wall, lit * 0.72, lit)
-    if (!detailed || length < 2.5) continue
-    const shade = Math.min(3.2, h * 0.33)
-    const shaded = (u: number): Vec => {
-      const [x, y, z] = p(u, -0.344)
-      return [x - shade, y, z - shade * 0.85]
-    }
-    g.quad(p(0, -0.344), p(1, -0.344), shaded(1), shaded(0), '#9ba086', 0.52, 0.76)
-    g.quad(p(0, -0.25, 0.04), p(1, -0.25, 0.04), p(1, 0.27, 0.04), p(0, 0.27, 0.04), '#766e66', lit)
-    g.quad(
-      p(0, h - 0.19, 0.06),
-      p(1, h - 0.19, 0.06),
-      p(1, h + 0.08, 0.06),
-      p(0, h + 0.08, 0.06),
-      roof,
-      lit,
-    )
-    const count = Math.max(1, Math.round(length / (factory ? 7 : 3.25)))
-    const levels = factory ? 1 : Math.min(floors, 10)
-    for (let level = 0; level < levels; level++)
-      for (let c = 0; c < count; c++) {
-        const left = (c + 0.24) / count,
-          right = (c + 0.76) / count
-        const y = ((level + 0.15) * h) / levels
-        const door = level === 0 && c === 0 && length > 5
-        const bottom = door ? -0.26 : y,
-          top = y + Math.min(1.76, (h * 0.56) / levels)
-        const glass = door ? '#414c59' : (c + level + seed) % 7 === 0 ? '#b2c3c6' : '#506777'
-        g.quad(
-          p(left, bottom, 0.04),
-          p(right, bottom, 0.04),
-          p(right, top, 0.04),
-          p(left, top, 0.04),
-          glass,
-          lit * 1.15,
-          lit * 0.69,
-        )
-        if (!door)
-          g.quad(
-            p(left, y, 0.085),
-            p(right, y, 0.085),
-            p(right, y + 0.11, 0.085),
-            p(left, y + 0.11, 0.085),
-            '#dfdcd1',
-            lit,
-          )
-      }
-  }
-  roofTop(g, path, h, rise, roof, wall)
-}
 
 // Spatial buckets keep the complete local street plan off the GPU. Build
 // small nearby tiles as the cab moves. A large outline is only drawn once.
-export function neighborhood(rail: Rail) {
+export function neighborhood(rail: Rail, material?: MeshBasicMaterial) {
   const blocked = clearance(rail)
   function overTrack(path: number[]) {
     for (let i = 0; i < path.length; i += 2) {
@@ -274,21 +168,33 @@ export function neighborhood(rail: Rail) {
       const { left, top, right, bottom } = bounds(path)
       const x = (left + right) * 0.5,
         z = (top + bottom) * 0.5
-      const seed = Math.abs(path[0] * 137 + path[1] * 31)
+      const seed = seedAt(path[0], path[1])
       if (kind === 'factory' || kind === 'building') {
-        if (blocked(x, z) || overTrack(path)) continue
+        if (replacedBuilding(x, z) || blocked(x, z) || overTrack(path)) continue
         building(g, f, seed, detail)
+      } else if (kind === 'yard' || kind === 'plaza' || kind === 'parking') {
+        surface(
+          g,
+          path,
+          kind === 'yard' ? -0.415 : -0.317,
+          kind === 'yard' ? '#9b9b93' : kind === 'parking' ? '#a6a4a0' : '#c3bdb5',
+        )
       } else if (kind === 'green' || kind === 'water') {
-        surface(g, path, kind === 'green' ? -0.37 : -0.33, kind === 'green' ? '#86ac71' : '#669daf')
-        if (kind === 'green')
-          for (let i = 0; i < path.length; i += 6) {
-            const x = path[i],
-              z = path[i + 1]
-            if (!blocked(x, z)) tree(g, x, z, seed + i)
-          }
-      } else avenue(g, path, kind)
+        surface(g, path, kind === 'green' ? -0.37 : -0.33, kind === 'green' ? '#7cb55e' : '#4fa9ce')
+      } else if (kind === 'street' || kind === 'avenue' || kind === 'river') avenue(g, path, kind)
+      else if (detail || kind === 'overpass' || kind === 'rail') structure(g, f, blocked)
     }
-    return g.finish()
+    const items = streetDetails.get(id)
+    if (items) {
+      for (const [x, z] of items.trees) if (!blocked(x, z)) tree(g, x, z, detail)
+      for (const c of items.crossings) crossing(g, c, -0.205)
+      if (detail) {
+        for (const c of items.signals) lights(g, c, blocked)
+        for (const car of items.cars) if (!blocked(car[0], car[1])) parkedCar(g, car)
+      }
+      for (const l of items.landmarks) l.draw(g, l.at)
+    }
+    return g.finish(material)
   }
   function nearby(x: number, z: number) {
     const ids = new Map<number, boolean>()
@@ -296,7 +202,7 @@ export function neighborhood(rail: Rail) {
       for (let j = -3; j <= 3; j++) {
         const id = key(x + i * size, z + j * size)
         if (Math.hypot(i, j) > 3.8) continue
-        if (tiles.has(id)) ids.set(id, Math.max(Math.abs(i), Math.abs(j)) < 2)
+        if (tiles.has(id) || streetDetails.has(id)) ids.set(id, Math.max(Math.abs(i), Math.abs(j)) < 2)
         for (const part of large.get(id) ?? []) ids.set(part, false)
       }
     return ids

@@ -1,15 +1,9 @@
 import type { Rail } from '../map/railNetwork'
 import { clamp } from '../../shared/geo'
 import { inSpan } from '../map/railNetwork'
-import type { Coord } from '../../shared/types'
-
-export type Vec = [x: number, y: number, z: number]
-export type Frame = { x: number; z: number; y: number; sin: number; cos: number }
-export const origin: Coord = [4.445, 50.412]
-export const scale: Coord = [Math.round(111195 * Math.cos((origin[1] * Math.PI) / 180)), -111195]
-export function location([lon, lat]: Coord) {
-  return [(lon - origin[0]) * scale[0], (lat - origin[1]) * scale[1]] as const
-}
+import { upperDeck } from '../city/viaduct'
+import { location, point, type Frame } from '../city/space'
+export { location, point } from '../city/space'
 export function bridge(rail: Rail, s: number) {
   return inSpan(rail.bridges, s)
 }
@@ -20,12 +14,14 @@ const slope = (x: number) => {
 // Ease onto the deck well before a viaduct. Heights are illustrative. Tunnel
 // walls, sleepers, and camera share this exact longitudinal profile.
 export function elevation(rail: Rail, s: number) {
+  const ramp = (a: number, b: number, h: number) => h * slope(1 - Math.max(a - s, s - b, 0) / (h * 24))
   let deck = 0
-  for (const [a, b] of rail.bridges ?? []) {
-    const h = clamp((b - a) * 0.022, 1, 6)
-    const length = h * 24
-    deck = Math.max(deck, h * slope(1 - Math.max(a - s, s - b, 0) / length))
-  }
+  for (const [a, b] of rail.bridges ?? [])
+    deck = Math.max(deck, ramp(a, b, clamp((b - a) * 0.022, 1, 6)))
+  // The R9 passes underneath the tram. An upper deck must clear the
+  // motorway parapets as well as the road surface and vehicles.
+  for (const [a, b] of rail.upper ?? [])
+    deck = Math.max(deck, ramp(a, b, clamp((b - a) * 0.043, 1, upperDeck)))
   return deck
 }
 export function frame(rail: Rail, distance: number): Frame {
@@ -41,10 +37,6 @@ export function frame(rail: Rail, distance: number): Frame {
     sin,
     cos,
   }
-}
-// Local X goes to the driver's right and local Z follows the rails.
-export function point(f: Frame, x: number, y: number, along = 0): Vec {
-  return [f.x + f.cos * x + f.sin * along, f.y + y, f.z + f.sin * x - f.cos * along]
 }
 export function cameraView(rail: Rail, s: number) {
   const here = frame(rail, s)

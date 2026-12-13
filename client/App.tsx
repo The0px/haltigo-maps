@@ -858,6 +858,7 @@ function Home({
               reading={reading}
               underground={!!tunnel}
               preview={sim}
+              reduced={reduced}
               active={mapVisible && !dialogOpen}
               interval={reduced ? 0 : sim ? (playing ? frameTime : 0) : 1000}
               stopping={!!drawing?.pause}

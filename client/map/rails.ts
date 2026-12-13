@@ -164,10 +164,10 @@ export function tunnelStyle(map: GlMap, rail: Rail, base: LayerSpecification[]) 
   for (const layer of base) {
     const id = layer.id
     if (!map.getLayer(id)) continue
-    if (layer.type === 'fill-extrusion' || layer.type === 'symbol') {
+    if (!night[id]) {
       map.setLayoutProperty(id, 'visibility', 'none')
       restore.push(() => map.setLayoutProperty(id, 'visibility', 'visible'))
-    } else if (night[id]) {
+    } else {
       const field =
         layer.type === 'line'
           ? 'line-color'
@@ -186,7 +186,7 @@ export function tunnelStyle(map: GlMap, rail: Rail, base: LayerSpecification[]) 
     if (!map.getLayer('terrain')) return
     map.getSource<GeoJSONSource>('tunnels')?.setData(empty())
     restore.forEach((f) => f())
-    map.setPaintProperty('flat-buildings', 'fill-outline-color', '#d7dcde')
+    map.setPaintProperty('flat-buildings', 'fill-outline-color', '#d6ccc5')
     map.setPaintProperty('rails-border', 'line-color', '#ffffff')
     map.setPaintProperty('journey-border', 'line-color', '#fff')
   }

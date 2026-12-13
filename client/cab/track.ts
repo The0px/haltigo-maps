@@ -1,319 +1,459 @@
-import { color } from '../../shared/metro'
+import type { MeshBasicMaterial } from 'three'
 import { clamp } from '../../shared/geo'
 import { underground, type Rail } from '../map/railNetwork'
-import { Batch } from './batch'
-import { bridge, frame, point, type Frame } from './path'
+import { Batch } from '../city/batch'
+import { atProvidence, parapet } from '../city/viaduct'
+import { offset, point, type Frame } from '../city/space'
+import { bridge, frame } from './path'
+import { trackLimit } from './alignment'
+import {
+  archPoint,
+  furniture,
+  laneEdge,
+  nameboards,
+  platform,
+  platformEnd,
+  trackGap,
+  spanRoof,
+  stationPlans,
+  stationWalls,
+  wall,
+  type Board,
+  type Stop,
+} from './stations'
 
+export type { Board } from './stations'
 export const sectionLength = 72
-const other = -3.4
-const halfPlatform = 31
-const sides = [-1, 1] as const
-const axes = [other, 0]
-export type Board = { index: number; at: Frame; x: number; y: number; turn: number; width: number }
-
+const steel = '#475565',
+  gunmetal = '#292f3a'
+type Pair = [Frame, Frame]
+// Keep the right-hand rail first for all roadside equipment and meshes.
+// The driver's eye stays on f, even on the left-running branch.
+const pair = (f: Frame, gap: number): Pair =>
+  gap < 0 ? [offset(f, -gap), f] : [f, gap ? offset(f, -gap) : f]
 function lighting(m: number) {
-  // Lamps repeat every 12 m. Keep their pools of light aligned at section seams.
   const wave = 0.5 + 0.5 * Math.cos((m * Math.PI) / 6)
-  return 0.25 + 0.85 * wave ** 2
+  return 0.24 + 1.01 * wave ** 2
 }
-
-function platformPart(
-  g: Batch,
-  a: Frame,
-  b: Frame,
-  inside: boolean,
-  stripe: string,
-  l: number,
-  r: number,
-) {
-  for (const side of sides) {
-    const x = side > 0 ? 0 : other
-    const rail = (u: number) => x + side * u
-    const near = rail(1.48),
-      far = rail(4.9)
-    g.strip(a, b, near, -0.2, near, 0.79, '#475162', l, r)
-    g.strip(a, b, near, 0.79, rail(2.4), 0.79, '#d7d4cb', l, r)
-    g.strip(a, b, rail(2.4), 0.79, rail(4.16), 0.79, '#b3b8b8', l, r)
-    g.strip(a, b, rail(4.16), 0.79, far, 0.79, '#8e999f', l, r)
-    for (const x of [2.4, 3.28, 4.16]) g.strip(a, b, rail(x), 0.8, rail(x + 0.027), 0.8, '#777e89', l, r)
-    g.strip(a, b, near, 0.8, rail(1.62), 0.8, '#edeadd', l, r)
-    g.strip(a, b, rail(1.72), 0.805, rail(1.87), 0.805, '#ffca30', l, r)
-    g.strip(a, b, rail(2.05), 0.805, rail(2.08), 0.805, '#767a7f', l, r)
-    g.beam(a, b, rail(1.52), 0.6, 0.15, 0.13, '#fff5d5', l, r)
-    if (inside) {
-      g.strip(a, b, far, 0.79, far, 4.52, '#93a2b3', l, r)
-      g.strip(a, b, rail(4.88), 1.43, rail(4.88), 2.02, stripe, l, r)
-      g.strip(a, b, rail(4.88), 2.02, rail(4.88), 2.1, '#ffcd38', l, r)
-    } else {
-      g.beam(a, b, rail(4.84), 0.79, 0.08, 1.14, '#617282')
-      g.beam(a, b, rail(4.84), 1.93, 0.11, 0.08, '#d7d9de')
-    }
-    g.beam(a, b, rail(3.21), 4.4, 3.8, 0.22, '#697886', l, r)
-    g.beam(a, b, rail(1.35), 4.35, 0.14, 0.3, stripe, l, r)
-    g.beam(a, b, rail(1.78), 4.29, 0.21, 0.115, '#fff9e2', 1.25)
-    g.beam(a, b, rail(4.16), 4.29, 0.16, 0.115, '#fff9e2', 1.15)
+function tunnelSide(g: Batch, a: Frame, b: Frame, side: number, l: number, r: number) {
+  const x = (u: number) => side * u
+  wall(g, a, b, x(2.86), -0.25, 4.55, '#716f6d', 'cement', 0.12, (l + r) * 0.57)
+  g.strip(a, b, x(2.86), 4.55, x(1.81), 5.64, '#565761', l, r, 'cement')
+  g.strip(a, b, x(1.84), -0.12, x(1.84), 0.4, '#43434a', l, r)
+  g.strip(a, b, x(1.84), 0.4, x(2.87), 0.4, '#8b8377', l, r, 'pavers')
+  g.strip(a, b, x(1.85), 0.41, x(1.92), 0.41, '#edc16c', l, r)
+  for (const y of [0.66, 0.89, 1.14, 3.27, 3.53]) {
+    g.strip(a, b, x(2.67), y, x(2.67), y + 0.096, '#202027', l, r)
+    g.strip(a, b, x(2.67), y + 0.096, x(2.87), y + 0.096, '#47444a', l, r)
   }
+  g.strip(a, b, x(2.84), 1.6, x(2.84), 1.83, '#b67b50', l, r)
+  g.strip(a, b, x(2.84), 1.83, x(2.84), 1.92, '#ffdea4', l, r)
+  g.beam(a, b, x(2.78), 3.88, 0.18, 0.27, gunmetal, l, r)
 }
 
-function tunnelPart(
-  g: Batch,
-  a: Frame,
-  b: Frame,
-  station: boolean,
-  stripe: string,
-  l: number,
-  r: number,
-) {
-  // Cut-and-cover section with two chamfered shoulders and a cable walkway.
-  const wall = station ? 5 : 2.86
-  for (const side of sides) {
-    const x = side > 0 ? 0 : other
-    const rail = (u: number) => x + side * u
-    const edge = rail(wall)
-    g.strip(a, b, edge, -0.25, edge, 4.55, '#58697d', l, r)
-    g.strip(a, b, edge, 4.55, rail(wall - 1.05), 5.64, '#45536a', l, r)
-    if (station) continue
-    g.strip(a, b, rail(1.84), -0.12, rail(1.84), 0.4, '#384150', l, r)
-    g.strip(a, b, rail(1.84), 0.4, edge, 0.4, '#687486', l, r)
-    g.beam(a, b, rail(1.87), 0.39, 0.06, 0.05, '#c7ac65', l, r)
-    for (const y of [0.66, 0.89, 1.14, 3.27, 3.53])
-      g.beam(a, b, rail(2.69), y, 0.13, 0.105, '#252b37', l, r)
-    g.strip(a, b, rail(2.83), 1.6, rail(2.83), 1.9, stripe, l, r)
-    g.strip(a, b, rail(2.82), 1.9, rail(2.82), 1.96, '#dce7f1', l, r)
-    g.beam(a, b, rail(2.78), 3.88, 0.18, 0.27, '#273445', l, r)
+function rails(g: Batch, a: Frame, b: Frame, tunnel: boolean, street: boolean, l: number, r: number) {
+  const dark = tunnel ? '#857e7c' : '#b0a698'
+  if (street) g.strip(a, b, -1.7, -0.053, 1.7, -0.053, '#d7a185', l, r, 'pavers')
+  else g.strip(a, b, -1.65, -0.153, 1.65, -0.153, dark, l, r, 'ballast')
+  for (const x of [-0.5, 0.5]) {
+    g.strip(a, b, x - 0.16, -0.142, x + 0.16, -0.142, '#473c33', l, r)
+    g.strip(a, b, x - 0.084, -0.014, x + 0.085, -0.014, '#6a5046', l, r)
+    g.beam(a, b, x, -0.06, 0.073, 0.15, '#86675b', l, r)
+    g.strip(a, b, x - 0.05, 0.093, x + 0.05, 0.093, '#f3f6fa', l * 1.14, r * 1.14)
+    g.strip(a, b, x - 0.05, 0.027, x - 0.05, 0.093, '#b7b3af', l, r)
   }
-  g.strip(a, b, other - wall + 1.05, 5.64, wall - 1.05, 5.64, '#334055', l, r)
+  g.beam(a, b, 0, 4.92, 0.025, 0.026, '#473f3d', l, r)
+  if (!tunnel) g.strip(a, b, -0.011, 5.75, 0.011, 5.785, steel)
 }
 
-function portal(g: Batch, f: Frame, wall: number, inside: boolean) {
-  for (const side of sides) {
-    const edge = side > 0 ? 0 : other
-    const x = edge + side * wall
-    const width = inside ? wall - 2.86 : 0.8
-    g.box(f, x + side * (inside ? -0.5 * width : 0.5 * width), -0.23, 0, width, 5.95, 0.25, '#677283')
+function portal(g: Batch, tracks: Pair, stop: Stop | undefined, interior: boolean, gap: number) {
+  const center = offset(tracks[0], -gap * 0.5)
+  const half = stop && !stop.island ? 4.9 : 2.86
+  const raised = stop?.canopy === 'capital'
+  for (const [i, t] of tracks.entries()) {
+    const side = i === 0 ? 1 : -1
+    const width = interior ? Math.max(0.14, half - 2.86) : 0.95
+    const x = side * half
+    g.box(t, x + side * (interior ? -0.5 : 0.5) * width, -0.23, 0, width, 5.97, 0.29, '#776f67')
     g.quad(
-      point(f, x, 4.52),
-      point(f, x, 5.74),
-      point(f, x - side * 1.1, 5.74),
-      point(f, x - side * 1.1, 5.6),
-      '#606e82',
+      point(t, x, 4.52),
+      point(t, x, 5.74),
+      point(t, x - side * 1.1, 5.74),
+      point(t, x - side * 1.1, 5.59),
+      '#706e68',
     )
-  }
-  if (!inside) {
-    g.box(f, other * 0.5, 5.63, 0, 2 * wall - other + 1.62, 1.1, 0.4, '#687986')
-    g.box(f, other * 0.5, 6.69, 0, 2 * wall - other + 1.8, 0.14, 0.57, '#b3bfc5')
-    g.box(f, other * 0.5, 5.75, -0.26, 1.35, 0.22, 0.11, '#ffcf36')
-  }
-}
-
-function tunnelArch(g: Batch, f: Frame, wall: number, lamp: boolean) {
-  for (const side of sides) {
-    const edge = side > 0 ? 0 : other,
-      x = edge + side * wall
-    g.box(f, x - side * 0.1, 0, 0, 0.2, 4.56, 0.16, '#3b4a60')
-    g.quad(
-      point(f, x, 4.53),
-      point(f, x - side * 0.19, 4.5),
-      point(f, x - side * 1.12, 5.44),
-      point(f, x - side * 1.05, 5.64),
-      '#36485a',
-    )
-    if (lamp) {
-      g.box(f, x - side * 0.23, 3.88, 0, 0.24, 0.18, 2.4, '#fff5cc', 1.55)
-      g.box(f, x - side * 0.11, 1.83, 0, 0.14, 0.22, 0.33, '#f3edc6', 1.28)
-    }
-  }
-  g.box(f, other * 0.5, 5.46, 0, 2 * wall - other - 2.1, 0.19, 0.2, '#303a4b')
-}
-
-function equipment(
-  g: Batch,
-  f: Frame,
-  station: boolean,
-  tunnel: boolean,
-  viaduct: boolean,
-  index: number,
-  stripe: string,
-) {
-  if (tunnel) tunnelArch(g, f, station ? 5 : 2.86, index % 2 === 0 && !station)
-  for (const side of sides) {
-    const x = side > 0 ? 0 : other
-    const rail = (u: number) => x + side * u
-    if (station) {
-      g.box(f, rail(3.72), 0.79, 0, 0.68, 0.14, 0.68, '#727f8a')
-      g.box(f, rail(3.72), 0.84, 0, 0.45, 0.22, 0.46, '#8f949a')
-      g.box(f, rail(3.72), 0.79, 0, 0.32, 3.62, 0.35, '#9aa4ab')
-      g.box(f, rail(3.72), 1.56, 0, 0.35, 0.55, 0.39, stripe)
-      g.box(f, rail(3.15), 4.2, 0, 3.45, 0.15, 0.19, '#586477')
-      g.box(f, rail(3.19), 0.794, 0, 3.39, 0.012, 0.055, '#878d93')
-      if (index % 2 === 0) {
+    if (!interior) {
+      const p = (u: number, h: number, z: number) => point(t, x + u * side, h, z)
+      for (const d of [-1, 1]) {
         g.quad(
-          point(f, rail(2.85), 0.805, 1.55),
-          point(f, rail(2.85), 0.805, 4.2),
-          point(f, rail(3.81), 0.805, 4.2),
-          point(f, rail(3.81), 0.805, 1.55),
-          '#999f9f',
-          0.94,
-          0.56,
+          p(0.45, -0.35, 0),
+          p(4, -0.35, d * 9),
+          p(4, 1.73, d * 9),
+          p(0.45, 6.65, 0),
+          '#a69b91',
+          0.52,
+          1,
+          'cement',
         )
-        for (const z of [-0.88, 0.88]) g.box(f, rail(3.37), 0.79, 2.85 + z, 0.36, 0.4, 0.15, '#343c49')
-        g.box(f, rail(3.37), 1.19, 2.85, 0.54, 0.11, 2.35, '#d7a24f')
-        g.box(f, rail(3.6), 1.27, 2.85, 0.105, 0.43, 2.35, '#c18a41')
+        g.quad(p(0.5, 6.6, 0), p(4, 1.71, d * 9), p(4, 1.95, d * 9), p(0.5, 6.87, 0), '#d0cfc4')
       }
-    } else if (viaduct && !tunnel) g.box(f, rail(2.52), 0.23, 0, 0.12, 1.08, 0.12, '#626877')
-  }
-  if (index % 4 !== 0) return
-  if (!tunnel && !station) {
-    for (const x of [other - 2.37, 2.37]) {
-      g.box(f, x, -0.18, 0, 0.155, 6.56, 0.17, '#485364')
-      g.box(f, x, -0.11, 0, 0.46, 0.54, 0.53, '#959e9f')
-      g.box(f, x, 1.26, 0, 0.18, 0.21, 0.21, '#e1cf8a')
-    }
-    g.box(f, other * 0.5, 5.92, 0, 8.34, 0.16, 0.15, '#435061')
-    for (const side of sides) {
-      const x = side > 0 ? 2.36 : other - 2.36
-      g.quad(
-        point(f, x, 4.88),
-        point(f, x, 5.08),
-        point(f, x - 1.08 * side, 5.94),
-        point(f, x - 1.28 * side, 5.94),
-        '#404959',
-      )
-      g.box(f, x, 2.05, 0, 0.2, 0.4, 0.19, '#cccfc8')
     }
   }
-  for (const x of axes) {
-    g.box(f, x, 4.94, 0, 0.065, tunnel ? 0.52 : 1.04, 0.086, '#394457')
-    g.box(f, x, 4.94, 0, 1.14, 0.085, 0.11, '#444951')
+  if (!interior || raised) {
+    const w = 2 * half + gap + 1.92
+    g.box(center, 0, 5.62, 0, w, 1.16, 0.54, '#8e8881')
+    g.box(center, 0, 6.75, 0, w + 0.2, 0.19, 0.68, raised ? '#b18a4d' : '#ccccc0')
+    g.box(center, 0, 5.75, -0.29, 1.35, 0.22, 0.11, '#ffcf36')
   }
 }
 
-// Sections are in rail metres, not lon/lat. Use exact platform and tunnel
-// boundaries in addition to the regular samples so openings have no cracks.
-export function makeSection(rail: Rail, index: number) {
+function infrastructure(
+  g: Batch,
+  tracks: Pair,
+  gap: number,
+  idx: number,
+  tunnel: boolean,
+  deck: boolean,
+  stop: Stop | undefined,
+  s: number,
+  street: boolean,
+) {
+  const f = tracks[0]
+  if (stop) {
+    furniture(g, f, stop, idx, s - stop.s)
+    spanRoof(g, f, stop)
+  } else if (tunnel) {
+    for (const [i, t] of tracks.entries()) {
+      const side = i === 0 ? 1 : -1
+      g.box(t, side * 2.75, 0, 0, 0.2, 4.56, 0.16, '#484550')
+      g.quad(
+        point(t, side * 2.87, 4.53),
+        point(t, side * 2.67, 4.5),
+        point(t, side * 1.73, 5.44),
+        point(t, side * 1.81, 5.64),
+        '#444047',
+      )
+      for (const h of [0.57, 3.16]) g.box(t, 2.66 * side, h, 0, 0.39, 0.066, 0.12, '#8f8985')
+      if (idx % 2 === 0) {
+        g.box(t, side * 2.56, 3.88, 0, 0.22, 0.155, 2.46, '#ffedb9', 1.72)
+        g.box(t, side * 2.63, 1.81, 0, 0.14, 0.21, 0.33, '#f3dfb2', 1.34)
+        g.box(t, side * 2.7, 0.58, 1.25, 0.25, 0.96, 0.53, '#544947')
+        g.box(t, side * 2.55, 1.09, 1.25, 0.08, 0.28, 0.21, '#d89931')
+      }
+    }
+    g.box(f, -gap * 0.5, 5.45, 0, gap + 3.62, 0.19, 0.22, '#363742')
+  } else if (deck) {
+    for (const [i, t] of tracks.entries()) g.box(t, i ? -2.52 : 2.52, 0.23, 0, 0.12, 1.08, 0.12, steel)
+  }
+  if (idx % 4) return
+  if (!tunnel && (!stop || stop.canopy === 'street' || stop.canopy === 'shelter')) {
+    if (stop) {
+      for (const [i, t] of tracks.entries()) {
+        const x = (i ? -1 : 1) * (stop.island ? 2.36 : 4.39)
+        g.box(t, x, -0.16, 0, 0.136, 6.34, 0.138, steel)
+      }
+      g.box(f, -gap * 0.5, 5.91, 0, gap + (stop.island ? 4.8 : 8.9), 0.088, 0.123, steel)
+    } else {
+      const width = street ? 2.1 : 2.47
+      const pole = street ? '#3f4a58' : deck ? '#964b34' : '#526273'
+      for (const [i, t] of tracks.entries()) {
+        const side = i ? -1 : 1,
+          x = side * width
+        g.box(t, x, -0.18, 0, 0.152, 6.56, 0.167, pole)
+        g.box(t, x, -0.11, 0, 0.44, 0.49, 0.5, '#aaa9a1')
+        g.box(t, x, 1.24, 0, 0.18, 0.22, 0.21, '#f2cc71')
+        g.box(t, x, 2.04, 0, 0.185, 0.4, 0.19, '#e3e1d8')
+        if (street) {
+          g.box(t, x + side * 0.72, 6.24, 0, 1.58, 0.08, 0.11, pole)
+          g.box(t, x + side * 1.42, 6.18, 0, 0.7, 0.14, 0.31, '#ebe5cf')
+        } else {
+          g.quad(
+            point(t, x, 4.88),
+            point(t, x, 5.08),
+            point(t, x - 1.08 * side, 5.94),
+            point(t, x - 1.28 * side, 5.94),
+            pole,
+          )
+        }
+      }
+      g.box(f, -gap * 0.5, 5.92, 0, gap + width * 2 + 0.15, street ? 0.047 : 0.146, 0.13, pole)
+    }
+  }
+  for (const t of tracks[0] === tracks[1] ? [tracks[0]] : tracks) {
+    g.box(t, 0, 4.94, 0, 0.06, tunnel ? 0.55 : 1.04, 0.074, steel)
+    g.box(t, 0, 4.94, 0, 1.12, 0.071, 0.103, steel)
+    if (!tunnel) g.box(t, 0, 5.71, 0, 0.19, 0.12, 0.17, '#806348')
+  }
+}
+
+// On street-running sections the rails are embedded in paving. The
+// named limits also work when a service runs in the opposite direction.
+export function streetRunning(rail: Rail, s: number) {
+  const stops = rail.names
+  if (!stops) return false
+  const near = rail.offsets.findIndex((o) => o > s)
+  const index = near === -1 ? stops.length - 1 : near
+  const before = stops[Math.max(0, index - 1)]
+  const after = stops[index]
+  if ([before, after].some((n) => ['Tirou', 'Sambre', 'Gare Centrale'].includes(n))) return true
+  if (rail.line === 'M3') return ![before, after].some((n) => ['Palais', 'Piges'].includes(n))
+  if (rail.line === 'M2')
+    return [before, after].some((n) =>
+      [
+        'Coron du Berger',
+        'Surschiste',
+        'Route de Thuin',
+        'Jonction',
+        'Rue de la Station',
+        'Monument',
+      ].includes(n),
+    )
+  return false
+}
+
+function road(g: Batch, a: Frame, b: Frame, side: number, edgeA: number, edgeB: number) {
+  const start = (x: number, y: number) => point(a, side * (edgeA + x), y)
+  const end = (x: number, y: number) => point(b, side * (edgeB + x), y)
+  g.quad(
+    point(a, side * 1.69, -0.06),
+    start(3.36, -0.06),
+    end(3.36, -0.06),
+    point(b, side * 1.69, -0.06),
+    '#888f99',
+    0.94,
+    0.97,
+    'asphalt',
+  )
+  for (const offset of [0, 3.14])
+    g.quad(
+      start(offset, -0.044),
+      start(offset + 0.1, -0.044),
+      end(offset + 0.1, -0.044),
+      end(offset, -0.044),
+      '#faf6e9',
+    )
+  g.quad(start(3.36, -0.065), start(3.36, 0.065), end(3.36, 0.065), end(3.36, -0.065), '#918f8e')
+  g.quad(
+    start(3.36, 0.065),
+    start(4.98, 0.065),
+    end(4.98, 0.065),
+    end(3.36, 0.065),
+    '#d6c6b6',
+    1,
+    1,
+    'pavers',
+  )
+}
+// In the cuttings west of Moulin the lower walls, planted slopes and fence
+// follow the actual curve. Ground level eases down to the edge of a viaduct.
+function cutting(g: Batch, a: Frame, b: Frame, side: number) {
+  const p = (f: Frame, n: number) => {
+    const height = clamp(1 - f.y / 0.55, 0, 1) * clamp(Math.min(-f.x - 4220, f.x + 9540) / 70, 0, 1)
+    const crown = height * (3.46 + Math.sin(f.x * 0.034) * 0.76 + Math.cos(0.067 * f.z + side) * 0.32)
+    const at = (x: number, y: number) => point(f, x * side, y)
+    switch (n) {
+      case 0:
+        return at(3.21, -0.43)
+      case 1:
+        return at(3.21, height * 1.14 - 0.22)
+      case 2:
+        return at(3.54, height * 1.14 - 0.22)
+      case 3:
+        return at(8.95, crown)
+      default:
+        return at(14.86, -0.45)
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    const green = i > 1
+    g.quad(
+      p(a, i),
+      p(b, i),
+      p(b, i + 1),
+      p(a, i + 1),
+      green ? '#daedb3' : '#a09783',
+      i === 1 ? 1.12 : 0.59,
+      green ? 1.28 : 0.97,
+      green ? 'verdure' : 'cement',
+    )
+  }
+}
+function viaduct(g: Batch, from: Pair, to: Pair, stop: boolean, s: number, t: number) {
+  for (const [i, side] of [1, -1].entries()) {
+    const a = from[i],
+      b = to[i]
+    const x = side * 2.52
+    if (atProvidence(from[0]) && a.y > 5.85) {
+      parapet(g, a, b, side, s, t)
+      continue
+    }
+    g.strip(a, b, side * 2.87, -0.91, side * 2.87, -0.16, '#aba8a0')
+    if (stop) continue
+    g.beam(a, b, x, -0.19, 0.4, 0.55, '#a8a095')
+    for (const y of [0.65, 0.95, 1.28]) g.beam(a, b, x, y, 0.095, 0.08, '#586474')
+  }
+}
+function cover(g: Batch, from: Pair, to: Pair, stop: Stop | undefined, l: number, r: number) {
+  const h = stop?.canopy === 'capital' ? 6.62 : 5.63
+  const x = stop ? (stop.island ? 2.75 : 4.85) : 1.83
+  g.quad(
+    point(from[0], x, h),
+    point(from[1], -x, h),
+    point(to[1], -x, h),
+    point(to[0], x, h),
+    stop ? '#555155' : '#48464c',
+    l,
+    r,
+    'dark',
+  )
+}
+function buffer(g: Batch, f: Frame) {
+  for (const side of sidesOfTrack) {
+    const x = side * 0.51
+    g.box(f, x, 0.08, 0, 0.15, 0.8, 0.15, steel)
+    g.quad(point(f, x, 0.12, -1), point(f, x, 0.12, -0.78), point(f, x, 0.82), point(f, x, 1), steel)
+  }
+  g.box(f, 0, 0.76, 0, 1.96, 0.29, 0.26, '#d3412e')
+  for (const x of [-0.68, 0, 0.68]) g.box(f, x, 0.76, -0.15, 0.31, 0.29, 0.044, '#fff5d5')
+}
+const sidesOfTrack = [-1, 1]
+
+export function makeSection(rail: Rail, index: number, material?: MeshBasicMaterial) {
   const g = new Batch(),
     boards: Board[] = []
   const start = index * sectionLength,
-    end = start + sectionLength
-  const stripe = color(rail.line)
+    limit = trackLimit(rail),
+    end = Math.min(start + sectionLength, limit)
+  if (start >= end) return { mesh: g.finish(material), boards }
+  const stops = stationPlans(rail).filter((c) => c.s + c.half + 66 >= start && c.s - c.half - 66 <= end)
+  const at = (s: number) => stops.find((c) => Math.abs(s - c.s) <= c.half)
   const inside = (s: number) => underground(rail, clamp(s, 0, rail.path.total))
-  const station = (s: number) => rail.offsets.some((x) => Math.abs(s - x) < halfPlatform)
+  const gap = (s: number) => trackGap(rail, stops, s)
+  const tracks = (s: number) => pair(frame(rail, s), gap(s))
+  if (end === limit && rail.cab?.buffer) for (const f of new Set(tracks(end))) buffer(g, f)
   const cuts = new Set<number>([end])
   for (let m = start + 2; m < end; m += 2) cuts.add(m)
-  const spanEnds = [...(rail.tunnels ?? []), ...(rail.bridges ?? [])].flat()
-  for (const s of spanEnds) if (start < s && s < end) cuts.add(s)
-  for (const [a, b] of rail.tunnels ?? [])
-    for (const s of [a, b]) {
-      if (s >= start && s < end && s > 0 && s < rail.path.total)
-        portal(g, frame(rail, s), station(s) ? 5 : 2.86, false)
-    }
-  rail.offsets.forEach((s, i) => {
-    if (s + halfPlatform < start || s - halfPlatform >= end) return
-    for (const t of [s - halfPlatform, s + halfPlatform]) {
-      if (t >= start && t < end && inside(t)) portal(g, frame(rail, t), 5, true)
+  const boundaries = [...(rail.tunnels ?? []), ...(rail.bridges ?? [])].flat()
+  for (const s of boundaries) if (start < s && s < end) cuts.add(s)
+  for (const s of (rail.tunnels ?? []).flat())
+    if (s >= start && s < end && s > 0 && s < rail.path.total)
+      portal(g, tracks(s), at(s), false, Math.abs(gap(s)))
+  for (const stop of stops) {
+    const { s, half } = stop
+    for (const t of [s - half, s + half]) {
+      if (t >= start && t < end) {
+        const f = tracks(t)
+        if (inside(t)) portal(g, f, stop, true, Math.abs(gap(t)))
+        platformEnd(g, f[0], stop, t > s)
+      }
       if (t > start && t < end) cuts.add(t)
     }
-    for (const t of [s - 20, s + 12]) {
-      if (t < start || t >= end) continue
-      const f = frame(rail, t)
-      // A forward-facing nameboard, plus the same station on the platform wall.
-      g.box(f, 0, 3.54, 0, 3.36, 0.71, 0.12, '#273547')
-      for (const x of [-1.25, 1.25]) g.box(f, x, 4.25, 0, 0.06, 0.71, 0.07, '#4e5864')
-      boards.push({ index: i, at: f, x: 0, y: 3.895, turn: 0, width: 3.25 })
-      for (const side of sides) {
-        const x = (side < 0 ? other : 0) + side * 4.25
-        g.box(f, x, 1.96, 0, 0.14, 0.92, 4.19, '#202e44')
-        for (const z of [-1.7, 1.7]) g.box(f, x, 0.79, z, 0.085, 1.2, 0.085, '#535866')
-        boards.push({
-          index: i,
-          at: f,
-          x: x - side * 0.091,
-          y: 2.42,
-          turn: (-side * Math.PI) / 2,
-          width: 4,
-        })
-      }
-    }
-  })
+    const signs = [s - Math.min(20, half - 1), s + Math.min(12, half - 1)]
+    if (half > 53) signs.push(s - half + 12, s + half - 12)
+    for (const t of signs) if (t >= start && t < end) nameboards(g, tracks(t)[0], stop, boards)
+  }
   let last = start,
-    a = frame(rail, start)
+    a = tracks(start)
   for (const m of [...cuts].sort((a, b) => a - b)) {
-    const b = frame(rail, m),
+    const b = tracks(m),
       s = (m + last) / 2
     const tunnel = inside(s),
-      stop = station(s),
-      over = bridge(rail, s)
-    const brightness = (p: number) => (tunnel ? (stop ? 0.78 + 0.23 * lighting(p) : lighting(p)) : 1)
-    const l = brightness(last),
-      r = brightness(m)
-    const width = stop ? 5 : 2.86
-    g.strip(
-      a,
-      b,
-      other - width,
-      -0.164,
-      width,
-      -0.164,
-      tunnel ? '#313946' : over ? '#929491' : '#938d83',
+      stop = at(s),
+      deck = !tunnel && (bridge(rail, s) || a[0].y > 0.15 || b[0].y > 0.15)
+    const street = !tunnel && !deck && streetRunning(rail, s)
+    const intensity = (p: number) =>
+      tunnel ? (stop ? 0.87 + 0.19 * lighting(p) : lighting(p)) : stop ? 0.86 : 1.07
+    const l = intensity(last),
+      r = intensity(m)
+    const width = stop && !stop.island ? 4.94 : 2.86
+    const edgeA = street ? laneEdge(stops, last) : 0,
+      edgeB = street ? laneEdge(stops, m) : 0
+    g.quad(
+      point(a[0], width, -0.164),
+      point(a[1], -width, -0.164),
+      point(b[1], -width, -0.164),
+      point(b[0], width, -0.164),
+      tunnel ? '#5e5955' : '#b6a996',
       l,
       r,
+      'ballast',
     )
-    for (const x of axes) {
-      g.strip(a, b, x - 1.08, -0.153, x + 1.08, -0.153, tunnel ? '#222936' : '#685f56', l, r)
-      for (const d of [-0.5, 0.5]) {
-        g.strip(a, b, x + d - 0.085, -0.013, x + d + 0.092, -0.013, '#58493f', l, r)
-        g.strip(a, b, x + d - 0.063, 0.082, x + d + 0.064, 0.082, '#78787a', l, r)
-        g.beam(a, b, x + d, -0.06, 0.075, 0.15, '#9f9180', l, r)
-        g.strip(a, b, x + d - 0.05, 0.095, x + d + 0.05, 0.095, '#e6edf2', l, r)
-      }
-      g.beam(a, b, x, 4.92, 0.025, 0.026, '#433c35')
-      if (!tunnel) g.beam(a, b, x, 5.77, 0.018, 0.018, '#485268')
+    for (const i of [0, 1]) {
+      const side = i === 0 ? 1 : -1
+      if (i === 0 || a[0] !== a[1] || b[0] !== b[1]) rails(g, a[i], b[i], tunnel, street, l, r)
+      if (street) road(g, a[i], b[i], side, edgeA, edgeB)
+      else if (!tunnel && rail.line === 'M2' && a[i].x < -4220 && a[i].x > -9540 && a[i].y < 0.72)
+        cutting(g, a[i], b[i], side)
+      if (stop) stationWalls(g, a[i], b[i], stop, side, s, tunnel, l, r)
+      else if (tunnel) tunnelSide(g, a[i], b[i], side, l, r)
     }
-    if (tunnel) tunnelPart(g, a, b, stop, stripe, l, r)
-    if (stop) platformPart(g, a, b, tunnel, stripe, l, r)
-    if (!tunnel && (over || a.y > 0.15 || b.y > 0.15)) {
-      g.beam(a, b, other * 0.5, -0.88, 2 * width - other, 0.7, '#858d93')
-      if (!stop)
-        for (const x of [other - 2.52, 2.52]) {
-          g.beam(a, b, x, -0.19, 0.4, 0.55, '#acb2b2')
-          for (const y of [0.65, 0.95, 1.28]) g.beam(a, b, x, y, 0.095, 0.08, '#567282')
-        }
-    }
+    if (stop?.canopy === 'arch' && !tunnel) {
+      for (let i = 0; i < 12; i++)
+        g.quad(
+          archPoint(a[0], stop, i),
+          archPoint(b[0], stop, i),
+          archPoint(b[0], stop, i + 1),
+          archPoint(a[0], stop, i + 1),
+          '#c3d6d7',
+          0.54,
+          0.87,
+          'grille',
+        )
+    } else if (tunnel || stop?.canopy === 'truss') cover(g, a, b, stop, l, r)
+    if (stop) platform(g, a[0], b[0], stop, s, tunnel, l, r)
+    if (deck) viaduct(g, a, b, !!stop, last, m)
     a = b
     last = m
   }
   for (let j = 0; j < 96; j++) {
-    const s = start + 0.75 * j,
-      f = frame(rail, s)
-    const tunnel = inside(s),
-      stop = station(s)
+    const s = start + 0.75 * j
+    if (s >= end) break
+    const t = tracks(s),
+      f = t[0],
+      stop = at(s),
+      tunnel = inside(s)
+    const deck = !tunnel && (bridge(rail, s) || f.y > 0.15)
+    const street = !tunnel && !deck && streetRunning(rail, s)
     const lit = tunnel && !stop ? lighting(s) : 1
-    for (const x of axes)
-      g.box(
-        f,
-        x,
-        -0.148,
-        0,
-        1.96,
-        0.122,
-        0.22,
-        tunnel ? '#51545b' : '#acaba4',
-        lit * (j % 3 === 0 ? 0.85 : 1),
-      )
-    if (j % 2 === 0 && stop)
-      for (const side of sides) {
-        const x = side > 0 ? 3.2 : other - 3.2
+    if (!street)
+      for (const track of t[0] === t[1] ? [f] : t) {
+        // Three exposed faces per tie. Its ends are sunk into the ballast.
+        const p = (x: number, h: number, d: number) => point(track, x, h, d)
+        const shade = tunnel ? '#8f8171' : '#c7c1af'
+        const l = lit * (j % 3 === 0 ? 0.81 : 1)
         g.quad(
-          point(f, x - 1.67, 0.797),
-          point(f, x + 1.67, 0.797),
-          point(f, x + 1.67, 0.797, 0.023),
-          point(f, x - 1.67, 0.797, 0.023),
-          '#797e87',
+          p(-0.99, -0.029, -0.115),
+          p(0.99, -0.029, -0.115),
+          p(0.99, -0.029, 0.115),
+          p(-0.99, -0.029, 0.115),
+          shade,
+          l,
+          0.82 * l,
+          'cement',
         )
+        g.quad(
+          p(-0.99, -0.15, -0.115),
+          p(0.99, -0.15, -0.115),
+          p(0.99, -0.029, -0.115),
+          p(-0.99, -0.029, -0.115),
+          shade,
+          0.32 * l,
+          0.64 * l,
+        )
+        for (const x of [-0.69, 0.69])
+          g.quad(
+            p(x - 0.065, -0.015, -0.09),
+            p(x + 0.065, -0.015, -0.09),
+            p(x + 0.065, -0.015, 0.09),
+            p(x - 0.065, -0.015, 0.09),
+            '#614639',
+            l,
+          )
       }
-    if (j % 8 === 0) equipment(g, f, stop, tunnel, bridge(rail, s), Math.round(s / 6), stripe)
-    if (!tunnel && f.y > 1.1 && j % 32 === 0)
-      g.box(f, other * 0.5, -f.y - 0.4, 0, 2.28, f.y, 1.7, '#909798')
+    if (j % 8 === 0)
+      infrastructure(g, t, Math.abs(gap(s)), Math.round(s / 6), tunnel, deck, stop, s, street)
+    if (deck && f.y > 1.1 && j % 32 === 0)
+      g.box(f, -Math.abs(gap(s)) * 0.5, -f.y - 0.4, 0, 2.28, f.y, 1.7, '#959e9f')
   }
-  return { mesh: g.finish(), boards }
+  return { mesh: g.finish(material), boards }
 }

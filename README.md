@@ -62,12 +62,20 @@ MyTEC est une application web installable. Le direct et les alertes à distance 
 - Les rames et la vue cabine visent **60 images par seconde** pendant le mouvement. La carte regroupe les modèles 3D visibles sur un calque séparé et réutilise le fond de ville. Si l’appareil peine à suivre, MyTEC réduit progressivement la résolution de la 3D en préservant la netteté des textes et de la carte. La cadence réelle dépend de l’écran et des performances de l’appareil.
 - Le suivi recentre la carte lorsque la rame quitte la zone centrale. Quand toutes les rames visibles sont immobiles, la 3D se met en pause une fois le décor chargé. Un onglet masqué ou une boîte de dialogue ouverte suspend aussi le rendu. Les alertes déjà activées sur le serveur continuent.
 
+### Explorer Charleroi en 3D
+
+Sur téléphone, ouvre **Options de la carte → Repères 3D**. Sur ordinateur, clique directement sur le bouton en forme de monument. Les flèches permettent de passer d’un lieu à l’autre, du Beffroi au viaduc de Providence en passant par la Tour Bleue et la station Piges. Tu peux zoomer et tourner autour de chaque lieu. La croix ou la touche Échap rétablit le cadrage précédent.
+
+La carte et la cabine partagent les mêmes contours d’immeubles, volumes, toits, repères et arbres. Les couleurs sont plus claires sur la carte pour garder les lignes lisibles. Dans la cabine, les fenêtres, les enseignes, les vitrines et les matériaux se précisent à l’approche du tram. Les deux vues utilisent des modèles 3D sans photographies de façade ni fond satellite.
+
 ### Voir le trajet depuis la cabine
 
 - Touche une rame sur la carte et choisis **Vue cabine**. Tu suis cette rame sans autoriser la localisation ni démarrer de notifications. Pour passer au suivi personnel, ouvre **Arrêts et suivi** puis **Suivre à bord**.
 - Pour essayer un trajet à l’avance, ouvre une course future dans **Horaires** et choisis **Aperçu en cabine**. Le bouton de vitesse alterne entre ×1, ×4 et ×10. Utilise le curseur, la pause ou les noms d’arrêt. Avec la réduction des animations, lance la lecture manuellement.
 - Pendant un suivi ou un aperçu, **Carte** et **Cabine** changent la vue sans quitter la course. Le bouton d’agrandissement masque le panneau et la même commande le rétablit. La carte passe en mode souterrain sur les tronçons en tunnel. Tu peux conserver la carte claire dans **Paramètres → Carte → Mode souterrain**.
-- La reconstitution 3D suit les courbes et les passages couverts du tracé cartographié. La caméra, les quais, l’éclairage, les hauteurs et l’aspect des bâtiments sont modélisés. Les noms des stations et le sens viennent de la course choisie. Les mentions **Aperçu**, **GPS**, **Tram TEC**, **Capteurs · estimé** ou **Estimation** indiquent la source du déplacement. La cabine peut fonctionner avec un décor partiel en cas de perte de connexion.
+- Fais glisser la vue pour regarder sur les côtés ou touche le **fauteuil** pour te retourner vers les sièges. Le pupitre et l’écran au-dessus de l’allée indiquent la même station. Touche **Regarder devant** ou double-clique dans la cabine pour revenir au pare-brise. Au clavier, place le focus sur la scène, utilise les flèches, **Fin** pour te retourner et **Entrée** pour regarder devant.
+- À essayer sur le M2, les colonnes lumineuses de **Palais**, la verrière de **Piges**, le château d’eau et les halles de **Providence**, les côtés ouverts de **Leernes** et les panneaux rouges de **Fontaine**. Tu peux regarder autour de toi même en pause.
+- La cabine suit la voie et les quais cartographiés dans le sens de ta course. Les points des horaires peuvent être décalés du milieu des quais. MyTEC raccorde chaque arrêt à son quai pour la scène, en conservant les horaires, les positions mesurées et les notifications du suivi. Le long d’une portion sans correspondance fiable, la cabine reprend le tracé du trajet. Les mentions **Aperçu**, **GPS**, **Tram TEC**, **Capteurs · estimé** ou **Estimation** indiquent la source du déplacement. La cabine peut fonctionner avec un décor partiel en cas de perte de connexion.
 
 ### Essayer Waterloo → Fontaine
 
@@ -142,17 +150,23 @@ La piste `client/audio/annonces-fr.mp3` est une synthèse locale de phrases de M
 
 L’interface utilise React, MapLibre GL et Three.js. Le serveur Bun extrait le GTFS, normalise les trois flux GTFS-RT et effectue les recherches de lieux et de trajets piétons. Les calculs de calendrier, d’itinéraire et de progression sont partagés dans `shared/`.
 
-### Actualiser les rues et les voies
+### Actualiser les rues, les voies et le décor
 
-Les trois extraits cartographiques sont fournis. Le lancement ordinaire utilise uniquement Bun. Pour les régénérer, télécharge [l’extrait francophone de Wallonie](https://download.openstreetmap.fr/extracts/europe/belgium/wallonia_french_community.osm.pbf) dans `.cache/wallonie.osm.pbf`. Utilise ensuite [uv](https://docs.astral.sh/uv/) pour exécuter l’importateur hors ligne avec le paquet Python pyosmium.
+Les extraits cartographiques sont fournis. Le lancement ordinaire utilise uniquement Bun. Pour les régénérer, télécharge [l’extrait francophone de Wallonie](https://download.openstreetmap.fr/extracts/europe/belgium/wallonia_french_community.osm.pbf) dans `.cache/wallonie.osm.pbf` et la [tuile d’altitudes N50 E004](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N50_00_E004_00_DEM/Copernicus_DSM_COG_10_N50_00_E004_00_DEM.tif) dans `.cache/`. Utilise [uv](https://docs.astral.sh/uv/) avec Python 3.13 pour reconstruire les données dans cet ordre.
 
 ```sh
-uv run --no-project --with osmium==4.4.0 python server/extract_osm.py .cache/wallonie.osm.pbf
-uv run --no-project --with osmium==4.4.0 python server/extract_scenery.py .cache/wallonie.osm.pbf
+uv run --python 3.13 --no-project --with osmium==4.4.0 python server/extract_osm.py .cache/wallonie.osm.pbf
+uv run --python 3.13 --no-project --with osmium==4.4.0 python server/extract_scenery.py .cache/wallonie.osm.pbf
+uv run --python 3.13 --no-project --with rasterio==1.4.4 python server/extract_roofs.py --fetch
+uv run --python 3.13 --no-project --with rasterio==1.4.4 python server/extract_relief.py .cache/Copernicus_DSM_COG_10_N50_00_E004_00_DEM.tif
 bun run check
 ```
 
-Le premier script accepte `--rails-only` pour actualiser les voies, tunnels et ponts sans recalculer la marche. Le second regroupe les contours des bâtiments, les espaces verts, l’eau et les rues proches des lignes dans `data/scenery.json.gz`, sans noms ni adresses. L’application le charge à l’ouverture de la cabine.
+Le premier script accepte `--rails-only` pour actualiser les voies, quais, tunnels et ponts sans recalculer la marche. Le second regroupe les contours des bâtiments, les espaces verts, l’eau et les rues proches des lignes dans `data/scenery.json.gz`, sans noms ni adresses. La carte et la cabine ne chargent ce plan qu’une fois par session de page. Les modèles proches se construisent progressivement et les maillages éloignés sont libérés.
+
+Le troisième complète ce fichier avec les profils de toit. L’option `--fetch` charge les emprises utiles du Service public de Wallonie dans `.cache/spw/`. Omets cette option pour recalculer les profils à partir du cache. Les données de hauteur du relief sont diffusées par tranches d’environ 3,5 m. Le script compare le profil au sol, la surface du toit et les corniches pour en déduire une forme plausible. Dans l’extrait fourni, 22 293 des 24 000 emprises ont donné un profil, dont 12 091 avec pente. Les hauteurs déclarées dans OpenStreetMap sont prioritaires. Si les deux sources manquent, le volume dépend du quartier et du type de bâtiment.
+
+Le dernier script produit `data/relief.json`, une grille à pas de 60 m qui dessine les coteaux lointains. La scène utilise un sol simplifié et des hauteurs d’ouvrages indicatives. Les détails architecturaux, le mobilier, les plantations dans les bois et les véhicules en stationnement sont illustratifs. Le navigateur n’envoie pas la position du voyageur aux services de relief.
 
 L’importateur extrait les itinéraires ferroviaires M2, M3 et M4 dans les deux sens et les chemins piétons entre 4,17° et 4,62° E et entre 50,33° et 50,55° N. Il exclut notamment les autoroutes, les voies interdites aux piétons et les tronçons isolés. Le calcul conserve les identifiants distincts des intersections et les sens uniques piétons. Vérifie les relations dans le script si le réseau change. Relance le serveur après l’import.
 
@@ -163,3 +177,18 @@ L’importateur extrait les itinéraires ferroviaires M2, M3 et M4 dans les deux
 Voies, chemins et décor © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright). Les bases dérivées `data/rails.json`, `data/foot.json.gz` et `data/scenery.json.gz` sont disponibles sous [licence ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Elles sont issues de [l’extrait de Wallonie d’OpenStreetMap France](https://download.openstreetmap.fr/extracts/europe/belgium/) récupéré le 12 décembre 2026 pour les rues piétonnes et le 13 décembre 2026 pour les voies et le décor.
 
 Fond de carte avec [OpenMapTiles](https://openmaptiles.org/) et OpenFreeMap. Calcul de marche distant avec OSRM. Modèle de rame 3D réalisé pour MyTEC.
+
+### Relief et volumes
+
+Le calcul des profils de toit adapte les données du Service public de Wallonie sous [licence CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Les pieds de façade et les corniches viennent du [Projet Informatique de Cartographie Continue (PICC)](https://geoportail.wallonie.be/catalogue/b795de68-726c-4bdf-a62a-a42686aa5b6f.html). Les altitudes proviennent du [modèle numérique de surface](https://geoportail.wallonie.be/catalogue/5a4c28fe-d30c-493e-861e-a80ebc703b64.html) et du [modèle numérique de terrain](https://geoportail.wallonie.be/catalogue/a004e570-99d6-4fe5-b83d-49b774409278.html) de la Wallonie 2021–2022, version du 23 janvier 2024.
+
+Relief simplifié à l’horizon de la cabine, d’après [Copernicus DEM GLO-30](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM). Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+### Références visuelles
+
+Les modèles, motifs et couleurs sont dessinés pour MyTEC. Les photographies ont servi de références visuelles uniquement. Le [rendu 3D d’Apple Plans](https://www.apple.com/newsroom/2021/09/apple-maps-introduces-new-ways-to-explore-major-cities-in-3d/) a guidé le choix des couleurs et la lisibilité des volumes. [Google Earth](https://earth.google.com/web/search/Charleroi,+Belgique/) a servi à comparer les grandes silhouettes du centre et de la vallée. Aucune image ni géométrie de ces services n’est intégrée.
+
+- Le pupitre, les barres rouges, les sièges et les portes s’inspirent des [photos des rames rénovées publiées par le TEC](https://presse.ch.letec.be/metro-de-charleroi-renovation-des-tramways-et-extension-de-la-ligne-m5-vers-les-viviers).
+- Les quais et l’éclairage s’appuient sur les [vues du réseau de Charleroi dans UrbanRail](https://www.urbanrail.net/eu/be/char/charleroi.htm), le [revêtement métallique de Piges](https://www.habillage-metallique-batiment.be/work/projet-metro-piges/) et les photographies de [Waterloo](<https://commons.wikimedia.org/wiki/File:Waterloo_metro_station_(Charleroi)_-_01.jpg>), [Leernes](https://commons.wikimedia.org/wiki/File:Quai_de_la_station_Leernes.jpg) et [Providence](https://commons.wikimedia.org/wiki/File:Charleroi_-_Providence_metro_station_-_2021-07-21_-_04.jpg).
+- Le centre reprend les volumes de [l’hôtel de ville et du Beffroi](https://www.charleroi-bouwmeester.be/actualite/la-place-charles-ii), de [Saint-Christophe](https://commons.wikimedia.org/wiki/File:Charleroi_-_%C3%A9glise_Saint-Christophe_vue_de_la_place_Charles_II_-_aout_2014.jpg), de la [Tour Bleue](https://www.hsbcad.com/cases/hotel-de-police-de-charleroi), du [Stade du Pays](https://www.sporting-charleroi.be/club/stade/) et de la [gare de Charleroi](https://presse.ch.letec.be/inauguration-du-quartier-de-la-gare-centrale-de-charleroi--un-exemple-de-multimodalite-dans-un-cadre-plus-vert-et-revitalise).
+- Les autres repères sur le M2 s’inspirent notamment des vues de [la chapelle Saint-Ghislain](https://connaitrelawallonie.wallonie.be/culture-et-patrimoine/patrimoine/chapelle-saint-ghislain-de-dampremy), du [site industriel de Providence](https://commons.wikimedia.org/wiki/File:Providence_Charleroi_metro_station.jpg) et de [Notre-Dame de Marchienne](https://fr.wikipedia.org/wiki/%C3%89glise_Notre-Dame-de-Mis%C3%A9ricorde_de_Marchienne-au-Pont).

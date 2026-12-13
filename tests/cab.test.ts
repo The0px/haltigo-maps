@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { gunzipSync } from 'node:zlib'
-import { resolve } from 'node:path'
+import { scenery as data } from './scenery'
 import {
   advance,
   cameraView,
@@ -12,7 +11,7 @@ import {
   sightDistance,
 } from '../client/cab/path'
 import { makeSection, sectionLength } from '../client/cab/track'
-import { indexScene, neighborhood, type Scenery } from '../client/cab/scenery'
+import { indexScene, neighborhood } from '../client/cab/scenery'
 import { buildRails, underground, railOffset, rideDisplay } from '../client/map/railNetwork'
 import { rideProgress } from '../shared/tracking'
 import { turnAngle } from '../shared/geo'
@@ -176,24 +175,12 @@ describe('Vue du conducteur', () => {
     }
     expect(signs.size).toBe(route.offsets.length)
   })
-  test('le décor OSM ne contient que des géométries proches, sans adresses ni dépendance réseau', async () => {
-    const bytes = await Bun.file(resolve(import.meta.dir, '../data/scenery.json.gz')).bytes()
-    const data = JSON.parse(gunzipSync(bytes).toString()) as Scenery
-    expect(data.features.length).toBeGreaterThan(10000)
-    expect(
-      data.features.every(
-        (f) =>
-          f.length === 3 &&
-          Number.isFinite(f[1]) &&
-          f[2].length % 2 === 0 &&
-          f[2].every(Number.isFinite),
-      ),
-    ).toBe(true)
+  test('le décor proche de la cabine reste borné des quais aux quartiers denses', () => {
     expect(() => indexScene({ ...data, scale: [1, 1] })).toThrow()
     indexScene(data)
     const city = neighborhood(route)
-    for (const name of ['Piges', 'Leernes', 'Gare Centrale']) {
-      const { x, z } = frame(route, stop(name))
+    for (const s of [stop('Piges'), stop('Leernes'), stop('Gare Centrale'), stop('Parc') - 250]) {
+      const { x, z } = frame(route, s)
       const tiles = city.nearby(x, z)
       expect(tiles.size).toBeGreaterThan(0)
       let total = 0

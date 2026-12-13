@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Map as MapIcon } from 'lucide-react'
+import { Armchair, Map as MapIcon, ScanEye } from 'lucide-react'
 import type { Ride } from '../../shared/journey'
-import { color } from '../../shared/metro'
 import { meters } from '../../shared/time'
 import type { Progress } from '../../shared/tracking'
 import type { Rail, RideDisplay } from '../map/railNetwork'
 import { advance, interpolate, type Travel } from './path'
 import { renderLoop } from '../render'
 import { cabWorld } from './world'
+import { cabLook } from './look'
+import { CityCredits } from '../city/Credits'
 import './cab.css'
 
 type Props = {
@@ -19,12 +20,13 @@ type Props = {
   underground: boolean
   preview: boolean
   active: boolean
+  reduced: boolean
   interval: number
   stopping: boolean
   onExit: () => void
 }
 
-function Dashboard({ ride: { run }, source, reading: { station, distance, estimatedStop } }: Props) {
+function readout({ ride: { run }, source, reading: { station, distance, estimatedStop } }: Props) {
   const label =
     source === 'hybrid'
       ? 'Capteurs · estimé'
@@ -41,37 +43,22 @@ function Dashboard({ ride: { run }, source, reading: { station, distance, estima
                 : source === 'waiting'
                   ? 'En attente'
                   : 'Signal incertain'
-  return (
-    <div className="console">
-      <div className="dash-top" />
-      <div className="instrument">
-        <b
-          className="dash-line"
-          style={{ background: color(run.line), color: run.line === 'M3' ? '#111' : 'white' }}
-        >
-          {run.line}
-        </b>
-        <span className="dash-station" aria-live="polite">
-          <small>{label} · 3D</small>
-          <strong>{station.name}</strong>
-        </span>
-        <span className="dash-range">
-          {distance == null ? '—' : distance === 0 ? 'En station' : meters(distance)}
-        </span>
-      </div>
-      <div className="dash-lights">
-        <i />
-        <i />
-        <i />
-      </div>
-      <div className="dash-vents" />
-    </div>
-  )
+  return {
+    line: run.line,
+    station: station.name,
+    label,
+    range: distance == null ? '—' : distance === 0 ? 'En station' : meters(distance),
+  }
 }
 
 export default function Cabin(props: Props) {
   const { rail, ride, offset, active, interval, preview, onExit } = props
+  const info = readout(props)
+  const display = useRef(info)
+  const redraw = useRef<(() => void) | undefined>(undefined)
   const ref = useRef<HTMLCanvasElement>(null)
+  const look = useRef<ReturnType<typeof cabLook> | undefined>(undefined)
+  const [turned, turn] = useState(false)
   const update = useRef<
     ((target: number, duration: number, active: boolean, stopping: boolean) => void) | undefined
   >(undefined)
@@ -96,8 +83,15 @@ export default function Cabin(props: Props) {
     function paint(now: number, quality: number) {
       if (!visible || !travel || stopped) return
       try {
-        const loading = world.draw(interpolate(travel, now), quality)
-        return loading || now < travel.start + travel.duration
+        const view = look.current!.sample(now)
+        const loading = world.draw(
+          interpolate(travel, now),
+          quality,
+          display.current,
+          view.yaw,
+          view.tilt,
+        )
+        return loading || view.returning || now < travel.start + travel.duration
       } catch {
         halt()
       }
@@ -114,6 +108,9 @@ export default function Cabin(props: Props) {
       halt()
       return
     }
+    turn(false)
+    redraw.current = request
+    look.current = cabLook(canvas, request, turn, props.reduced)
     const resize = () => {
       world.resize(canvas.clientWidth, canvas.clientHeight)
       request()
@@ -131,23 +128,35 @@ export default function Cabin(props: Props) {
     return () => {
       stopped = true
       update.current = undefined
+      redraw.current = undefined
+      look.current?.dispose()
+      look.current = undefined
       loop.cancel()
       observer.disconnect()
       document.removeEventListener('visibilitychange', request)
       canvas.removeEventListener('webglcontextlost', halt)
       world.dispose()
     }
-  }, [rail, ride.run.key, preview])
+  }, [rail, ride.run.key, preview, props.reduced])
+  useLayoutEffect(() => {
+    display.current = info
+    redraw.current?.()
+  }, [info.line, info.station, info.label, info.range])
   useLayoutEffect(() => {
     update.current?.(offset, interval, active, props.stopping)
-  }, [rail, ride.run.key, preview, offset, interval, active, props.stopping])
+  }, [rail, ride.run.key, preview, offset, interval, active, props.stopping, props.reduced])
   return (
     <section
       className="cab"
       data-tunnel={props.underground ? '' : undefined}
       aria-label="Vue depuis la cabine du tram"
     >
-      <canvas ref={ref} aria-label="Reconstitution en 3D du trajet sur les voies de Charleroi" />
+      <canvas
+        ref={ref}
+        tabIndex={0}
+        aria-label="Vue 3D. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour regarder devant, Fin pour voir les sièges."
+        title="Fais glisser pour regarder autour de toi"
+      />
       {unavailable ? (
         <div className="cab-error" role="status">
           <strong>Vue 3D indisponible sur cet appareil</strong>
@@ -158,40 +167,27 @@ export default function Cabin(props: Props) {
         </div>
       ) : (
         <>
-          <div className="windshield" aria-hidden="true">
-            <svg viewBox="0 0 1000 600" preserveAspectRatio="none">
-              <defs>
-                <linearGradient id="trim" x1="0" x2="1" y1=".35" y2=".38">
-                  <stop stopColor="#0d131e" />
-                  <stop offset=".38" stopColor="#354357" />
-                  <stop offset=".85" stopColor="#161f2b" />
-                  <stop offset="1" stopColor="#080e18" />
-                </linearGradient>
-                <path id="pillar" d="M0 0H120Q59 5 54 74L28 428Q25 496 96 540L75 600H0Z" />
-              </defs>
-              <g fill="url(#trim)" stroke="#0f1822" strokeWidth="7">
-                <use href="#pillar" />
-                <use href="#pillar" transform="translate(1000 0) scale(-1 1)" />
-              </g>
-              <path fill="#111927" d="M0 0H1000V76Q994 21 909 17Q500 0 91 17Q6 21 0 76Z" />
-              <path fill="none" stroke="#202832" strokeWidth="5" d="M796 536L740 473L522 467" />
-              <path
-                fill="none"
-                stroke="#101720"
-                strokeWidth="6"
-                strokeLinecap="round"
-                d="M345 464Q492 461 746 475"
-              />
-              <path fill="none" stroke="#647589" strokeWidth="1.5" d="M346 462Q490 459 744 473" />
-              <path fill="none" stroke="#161c27" strokeWidth="12" d="M796 536L756 490" />
-            </svg>
+          <div className="windshield" aria-hidden="true" />
+          <div className={turned ? 'cab-info' : 'cab-info reading-only'}>
+            <span aria-live="polite">
+              {info.line} · {info.station}
+            </span>{' '}
+            <small>
+              {info.label} · {info.range}
+            </small>
           </div>
-          <Dashboard {...props} />
+          <button
+            type="button"
+            className={'look-button' + (turned ? ' forward' : '')}
+            aria-label={turned ? 'Regarder devant' : 'Voir l’intérieur du tram'}
+            title={turned ? 'Regarder devant' : 'Voir l’intérieur du tram'}
+            onClick={() => (turned ? look.current?.center() : look.current?.rear())}
+          >
+            {turned ? <ScanEye size={18} /> : <Armchair size={18} />}{' '}
+            <span>{turned ? 'Regarder devant' : 'Intérieur'}</span>
+          </button>
           <div className="cab-credit">
-            {sceneryFailed ? 'Décor partiel' : 'Reconstitution 3D'} ·{' '}
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-              © OpenStreetMap
-            </a>
+            {sceneryFailed ? 'Décor partiel' : 'Reconstitution 3D'} · <CityCredits cab />
           </div>
         </>
       )}

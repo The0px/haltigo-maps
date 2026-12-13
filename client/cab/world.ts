@@ -14,30 +14,33 @@ import {
 import { renderScale } from '../render'
 import { color } from '../../shared/metro'
 import { clamp } from '../../shared/geo'
-import type { Rail } from '../map/railNetwork'
+import { railOffset, type Rail } from '../map/railNetwork'
 import { cameraView, point, sightDistance } from './path'
 import { makeSection, sectionLength, type Board } from './track'
+import { cabRoute, trackLimit } from './alignment'
 import { loadScenery, neighborhood } from './scenery'
-import { paint } from './batch'
+import { cabPaint } from './materials'
+import { tramInterior, type Readout } from './instruments'
+import { landscape } from './landscape'
 
 function stationMaterial(line: string, title: string) {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
   canvas.height = 192
   const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#13233b'
+  ctx.fillStyle = '#fff9e9'
   ctx.fillRect(0, 0, canvas.width, 192)
   ctx.fillStyle = color(line)
   ctx.fillRect(0, 0, 206, 192)
-  ctx.fillStyle = '#ffcb24'
-  ctx.fillRect(206, 180, 818, 12)
+  ctx.fillStyle = '#273b57'
+  ctx.fillRect(206, 181, 818, 11)
   ctx.fillStyle = line === 'M3' ? '#11223d' : '#fff'
   ctx.font = '800 95px Inter, sans-serif'
   ctx.textAlign = 'center'
   ctx.fillText(line, 103, 129, 174)
-  ctx.fillStyle = '#fff'
-  ctx.font = '700 92px Inter, sans-serif'
-  ctx.fillText(title, 614, 122, 770)
+  ctx.fillStyle = '#1b293e'
+  ctx.font = '680 87px Inter, sans-serif'
+  ctx.fillText(title.toLocaleUpperCase('fr-BE'), 614, 120, 765)
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
   texture.anisotropy = 4
@@ -51,15 +54,15 @@ function stationBoard(spec: Board, material: MeshBasicMaterial) {
   return mesh
 }
 
-function dispose(group: Group | Mesh) {
+function dispose(group: Group | Mesh, surfaces: MeshBasicMaterial) {
   group.removeFromParent()
   const cleaned = new Set<MeshBasicMaterial>()
   group.traverse((object) => {
     if (object instanceof Mesh) {
       object.geometry.dispose()
-      if (object.material !== paint && !cleaned.has(object.material)) {
+      if (object.material !== surfaces && !cleaned.has(object.material)) {
         cleaned.add(object.material)
-        object.material.map?.dispose()
+        if (object.material.map !== surfaces.map) object.material.map?.dispose()
         object.material.dispose()
       }
     }
@@ -68,25 +71,29 @@ function dispose(group: Group | Mesh) {
 
 export function cabWorld(
   canvas: HTMLCanvasElement,
-  rail: Rail,
+  route: Rail,
   stations: string[],
   refresh: () => void,
   noCity: () => void,
 ) {
+  const rail = cabRoute(route)
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true })
   const scene = new Scene()
-  // Only the camera and the ground move. Update each static mesh once, when
+  const surfaces = cabPaint()
+  const cab = tramInterior(renderer, surfaces)
+  const terrain = landscape()
+  // Only the camera, the cab and the ground move. Update each static mesh once, when
   // its section enters the view, instead of walking the whole scene per frame.
   scene.matrixWorldAutoUpdate = false
   const camera = new PerspectiveCamera(60, 1, 0.12, 400)
-  const fog = new Fog('#d3dedf', 65, 320)
+  const fog = new Fog('#b6cdd4', 65, 320)
   scene.fog = fog
-  const day = new Color('#d3dedf'),
-    night = new Color('#121d32')
-  const floor = new Mesh(new PlaneGeometry(1000, 1000), new MeshBasicMaterial({ color: '#adb789' }))
+  const day = fog.color.clone(),
+    night = new Color('#141522')
+  const floor = new Mesh(new PlaneGeometry(1000, 1000), new MeshBasicMaterial({ color: '#94b469' }))
   floor.rotation.x = -Math.PI / 2
   const buildings = new Group()
-  scene.add(floor, buildings)
+  scene.add(floor, buildings, cab.root, terrain.mesh)
   let town: ReturnType<typeof neighborhood> | undefined
   const sections = new Map<number, Group>()
   const blocks = new Map<number, { detail: boolean; mesh: Mesh }>()
@@ -102,7 +109,7 @@ export function cabWorld(
     void loadScenery()
       .then(() => {
         if (closed) return
-        town = neighborhood(rail)
+        town = neighborhood(rail, surfaces)
         refresh()
       })
       .catch(() => {
@@ -112,8 +119,9 @@ export function cabWorld(
   let width = 0,
     height = 0,
     ratio = 0
-  function draw(s: number, quality: number) {
+  function draw(progress: number, quality: number, reading: Readout, yaw = 0, tilt = 0) {
     if (!width || !height) return false
+    const s = rail === route ? progress : railOffset(rail, progress)
     const scale = renderScale(width, height, window.devicePixelRatio, quality)
     if (ratio !== scale) {
       renderer.setDrawingBufferSize(width, height, scale)
@@ -122,30 +130,38 @@ export function cabWorld(
     const { camera: eye, target } = cameraView(rail, s)
     camera.position.set(...eye)
     camera.lookAt(...target)
-    const exit = rail.tunnels?.find(([a, b]) => s >= a && s <= b)?.[1]
+    cab.root.position.copy(camera.position)
+    cab.root.quaternion.copy(camera.quaternion)
+    cab.root.updateMatrixWorld(true)
+    camera.rotateY(yaw)
+    camera.rotateX(tilt)
+    const portal = rail.tunnels?.find(([a, b]) => s >= a && s <= b)?.[1]
+    const exit = portal === rail.path.total ? Infinity : portal
     const sight = sightDistance(exit == null ? undefined : exit - s)
     if (camera.far !== sight.far) {
       camera.far = sight.far
       camera.updateProjectionMatrix()
     }
     scene.background = sight.enclosed ? night : null
-    floor.visible = buildings.visible = !sight.enclosed
+    floor.visible = buildings.visible = terrain.mesh.visible = !sight.enclosed
     if (floor.visible) {
+      terrain.move(eye[0], eye[2])
       floor.position.set(eye[0], -0.43, eye[2])
       floor.updateMatrixWorld()
     }
     const cover = exit == null ? 0 : clamp((exit - s - 16) / 55, 0, 1)
+    cab.show(reading, cover, yaw, tilt)
     fog.color.copy(day).lerp(night, cover)
     fog.near = 65 - 50 * cover
     fog.far = 320 - 206 * cover
     const current = Math.floor(s / sectionLength)
-    const end = Math.floor((s + sight.prepareTrack) / sectionLength)
+    const end = Math.floor(Math.min(trackLimit(rail), s + sight.prepareTrack) / sectionLength)
     if (current !== previousSection || end !== previousEnd) {
       previousSection = current
       previousEnd = end
       for (const [id, chunk] of sections)
         if (id < current - 1 || id > end) {
-          dispose(chunk)
+          dispose(chunk, surfaces)
           sections.delete(id)
         }
       trackQueue = []
@@ -160,7 +176,7 @@ export function cabWorld(
       if (id > current + 1 && performance.now() >= deadline) break
       trackQueue.shift()
       const part = new Group()
-      const { mesh, boards } = makeSection(rail, id)
+      const { mesh, boards } = makeSection(rail, id, surfaces)
       part.add(mesh)
       const names = new Map<number, MeshBasicMaterial>()
       for (const board of boards) {
@@ -181,7 +197,7 @@ export function cabWorld(
       const ids = town.nearby(eye[0], eye[2])
       for (const [id, block] of blocks)
         if (!ids.has(id)) {
-          dispose(block.mesh)
+          dispose(block.mesh, surfaces)
           blocks.delete(id)
         }
       queue = [...ids]
@@ -196,7 +212,7 @@ export function cabWorld(
         const [id, detail] = queue.pop()!
         const old = blocks.get(id)
         const mesh = town.build(id, detail)
-        if (old) dispose(old.mesh)
+        if (old) dispose(old.mesh, surfaces)
         blocks.set(id, { mesh, detail })
         buildings.add(mesh)
         mesh.updateMatrixWorld(true)
@@ -212,18 +228,23 @@ export function cabWorld(
     ratio = 0
     if (w < 1 || h < 1) return
     camera.aspect = w / h
-    camera.fov = clamp(77 - 16 * camera.aspect, 49, 73)
+    camera.fov = clamp(88 - 20 * camera.aspect, 52, 85)
     camera.updateProjectionMatrix()
+    cab.resize(w, h, camera.fov)
   }
   return {
     draw,
     resize,
     dispose() {
       closed = true
-      for (const chunk of sections.values()) dispose(chunk)
-      for (const { mesh } of blocks.values()) dispose(mesh)
-      dispose(floor)
-      paint.dispose()
+      for (const chunk of sections.values()) dispose(chunk, surfaces)
+      for (const { mesh } of blocks.values()) dispose(mesh, surfaces)
+      dispose(floor, surfaces)
+      dispose(cab.root, surfaces)
+      terrain.mesh.geometry.dispose()
+      terrain.mesh.material.dispose()
+      surfaces.map?.dispose()
+      surfaces.dispose()
       renderer.dispose()
       // React can immediately reuse this canvas after a timetable update.
       queueMicrotask(() => {

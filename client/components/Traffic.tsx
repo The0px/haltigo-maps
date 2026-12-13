@@ -5,6 +5,7 @@ import { fresh, headsign, type Timetable } from '../../shared/metro'
 import { concerns } from '../../shared/alerts'
 import type { Line, Polling } from '../../shared/types'
 import { Badge, Header, Lines } from './Common'
+import { CitySources } from '../city/Credits'
 
 type InfoProps = { tt: Timetable; now: number; back: () => void; offline: boolean }
 export function Traffic({ tt, now, back, offline, info }: InfoProps & { info: () => void }) {
@@ -207,11 +208,7 @@ export function About({ tt, now, back, offline, polling }: InfoProps & { polling
           </p>
         )}
         <h3>Carte et cabine</h3>
-        <p>
-          Les tunnels et les viaducs proviennent d’OpenStreetMap. La cabine est une reconstitution en 3D.
-          Les quais, la hauteur du terrain et l’apparence des bâtiments sont illustratifs. Le mouvement
-          suit la position disponible ou les horaires en aperçu.
-        </p>
+        <CitySources />
         <h3>Vie privée</h3>
         <p>
           La recherche envoie le texte saisi à ICAR (SPW) et à Photon. Le serveur MyTEC calcule les
