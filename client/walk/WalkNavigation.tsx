@@ -138,7 +138,7 @@ export function WalkNavigation({
       <Street
         course={course}
         motion={player.motion}
-        compass={compass.motion}
+        compass={compass.bearing}
         turned={turned}
         turn={turn}
         step={cue.next}
@@ -282,7 +282,7 @@ export function WalkNavigation({
             >
               <WalkMap
                 course={course}
-                compass={compass.motion?.to}
+                compass={compass.bearing}
                 overview={!following}
                 following={following}
                 located={ready}
@@ -303,7 +303,7 @@ export function WalkNavigation({
                 overview={false}
                 located={ready}
                 offset={position}
-                compass={compass.motion?.to}
+                compass={compass.bearing}
               />
               <Maximize2 size={13} />
             </button>

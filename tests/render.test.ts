@@ -3,6 +3,8 @@ import { Matrix4, PerspectiveCamera, Vector3 } from 'three'
 import { bounds, clipCamera, includeTram, tramRegion } from '../client/map/surface'
 import { renderLoop, renderScale, RenderQuality, watchContext } from '../client/render'
 import { needsRecentering, safeArea } from '../client/map/viewport'
+import { mobileWalkBudget } from '../client/walk/world'
+import { terrainGeometry } from '../client/cab/landscape'
 
 function screen(refresh = 120) {
   let time = 0,
@@ -171,6 +173,64 @@ describe('Consommation du rendu 3D', () => {
     expect(renderScale(390, 590, 3, 0.5)).toBe(1)
     expect(renderScale(1280, 720, 1, 0.5)).toBe(1)
   })
+  test('des images à 200 ms pendant un mouvement déclenchent le réglage sans confondre une pause', () => {
+    const clock = screen(5)
+    let active = true
+    const values: number[] = []
+    const loop = renderLoop((_, quality) => {
+      values.push(quality)
+      return active
+    }, clock.host)
+    loop.request()
+    clock.step(9)
+    expect(values.slice(0, 4)).toEqual([1, 1, 1, 1])
+    expect(values[4]).toBe(0.75)
+    expect(values[8]).toBe(0.5)
+    loop.cancel()
+    active = false
+    for (const rate of [5, 10, 30]) {
+      const paused = screen(rate)
+      const idle = renderLoop((_, quality) => {
+        expect(quality).toBe(1)
+        return active
+      }, paused.host)
+      for (let n = 0; n < 3 * rate; n++) {
+        idle.request()
+        paused.step(1)
+        expect(paused.pending()).toBe(0)
+      }
+    }
+  })
+
+  test('le budget tactile réduit le nombre de pixels et allège seulement le relief lointain', () => {
+    for (const [w, h] of [
+      [390, 844],
+      [900, 390],
+      [430, 932],
+      [1280, 920],
+    ]) {
+      const scale = renderScale(w, h, 3, 1, mobileWalkBudget)
+      expect(scale).toBeLessThanOrEqual(1.5)
+      expect(scale * scale * w * h).toBeLessThanOrEqual(780001)
+      expect(renderScale(w, h, 3, 0.5, mobileWalkBudget)).toBeLessThan(scale)
+    }
+    const full = terrainGeometry(265, 180)
+    const compact = terrainGeometry(265, 180, true)
+    try {
+      full.computeBoundingBox()
+      compact.computeBoundingBox()
+      for (const edge of ['min', 'max'] as const) {
+        expect(compact.boundingBox![edge].x).toBe(full.boundingBox![edge].x)
+        expect(compact.boundingBox![edge].z).toBe(full.boundingBox![edge].z)
+      }
+      expect(compact.index!.count).toBeLessThan(full.index!.count * 0.3)
+      expect(compact.index!.array.every((n) => n < compact.attributes.position.count)).toBe(true)
+    } finally {
+      compact.dispose()
+      full.dispose()
+    }
+  })
+
   test('la résolution du calque reste bornée sur écrans à haute densité', () => {
     expect(renderScale(390, 590, 4)).toBe(2)
     expect(renderScale(1280, 720, 1)).toBe(1)

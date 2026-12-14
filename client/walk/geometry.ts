@@ -34,7 +34,7 @@ export function approachStreets(walk: Walk, material?: MeshBasicMaterial) {
     const a = place(x, z, angle),
       b = place(u, v, angle)
     g.strip(a, b, -4.05, -0.314, 4.05, -0.314, '#d7d4ca')
-    g.strip(a, b, -2.8, -0.304, 2.8, -0.304, '#9b9faa', 1, 1, 'asphalt')
+    g.strip(a, b, -2.8, -0.304, 2.8, -0.304, '#8a8e97')
   }
   for (const [x, z, u, v] of network.paths) {
     const angle = (Math.atan2(u - x, z - v) * 180) / Math.PI

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { Raycaster, Vector3 } from 'three'
+import { type Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three'
 import { bearing, distance, move, track, turnAngle } from '../shared/geo'
 import { walkCourse, walkProgress, walkReading } from '../shared/walking'
 import type { Coord, Walk } from '../shared/types'
@@ -23,6 +23,7 @@ import {
   stepHeading,
 } from '../client/walk/course'
 import { approachStreets, footClearance, ribbonGeometry } from '../client/walk/geometry'
+import { positionWalker } from '../client/walk/world'
 import { localWalk } from '../server/foot'
 import { morning, station, tt } from './network'
 
@@ -43,6 +44,35 @@ const course = walkCourse(walk)
 const fix = (coord: Coord, accuracy = 4) => ({ coord, accuracy, time: morning })
 
 describe('Navigation piétonne à hauteur des yeux', () => {
+  test('tourner le téléphone ou incliner la vue ne place jamais la caméra sous la route', () => {
+    const view = { ...course, door: undefined }
+    const eye = new PerspectiveCamera(88, 390 / 844, 0.28, 400)
+    const direction = new Vector3()
+    for (const [width, height, fov] of [
+      [390, 844, 88],
+      [844, 390, 57],
+      [320, 568, 84],
+    ]) {
+      eye.aspect = width / height
+      eye.fov = fov
+      eye.updateProjectionMatrix()
+      for (const offset of [2, 99, 101, 187]) {
+        const [x, z] = location(view.path.at(offset))
+        for (const heading of [-360, 0, 90, 180, 270, 359, 1082]) {
+          for (const tilt of [-0.96, 0, 0.68]) {
+            positionWalker(eye, view, offset, 0, tilt, heading)
+            expect(eye.position.toArray()).toEqual([x, 1.46, z])
+            eye.getWorldDirection(direction)
+            const facing = (Math.atan2(direction.x, -direction.z) * 180) / Math.PI
+            expect(turnAngle(heading, facing)).toBeCloseTo(0, 5)
+            const lowerEdge = new Vector3(0, -1, 0).unproject(eye).sub(eye.position)
+            expect(lowerEdge.x * direction.x + lowerEdge.z * direction.z).toBeGreaterThan(0)
+          }
+        }
+      }
+    }
+  })
+
   test('la consigne, la voix, les mètres et la caméra utilisent le même virage', () => {
     const reading = walkCue(course, 70, 'Destination')
     expect(reading.spoken).toBe('Dans 30 mètres, Tourne à droite sur Rue des Jardins')
@@ -183,6 +213,38 @@ describe('Navigation piétonne à hauteur des yeux', () => {
     } finally {
       square.geometry.dispose()
       ribbon.dispose()
+    }
+  })
+
+  test('les chaussées du boulevard Paul Janson se raccordent sans bandes ni bordure au milieu du carrefour', () => {
+    indexScene(scenery)
+    const city = neighborhood(() => false)
+    const blocks = [-4, 4].map((x) => city.build(city.key(x, -337), true))
+    const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0), 0, 2.1)
+    try {
+      // The approaches in two adjacent blocks overlap in the roundabout.
+      // A ray should see the same surface whichever triangle wins the depth test.
+      const shades = new Set<string>()
+      for (const [x, z] of [
+        [7, -335.8],
+        [5, -336.1],
+        [6.9, -330.95],
+      ]) {
+        ray.ray.origin.set(x, 1.46, z)
+        const hits = ray.intersectObjects<Mesh>(blocks, false)
+        expect(hits[0].point.y).toBeCloseTo(-0.235, 4)
+        const lanes = hits.filter((hit) => Math.abs(hit.point.y - hits[0].point.y) < 0.0001)
+        expect(lanes.length).toBeGreaterThan(1)
+        for (const { object, face } of lanes) {
+          const color = object.geometry.getAttribute('color')
+          for (const i of [face!.a, face!.b, face!.c]) {
+            shades.add(new Vector3().fromBufferAttribute(color, i).toArray().join(','))
+          }
+        }
+      }
+      expect(shades.size).toBe(1)
+    } finally {
+      for (const block of blocks) block.geometry.dispose()
     }
   })
 

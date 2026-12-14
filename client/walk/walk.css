@@ -17,6 +17,8 @@
   height: 100%;
 }
 .walking-street {
+  z-index: 0;
+  contain: paint;
   overflow: hidden;
   background:
     radial-gradient(ellipse 32% 5% at 20% 17%, #fff9, transparent),
@@ -109,6 +111,7 @@
 .walking-ui {
   z-index: 1;
   isolation: isolate;
+  overflow: clip;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
@@ -123,6 +126,7 @@
 .walking-ui :is(button, input, a),
 .walking-head,
 .walking-bottom {
+  z-index: 1;
   pointer-events: auto;
 }
 .walking-head,
@@ -290,6 +294,7 @@ button.walking-orientation {
 }
 .walking-tools {
   display: grid;
+  z-index: 1;
   gap: 10px;
   top: 0;
   right: 0;
@@ -305,6 +310,8 @@ button.walking-orientation {
   color: #1548c1;
 }
 .walking-inset {
+  contain: paint;
+  isolation: isolate;
   height: var(--inset-map);
   width: var(--inset-map);
   bottom: 0;
@@ -317,6 +324,7 @@ button.walking-orientation {
 }
 .walking-inset > svg:last-child {
   position: absolute;
+  z-index: 1;
   right: 0;
   bottom: 0;
   color: #283650;
@@ -337,17 +345,53 @@ button.walking-orientation {
   color: white;
   text-align: center;
 }
-.walking-plan {
+.walking-map-window {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+}
+.walking-plan,
+.walking-symbols {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   stroke-width: revert;
-  overflow: visible;
+  overflow: hidden;
+}
+.walking-map-window:not([data-overview]) > :is(canvas, svg) {
+  width: max(168cqw, 168cqh);
+  height: max(168cqw, 168cqh);
+  inset: 63% auto auto 50%;
+  translate: -50% -50%;
+}
+.walking-map-window:not([data-overview]) > .walking-plan {
+  will-change: transform;
+}
+.walking-symbols {
+  z-index: 1;
+}
+.walking-rotor {
+  transform: rotate(calc(-1 * var(--bearing, 0deg)));
+}
+.walking-upright {
+  transform: rotate(var(--bearing, 0deg));
 }
 
 .walking-overview {
   position: absolute;
   inset: 30px calc(var(--button) - 7px) 22px;
-  z-index: -1;
+  z-index: 0;
+  contain: paint;
+  overflow: hidden;
+  pointer-events: none;
+}
+.walking-mode,
+.walking-current {
+  z-index: 1;
 }
 .walking-north {
   left: 10px;
@@ -723,18 +767,20 @@ button.walking-orientation {
 }
 
 .walking-overview[data-follow] {
+  position: fixed;
   inset: 0;
 }
-.walking-overview[data-follow] .walking-plan {
-  transform: perspective(850px) rotateX(32deg);
-  transform-origin: 50% 62%;
+.walking-overview[data-follow] .walking-map-window {
+  inset: -13%;
+  transform: perspective(max(1200px, 185vh)) rotateX(26deg);
+  transform-origin: 50% 57%;
+}
+.walking-overview[data-follow] .walking-map-window > :is(canvas, svg) {
+  width: max(146cqw, 146cqh);
+  height: max(146cqw, 146cqh);
+  top: 57%;
 }
 .walking-ui[data-map] {
   touch-action: none;
   overflow: hidden;
-}
-@media (orientation: landscape) and (max-height: 580px) {
-  .walking-overview[data-follow] {
-    inset: 0 12% 18%;
-  }
 }

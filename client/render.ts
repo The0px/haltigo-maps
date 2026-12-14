@@ -1,3 +1,5 @@
+const defaultBudget = { pixels: 2300000, maxRatio: 2, minRatio: 1 }
+
 // Bound the backing buffer on high-density screens, both in the cab and
 // on the moving, transparent vehicle layer. Keep the static map sharp.
 export function renderScale(
@@ -5,9 +7,10 @@ export function renderScale(
   height: number,
   ratio = window.devicePixelRatio,
   quality = 1,
+  budget = defaultBudget,
 ) {
-  const full = Math.min(ratio, 2, Math.sqrt(2300000 / (width * height)))
-  return Math.min(full, Math.max(1, full * quality))
+  const full = Math.min(ratio, budget.maxRatio, Math.sqrt(budget.pixels / (width * height)))
+  return Math.min(full, Math.max(budget.minRatio, full * quality))
 }
 
 // Three restores GPU resources on its original canvas. Stop drawing until
@@ -40,10 +43,19 @@ export class RenderQuality {
   private previous = -Infinity
   private frames = 0
   private good = 0
+  private slow = 0
   private quality = 1
 
-  sample(now: number) {
-    if (now - this.previous > 150) {
+  sample(now: number, continuous = now - this.previous <= 150) {
+    const gap = now - this.previous
+    // At 5 fps every frame used to look like a pause. Only react quickly
+    // when several consecutive requested frames actually arrive late.
+    this.slow = continuous && gap > 44 ? this.slow + 1 : 0
+    if (this.slow >= 4) {
+      this.quality = Math.max(0.5, this.quality - 0.25)
+      this.start = now
+      this.frames = this.good = this.slow = 0
+    } else if (!continuous || gap > 150) {
       this.start = now
       this.frames = this.good = 0
     } else {
@@ -98,7 +110,7 @@ export function renderLoop(
     // timestamp fluctuation must not turn a pair of 16 ms frames into 25 + 8.
     const late = now - due
     if (late < -3) return request()
-    if (!paint(now, quality.sample(now))) {
+    if (!paint(now, quality.sample(now, due !== 0))) {
       due = 0
       return
     }

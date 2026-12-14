@@ -66,14 +66,14 @@ export function useWalkPath(
 }
 
 export function useWalkPosition(course: WalkCourse, measured: number | undefined, accuracy: number) {
-  const [last, remember] = useState({ course, offset: measured })
+  const last = useRef({ course, offset: measured })
   const offset =
-    last.course !== course || measured === course.path.total
+    last.current.course !== course || measured === course.path.total
       ? measured
-      : stableOffset(last.offset, measured, accuracy)
+      : stableOffset(last.current.offset, measured, accuracy)
   useLayoutEffect(() => {
-    if (last.offset !== offset || last.course !== course) remember({ course, offset })
-  }, [last, course, offset])
+    last.current = { course, offset }
+  }, [course, offset])
   return offset
 }
 
@@ -118,9 +118,10 @@ export function useWalkMotion(
     setMotion((old) => (reset ? stopped(measured) : followFix(old, measured, now, reduced)))
     if (reset) setPosition(measured ?? 0)
   }, [course, live, measured, reduced])
-  // The actual scene runs on the display clock. Only refresh the text,
-  // slider and inset a few times per second while motion is in progress.
+  // Live instructions already use the last GPS fix. Only the preview needs
+  // a timer for its slider and text while WebGL interpolates the walk.
   useEffect(() => {
+    if (live) return
     if (!motion.ms) {
       setPosition(motion.to)
       return
@@ -132,7 +133,7 @@ export function useWalkMotion(
       if (now >= motion.start + motion.ms) setMotion(stopped(next))
     }
     const pauseOnHide = () => {
-      if (document.hidden && !live) setMotion(stopped(sampleMotion(motion, performance.now())))
+      if (document.hidden) setMotion(stopped(sampleMotion(motion, performance.now())))
     }
     const id = setInterval(tick, 125)
     document.addEventListener('visibilitychange', pauseOnHide)
@@ -157,7 +158,7 @@ export function useWalkMotion(
     if (playing) setMotion(playWalk(course, sampleMotion(motion, now), next, now))
     setRate(next)
   }
-  return { motion, position, playing, rate, seek, play, speed }
+  return { motion, position: live ? motion.to : position, playing, rate, seek, play, speed }
 }
 
 export function useWalkVoice(course: WalkCourse, cue: WalkCue, ready: boolean) {

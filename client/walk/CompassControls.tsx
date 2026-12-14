@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Compass, Navigation2, RotateCcw, Smartphone } from 'lucide-react'
 import { turnAngle } from '../../shared/geo'
-import { pathAlignment, watchCompass, type Alignment, type CompassReading } from './compass'
+import { pathAlignment, WalkBearing, watchCompass, type Alignment, type CompassReading } from './compass'
 
 type CompassAccess = { requestPermission?: (absolute?: boolean) => Promise<string> }
 
@@ -13,7 +13,9 @@ export function useWalkCompass(live: boolean, preferred: boolean, ready: boolean
   const [choice, select] = useState<boolean>()
   const [access, setAccess] = useState<'initial' | 'asking' | 'denied' | 'granted'>('initial')
   const [attempt, retry] = useState(0)
-  const [reading, setReading] = useState<CompassReading>({ status: 'waiting' })
+  const [reading, setReading] = useState<{ status: CompassReading['status']; bearing?: WalkBearing }>({
+    status: 'waiting',
+  })
   // No sensor access in a preview unless the rider explicitly requests it.
   const selected = choice ?? (live && preferred && touch && !!api)
   const needsTap = !!api?.requestPermission && access !== 'granted'
@@ -23,7 +25,12 @@ export function useWalkCompass(live: boolean, preferred: boolean, ready: boolean
       setReading({ status: 'waiting' })
       return
     }
-    return watchCompass(setReading, reduced)
+    let bearing: WalkBearing | undefined
+    return watchCompass(({ status, motion }) => {
+      if (motion && bearing) return bearing.move(motion)
+      bearing = motion && new WalkBearing(motion)
+      setReading({ status, bearing })
+    }, reduced)
   }, [listen, attempt, reduced])
   const status = !selected
     ? 'off'
@@ -58,15 +65,23 @@ export function useWalkCompass(live: boolean, preferred: boolean, ready: boolean
     visible: !!api || touch,
     status,
     pressed,
-    motion: listen ? reading.motion : undefined,
+    bearing: listen ? reading.bearing : undefined,
     toggle: () => void toggle(),
   }
 }
 type Control = ReturnType<typeof useWalkCompass>
 
 export function CompassButton({ compass }: { compass: Control }) {
+  const needle = useRef<SVGSVGElement>(null)
+  const { status, bearing, pressed, toggle } = compass
+  useLayoutEffect(
+    () =>
+      bearing?.listen((angle) => {
+        if (needle.current) needle.current.style.transform = 'rotate(' + -angle + 'deg)'
+      }),
+    [bearing],
+  )
   if (!compass.visible) return null
-  const { status, motion, pressed, toggle } = compass
   const retry = status === 'unavailable' || status === 'denied'
   const label = pressed
     ? 'Désactiver la boussole'
@@ -84,14 +99,19 @@ export function CompassButton({ compass }: { compass: Control }) {
       disabled={status === 'asking'}
       onClick={toggle}
     >
-      {motion ? (
-        <svg className="walking-compass" viewBox="0 0 32 32" width={32} height={32} aria-hidden="true">
+      {bearing ? (
+        <svg
+          ref={needle}
+          className="walking-compass"
+          viewBox="0 0 32 32"
+          width={32}
+          height={32}
+          aria-hidden="true"
+        >
           <circle cx="16" cy="16" r="15" fill="white" />
-          <g transform={'rotate(' + -motion.to + ' 16 16)'}>
-            <path d="M16 3 21 16H11Z" fill="#db3543" />
-            <path d="M16 29 21 16H11Z" fill="#243d64" />
-            <circle cx="16" cy="16" r="2" fill="white" />
-          </g>
+          <path d="M16 3 21 16H11Z" fill="#db3543" />
+          <path d="M16 29 21 16H11Z" fill="#243d64" />
+          <circle cx="16" cy="16" r="2" fill="white" />
         </svg>
       ) : retry ? (
         <RotateCcw size={21} />
@@ -129,26 +149,26 @@ export function CompassGuide({
   free: boolean
   entrance: boolean
 }) {
-  const { motion, status } = compass
-  const previous = useRef<Alignment>(undefined)
-  const angle = motion ? turnAngle(motion.to, route) : 0
-  const hint = pathAlignment(angle, previous.current)
+  const { bearing, status } = compass
+  const arrow = useRef<SVGSVGElement>(null)
+  const [hint, setHint] = useState(() => pathAlignment(turnAngle(bearing?.angle ?? route, route)))
   useLayoutEffect(() => {
-    previous.current = motion ? hint : undefined
-  }, [hint, motion])
-  if (motion)
+    if (free) return
+    return bearing?.listen((heading) => {
+      const angle = turnAngle(heading, route)
+      if (arrow.current) arrow.current.style.transform = 'rotate(' + angle + 'deg)'
+      const next = pathAlignment(angle, hint)
+      if (next !== hint) setHint(next)
+    })
+  }, [bearing, route, free, hint])
+  if (bearing)
     return (
       <div className="walking-orientation" data-aligned={(hint === 'ahead' && !free) || undefined}>
         {free ? (
           <Smartphone size={17} />
         ) : (
           <span className="walking-bearing">
-            <Navigation2
-              size={17}
-              aria-hidden
-              fill="currentColor"
-              style={{ transform: 'rotate(' + angle + 'deg)' }}
-            />
+            <Navigation2 ref={arrow} size={17} aria-hidden fill="currentColor" />
           </span>
         )}
         <span role="status">

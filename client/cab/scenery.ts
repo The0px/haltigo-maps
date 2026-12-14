@@ -125,7 +125,12 @@ function avenue(g: Batch, path: number[], kind: Kind) {
     water = kind === 'river',
     half = major ? 5 : water ? 13 : 2.9
   const y = water ? -0.32 : major ? -0.235 : -0.27
-  let before: number[] = []
+  // Neighbouring road outlines overlap at junctions. Give every face on a
+  // common plane the same finish so a new viewing angle cannot reveal a
+  // different texture or gradient. Keep the kerb below intersecting lanes.
+  const shade = water ? '#56b6d2' : major ? '#797f8b' : '#868b94'
+  const kerb = -0.282
+  let before: [Vec, Vec] | undefined
   for (let i = 2; i < path.length; i += 2) {
     const x = path[i - 2],
       z = path[i - 1]
@@ -136,27 +141,21 @@ function avenue(g: Batch, path: number[], kind: Kind) {
     const a = dz / d,
       b = -dx / d
     const p = (u: number, v: number, h = y): Vec => [x + a * u + dx * v, h, z + b * u + dz * v]
-    const shade = water ? '#56b6d2' : major ? '#8c929d' : '#9a9ea6'
-    g.quad(
-      p(-half, 0),
-      p(half, 0),
-      p(half, 1),
-      p(-half, 1),
-      shade,
-      0.96,
-      1.08,
-      water ? undefined : 'asphalt',
-    )
-    if (before.length)
-      g.quad([before[0], y, before[1]], [before[2], y, before[3]], p(half, 0), p(-half, 0), shade)
-    before = [path[i] - a * half, path[i + 1] - b * half, path[i] + a * half, path[i + 1] + b * half]
+    const left = p(-half, 0),
+      right = p(half, 0)
+    if (before) {
+      g.triangle(before[0], [x, y, z], left, shade)
+      g.triangle(before[1], [x, y, z], right, shade)
+    }
+    before = [p(-half, 1), p(half, 1)]
+    g.quad(left, right, before[1], before[0], shade)
     if (major)
-      for (const edge of [half - 0.24, -half + 0.24])
+      for (const side of [-1, 1])
         g.quad(
-          p(edge, 0, y + 0.016),
-          p(edge + 0.12, 0, y + 0.016),
-          p(edge + 0.12, 1, y + 0.016),
-          p(edge, 1, y + 0.016),
+          p(side * (half - 0.1), 0, kerb),
+          p(side * (half + 0.12), 0, kerb),
+          p(side * (half + 0.12), 1, kerb),
+          p(side * (half - 0.1), 1, kerb),
           '#eee8d7',
         )
   }

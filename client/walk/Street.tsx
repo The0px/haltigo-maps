@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { Step } from '../../shared/types'
 import { viewport, type ViewFailure } from '../city/viewport'
+import type { WalkBearing } from './compass'
 import { sampleMotion, stepHeading, type Motion, type StreetCourse } from './course'
 import type { walkWorld } from './world'
 
@@ -38,7 +39,7 @@ export function DirectionIcon({ step, size }: { step?: Step; size: number }) {
 type Props = {
   course: StreetCourse
   motion: Motion
-  compass?: Motion
+  compass?: WalkBearing
   turned: boolean
   turn: (turned: boolean) => void
   step?: Step
@@ -68,6 +69,9 @@ export function Street({
   const [loading, setLoading] = useState(true)
   const view = useRef<ReturnType<typeof viewport<ReturnType<typeof walkWorld>>>>(undefined)
   useLayoutEffect(() => {
+    if (active) return compass?.wake(() => view.current?.request())
+  }, [active, compass])
+  useLayoutEffect(() => {
     if (!!compass !== !!state.current.compass) view.current?.look.center()
     state.current = { active, motion, compass }
     view.current?.show(active)
@@ -89,19 +93,15 @@ export function Street({
           (request) => walkWorld(element, course, marker, request, () => partial(true)),
           (world, now, quality, look) => {
             const { motion: movement, compass } = state.current
-            const heading = compass && sampleMotion(compass, now)
+            const rotating = compass?.advance(now)
             const loading = world.draw(
               sampleMotion(movement, now),
               quality,
               look.yaw,
               look.tilt,
-              heading,
+              compass?.angle,
             )
-            return (
-              loading ||
-              now < movement.start + movement.ms ||
-              (!!compass && now < compass.start + compass.ms)
-            )
+            return loading || now < movement.start + movement.ms || !!rotating
           },
         )
         view.current?.show(state.current.active)

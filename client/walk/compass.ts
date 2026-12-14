@@ -62,12 +62,50 @@ export function compassMotion(
 ) {
   if (!previous) return stopped(heading)
   const change = turnAngle(previous.to, heading)
-  // Ignore hand tremor and magnetometer jitter while standing still.
-  if (Math.abs(change) < 1.5) return previous
+  // Keep the phone still at rest, but do not staircase a slow, steady pan.
+  const moving = now < previous.start + previous.ms && Math.abs(previous.to - previous.from) > 2.5
+  if (Math.abs(change) < (moving ? 0.6 : 1.5)) return previous
   const from = sampleMotion(previous, now)
   const delta = turnAngle(from, heading)
   const to = from + delta
-  return reduced ? stopped(to) : { from, to, start: now, ms: clamp(125 - Math.abs(delta) * 3, 50, 115) }
+  return reduced ? stopped(to) : { from, to, start: now, ms: clamp(88 - Math.abs(delta) * 2, 45, 85) }
+}
+
+// Sensor events only replace the target and wake the active view. The camera,
+// the map and both arrows all consume the same interpolated angle per frame.
+export class WalkBearing {
+  private readonly paints = new Set<(degrees: number) => void>()
+  private readonly requests = new Set<() => void>()
+  angle: number
+  constructor(private motion: Motion) {
+    this.angle = motion.from
+  }
+  move(next: Motion) {
+    this.motion = next
+    for (const request of this.requests) request()
+  }
+  wake(request: () => void) {
+    this.requests.add(request)
+    request()
+    return () => {
+      this.requests.delete(request)
+    }
+  }
+  listen(paint: (degrees: number) => void) {
+    this.paints.add(paint)
+    paint(this.angle)
+    return () => {
+      this.paints.delete(paint)
+    }
+  }
+  advance(now: number) {
+    const angle = sampleMotion(this.motion, now)
+    if (angle !== this.angle) {
+      this.angle = angle
+      for (const paint of this.paints) paint(angle)
+    }
+    return now < this.motion.start + this.motion.ms
+  }
 }
 
 export type Alignment = 'ahead' | 'left' | 'right' | 'behind'
@@ -107,15 +145,19 @@ export function watchCompass(
   let latest: Orientation | undefined
   let motion: Motion | undefined
   let status: CompassReading['status'] | undefined
-  let watchdog: number | undefined, pending: number | undefined
+  let watchdog: number | undefined, pending: number | undefined, lost: number | undefined
   let lastReading = 0,
     published = -Infinity
   const screen = host.screen.orientation
-  function reset(next: Exclude<CompassReading['status'], 'active'>) {
+  function clearReading() {
     host.clearTimeout(pending)
-    pending = undefined
+    host.clearTimeout(lost)
+    pending = lost = undefined
     latest = motion = undefined
     published = -Infinity
+  }
+  function reset(next: Exclude<CompassReading['status'], 'active'>) {
+    clearReading()
     if (next !== status) update({ status: next })
     status = next
   }
@@ -123,7 +165,17 @@ export function watchCompass(
     pending = undefined
     if (!latest || host.document.hidden) return
     const heading = phoneHeading(latest, screen?.angle ?? host.orientation ?? 0)
-    if (heading == null) return reset('weak')
+    if (heading == null) {
+      // Some phones send a null fix between two valid ones while tilting.
+      // Do not jump to the route and back for one dropped sample.
+      if (!motion) return reset('weak')
+      if (lost == null) lost = host.setTimeout(() => reset('weak'), 200)
+      return
+    }
+    if (lost != null) {
+      host.clearTimeout(lost)
+      lost = undefined
+    }
     const now = clock()
     const next = compassMotion(motion, heading, now, reduced)
     if (next === motion) return
@@ -139,7 +191,7 @@ export function watchCompass(
     latest = sample
     lastReading = clock()
     if (pending != null) return
-    const delay = 50 - (lastReading - published)
+    const delay = 34 - (lastReading - published)
     if (delay > 0) pending = host.setTimeout(publish, delay)
     else publish()
   }
@@ -152,9 +204,8 @@ export function watchCompass(
     host.removeEventListener('deviceorientation', read)
     screen?.removeEventListener('change', rotate)
     host.clearInterval(watchdog)
-    host.clearTimeout(pending)
-    watchdog = pending = undefined
-    latest = motion = undefined
+    watchdog = undefined
+    clearReading()
   }
   function start() {
     stop()

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { move, turnAngle } from '../shared/geo'
 import { walkCourse } from '../shared/walking'
 import {
+  WalkBearing,
   compassMotion,
   pathAlignment,
   phoneHeading,
@@ -81,6 +82,39 @@ describe('Cap de la marche à pied', () => {
 })
 
 describe('Orientation du guidage à pied', () => {
+  test('la vue, le plan et les flèches partagent le cap du même dessin, même en passant le nord', () => {
+    const start = stopped(359)
+    const bearing = new WalkBearing(start)
+    const map: number[] = [],
+      arrows: number[] = []
+    let frames = 0
+    const detachMap = bearing.listen((angle) => map.push(angle))
+    const detachArrows = bearing.listen((angle) => arrows.push(angle))
+    const detachView = bearing.wake(() => frames++)
+    const move = compassMotion(start, 5, 0, false)
+    bearing.move(move)
+    expect(map).toEqual([359])
+    expect(frames).toBe(2)
+    expect(bearing.advance(move.ms / 2)).toBe(true)
+    expect(bearing.angle).toBeCloseTo(362)
+    expect(bearing.advance(move.ms)).toBe(false)
+    expect(bearing.angle).toBe(365)
+    bearing.advance(200)
+    expect(map).toEqual([359, 362, 365])
+    expect(arrows).toEqual(map)
+    detachMap()
+    detachView()
+    bearing.move(stopped(270))
+    expect(frames).toBe(2)
+    const detachPlan = bearing.wake(() => frames++)
+    expect(frames).toBe(3)
+    expect(bearing.advance(300)).toBe(false)
+    expect(arrows.at(-1)).toBe(270)
+    expect(map.at(-1)).toBe(365)
+    detachPlan()
+    detachArrows()
+  })
+
   test('le plan suit le téléphone, la vue d’ensemble garde le nord et le trajet reste le même', () => {
     const start: [number, number] = [4.444609, 50.411324]
     const end = move(start, 0, 100)
@@ -95,17 +129,27 @@ describe('Orientation du guidage à pied', () => {
     })
     const map = (overview: boolean, compass?: number, following = false) =>
       renderToStaticMarkup(
-        createElement(WalkMap, { course, offset: 25, located: true, overview, compass, following }),
+        createElement(WalkMap, {
+          course,
+          offset: 25,
+          located: true,
+          overview,
+          compass: compass == null ? undefined : new WalkBearing(stopped(compass)),
+          following,
+        }),
       )
     const route = map(false)
-    expect(route).toContain('rotate(0) translate(')
+    expect(route).toContain('rotate(0deg)')
+    expect(route).toContain('width="352" height="352"')
+    expect(map(false, 90, true)).toContain('width="1364" height="1364"')
     const overview = map(true, 90)
-    expect(overview).not.toContain('rotate(-90)')
-    expect(overview).toContain('rotate(90) scale(')
+    expect(overview).not.toContain('<canvas')
+    expect(overview).not.toContain('rotate(-90deg)')
+    expect(overview).toContain('walking-upright')
     for (const following of [false, true]) {
       const oriented = map(false, 90, following)
-      expect(oriented).toContain('rotate(-90) translate(')
-      expect(oriented).toContain('rotate(90) scale(')
+      expect(oriented).toContain('rotate(-90deg)')
+      expect(oriented).toContain('walking-rotor')
       expect(oriented.match(/<polyline points="[^"]+"/g)).toEqual(
         route.match(/<polyline points="[^"]+"/g),
       )
@@ -120,7 +164,7 @@ describe('Orientation du guidage à pied', () => {
             visible: true,
             status: 'active',
             pressed: true,
-            motion: stopped(90),
+            bearing: new WalkBearing(stopped(90)),
             toggle: () => undefined,
           },
           route,
@@ -228,9 +272,36 @@ describe('Cycle de vie de la boussole', () => {
     expect(phone.last().motion?.to).toBe(180)
     phone.advance(100)
     phone.event({ ...sample(0), alpha: null })
+    phone.advance(201)
     expect(phone.last()).toEqual({ status: 'weak' })
     phone.event(sample(0))
     expect(phone.last().motion?.to).toBe(0)
+    phone.close()
+  })
+
+  test('une mesure invalide isolée ne fait pas pivoter la vue et une perte prolongée libère le cap', () => {
+    const phone = compassPhone()
+    phone.event(sample(90))
+    phone.advance(75)
+    phone.event({ ...sample(0), gamma: null })
+    phone.advance(80)
+    phone.event(sample(88))
+    phone.advance(210)
+    expect(phone.log.map((r) => r.status)).toEqual(['waiting', 'active', 'active'])
+    expect(phone.last().motion?.to).toBe(272)
+    for (let i = 0; i < 6; i++) {
+      phone.event(sample(0, 180))
+      phone.advance(40)
+    }
+    expect(phone.last().status).toBe('weak')
+    phone.event(sample(145))
+    expect(phone.last().motion?.to).toBe(215)
+    phone.advance(40)
+    phone.event(sample(0, 180))
+    phone.hide(true)
+    expect(phone.timers.size).toBe(0)
+    phone.advance(500)
+    expect(phone.last().status).toBe('hidden')
     phone.close()
   })
 
