@@ -38,6 +38,9 @@ export function DirectionIcon({ step, size }: { step?: Step; size: number }) {
 type Props = {
   course: StreetCourse
   motion: Motion
+  compass?: Motion
+  turned: boolean
+  turn: (turned: boolean) => void
   step?: Step
   active: boolean
   ready: boolean
@@ -46,17 +49,29 @@ type Props = {
   partial: (value: boolean) => void
 }
 
-export function Street({ course, motion, step, active, ready, reduced, failure, partial }: Props) {
+export function Street({
+  course,
+  motion,
+  compass,
+  turned,
+  turn,
+  step,
+  active,
+  ready,
+  reduced,
+  failure,
+  partial,
+}: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const sign = useRef<HTMLDivElement>(null)
-  const state = useRef({ active, motion })
-  const [turned, turn] = useState(false)
+  const state = useRef({ active, motion, compass })
   const [loading, setLoading] = useState(true)
   const view = useRef<ReturnType<typeof viewport<ReturnType<typeof walkWorld>>>>(undefined)
   useLayoutEffect(() => {
-    state.current = { active, motion }
+    if (!!compass !== !!state.current.compass) view.current?.look.center()
+    state.current = { active, motion, compass }
     view.current?.show(active)
-  }, [active, motion])
+  }, [active, motion, compass])
   useLayoutEffect(() => {
     const element = canvas.current!,
       marker = sign.current!
@@ -73,9 +88,20 @@ export function Street({ course, motion, step, active, ready, reduced, failure, 
           failure,
           (request) => walkWorld(element, course, marker, request, () => partial(true)),
           (world, now, quality, look) => {
-            const movement = state.current.motion
-            const loading = world.draw(sampleMotion(movement, now), quality, look.yaw, look.tilt)
-            return loading || now < movement.start + movement.ms
+            const { motion: movement, compass } = state.current
+            const heading = compass && sampleMotion(compass, now)
+            const loading = world.draw(
+              sampleMotion(movement, now),
+              quality,
+              look.yaw,
+              look.tilt,
+              heading,
+            )
+            return (
+              loading ||
+              now < movement.start + movement.ms ||
+              (!!compass && now < compass.start + compass.ms)
+            )
           },
         )
         view.current?.show(state.current.active)
@@ -89,7 +115,7 @@ export function Street({ course, motion, step, active, ready, reduced, failure, 
       view.current?.dispose()
       view.current = undefined
     }
-  }, [course, reduced, failure, partial])
+  }, [course, reduced, failure, partial, turn])
   return (
     <div className="walking-street" aria-hidden={!active || undefined} inert={!active}>
       <canvas

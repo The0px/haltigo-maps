@@ -220,10 +220,11 @@ export function About({ tt, now, back, offline, polling }: InfoProps & { polling
           . Les fonds de carte sont chargés auprès d’OpenFreeMap.
         </p>
         <p>
-          Le suivi GPS et l’analyse des capteurs de mouvement se font sur ton appareil, uniquement
-          pendant le suivi personnel avec MyTEC visible. MyTEC ne conserve aucune trace GPS ni mesure des
-          capteurs. En cas de perte de signal, la progression calculée sur les rails reste une
-          estimation. Tes stations favorites et tes paramètres restent dans ce navigateur.
+          Le suivi GPS et l’analyse des mouvements se font sur ton appareil avec MyTEC visible. La
+          boussole à pied fonctionne aussi en aperçu si tu l’actives. Le cap reste sur ton téléphone.
+          MyTEC ne conserve aucune trace GPS ni mesure des capteurs. En cas de perte de signal, la
+          progression calculée sur les rails reste une estimation. Tes stations favorites et tes
+          paramètres restent dans ce navigateur.
         </p>
         <p>
           Les annonces françaises de MyTEC utilisent une piste audio commune à tout le réseau, générée

@@ -219,13 +219,51 @@
   font-weight: 700;
   color: var(--yellow);
 }
-.walking-after {
+.walking-after,
+.walking-orientation {
   background: #004c41;
   gap: 10px;
   padding: 8px 20px;
   color: white;
   font-size: 13px;
   font-weight: 600;
+}
+.walking-orientation {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 17px;
+  background: #203653;
+  font-size: 14px;
+}
+.walking-orientation[data-aligned] {
+  background: #004c41;
+}
+button.walking-orientation {
+  min-height: 46px;
+  color: var(--yellow);
+}
+.walking-sensor {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 550;
+  opacity: 0.84;
+}
+.walking-bearing {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  background: #fff;
+  color: #1554e2;
+}
+.walking-orientation[data-aligned] .walking-bearing {
+  color: var(--guide);
+}
+.walking-compass {
+  stroke: none;
 }
 .walking-middle {
   position: relative;
@@ -561,6 +599,15 @@
   .walking-after {
     display: none;
   }
+  .walking-orientation {
+    font-size: 13px;
+    padding: 4px 11px;
+    min-height: 34px;
+    gap: 7px;
+  }
+  .walking-tools {
+    gap: 6px;
+  }
   .walking-dock {
     padding: 11px 14px;
   }
@@ -593,6 +640,9 @@
   .walking-mode {
     height: 29px;
     font-size: 12px;
+  }
+  .walking-sensor {
+    display: none;
   }
   .walking-current {
     display: none;

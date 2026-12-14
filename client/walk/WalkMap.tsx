@@ -112,6 +112,7 @@ export function WalkMap({
   overview,
   located,
   following = false,
+  compass,
   origin,
   goal,
 }: {
@@ -122,6 +123,7 @@ export function WalkMap({
   overview: boolean
   located: boolean
   following?: boolean
+  compass?: number
 }) {
   const plan = useMemo(() => layout(course, origin, goal), [course, origin, goal])
   const { path } = course
@@ -130,7 +132,7 @@ export function WalkMap({
   const [endX, endZ] = location(path.at(path.total))
   const [px, pz] = location(origin ?? path.at(0))
   const [a, b] = location(path.at(0))
-  const heading = walkHeading(path, offset)
+  const heading = compass ?? walkHeading(path, offset)
   const unit = overview ? plan.unit : following ? 0.96 : 1
   const side = Math.max(15, unit * 8)
   const drawn = clamp(offset, 0, path.total)
@@ -212,6 +214,9 @@ export function WalkMap({
         </g>
         {located && (
           <g transform={'translate(' + x + ' ' + z + ') rotate(' + heading + ') scale(' + unit + ')'}>
+            {compass != null && (
+              <path d="M0 0 L-17 -26 A31 31 0 0 1 17 -26Z" fill="#175fff" fillOpacity={0.24} />
+            )}
             <circle r={overview ? 13 : 11} fill="#155dff" fillOpacity={0.17} />
             <path d="M0 -10 L7 7 L0 4 L-7 7Z" stroke="#fff" strokeWidth={2} fill="#1453e4" />
           </g>

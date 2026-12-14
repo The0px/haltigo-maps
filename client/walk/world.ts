@@ -53,7 +53,7 @@ export function walkWorld(
     camera.fov = clamp(99 - 28 * camera.aspect, 57, 90)
     camera.updateProjectionMatrix()
   }
-  function draw(offset: number, quality: number, yaw: number, tilt: number) {
+  function draw(offset: number, quality: number, yaw: number, tilt: number, phoneHeading?: number) {
     if (!width || !height) return false
     const scale = renderScale(width, height, window.devicePixelRatio, quality)
     if (ratio !== scale) {
@@ -62,7 +62,7 @@ export function walkWorld(
     }
     const { point, angle, pitch } = walkView(course, offset)
     const [x, z] = location(point)
-    const compass = (angle * Math.PI) / 180
+    const compass = ((phoneHeading ?? angle) * Math.PI) / 180
     camera.position.set(x, 1.46, z)
     camera.rotation.set(tilt - ((camera.fov * Math.PI) / 180) * pitch, yaw - compass, 0, 'YXZ')
     ground.position.set(x, -0.43, z)

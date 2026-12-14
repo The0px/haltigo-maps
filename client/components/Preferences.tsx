@@ -5,6 +5,7 @@ import {
   BellRing,
   Box,
   Clock3,
+  Compass,
   Eye,
   Footprints,
   Map,
@@ -421,6 +422,13 @@ export function PreferencesModal({
                 onChange={(pace) => change({ pace })}
               />
               <MarginPicker margin={draft.margin} setMargin={(margin) => change({ margin })} />
+              <Switch
+                label="Boussole à pied"
+                icon={Compass}
+                active={draft.walkCompass}
+                toggle={() => change({ walkCompass: !draft.walkCompass })}
+                detail="En guidage GPS, orienter la vue et le plan selon la direction du téléphone."
+              />
             </div>
           </>
         )}

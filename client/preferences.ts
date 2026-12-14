@@ -25,6 +25,7 @@ export type Preferences = MapSettings &
     pace: WalkingPace
     autoPreview: boolean
     sensors: boolean
+    walkCompass: boolean
   }
 export const margins = [0, 60, 120, 180, 300]
 const paceLabels = { relaxed: 'Tranquille', normal: 'Normale', brisk: 'Rapide' }
@@ -53,6 +54,7 @@ export function preferencesFor(tt: Timetable, raw: unknown = {}): Preferences {
     pace: isWalkingPace(values.pace) ? values.pace : 'normal',
     autoPreview: values.autoPreview !== false,
     sensors: values.sensors !== false,
+    walkCompass: values.walkCompass !== false,
     threeD: values.threeD !== false,
     tunnelMode: values.tunnelMode !== false,
     stationLabels: values.stationLabels !== false,

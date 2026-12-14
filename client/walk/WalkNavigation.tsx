@@ -30,7 +30,8 @@ import { arrivalMargin } from '../components/JourneyTime'
 import { Modal, useModal } from '../components/Modal'
 import { useWakeLock } from '../location'
 import type { RouteState } from '../routing'
-import { nextStep, streetCourse, walkCue, type WalkPlan } from './course'
+import { nextStep, streetCourse, walkCue, walkView, type WalkPlan } from './course'
+import { CompassButton, CompassGuide, useWalkCompass } from './CompassControls'
 import { useWalkMotion, useWalkPath, useWalkVoice, useWalkBack, useWalkPosition } from './guidance'
 import { DirectionIcon, Street } from './Street'
 import { WalkMap } from './WalkMap'
@@ -45,6 +46,7 @@ type Props = {
   access: RouteState
   pace: WalkingPace
   keepAwake: boolean
+  autoCompass: boolean
   reduced: boolean
   start: () => void
   close: (keepTracking: boolean) => void
@@ -59,6 +61,7 @@ export function WalkNavigation({
   access,
   pace,
   keepAwake,
+  autoCompass,
   reduced,
   start,
   close,
@@ -78,6 +81,8 @@ export function WalkNavigation({
   const cue = walkCue(course, position, to)
   const done = ready && cue.done
   const voice = useWalkVoice(course, cue, ready)
+  const compass = useWalkCompass(live, autoCompass, ready, reduced)
+  const [turned, turn] = useState(false)
   const [display, setDisplay] = useState<'street' | 'overview' | 'follow'>('street')
   const [failure, setFailure] = useState<ViewFailure>()
   const [partial, setPartial] = useState(false)
@@ -133,6 +138,9 @@ export function WalkNavigation({
       <Street
         course={course}
         motion={player.motion}
+        compass={compass.motion}
+        turned={turned}
+        turn={turn}
         step={cue.next}
         active={!map}
         ready={ready}
@@ -199,10 +207,23 @@ export function WalkNavigation({
               <X size={21} />
             </button>
           </div>
-          {ready && !done && later && cue.next && cue.next.distance < 160 && (
-            <div className="walking-after">
-              Puis <DirectionIcon size={17} step={later} /> dans {meters(cue.next.distance)}
-            </div>
+          {ready && (!done || course.door) && compass.status !== 'off' ? (
+            <CompassGuide
+              compass={compass}
+              route={walkView(course, position).angle}
+              entrance={done}
+              free={turned && !map}
+            />
+          ) : (
+            ready &&
+            !done &&
+            later &&
+            cue.next &&
+            cue.next.distance < 160 && (
+              <div className="walking-after">
+                Puis <DirectionIcon size={17} step={later} /> dans {meters(cue.next.distance)}
+              </div>
+            )
           )}
         </header>
         <div className="walking-middle">
@@ -220,6 +241,7 @@ export function WalkNavigation({
             )}
           </div>
           <div className="walking-tools">
+            <CompassButton compass={compass} />
             {voice.available && (
               <button
                 type="button"
@@ -260,6 +282,7 @@ export function WalkNavigation({
             >
               <WalkMap
                 course={course}
+                compass={compass.motion?.to}
                 overview={!following}
                 following={following}
                 located={ready}
@@ -275,7 +298,13 @@ export function WalkNavigation({
               aria-label="Agrandir le plan"
               onClick={() => setDisplay('overview')}
             >
-              <WalkMap course={course} overview={false} located={ready} offset={position} />
+              <WalkMap
+                course={course}
+                overview={false}
+                located={ready}
+                offset={position}
+                compass={compass.motion?.to}
+              />
               <Maximize2 size={13} />
             </button>
           )}

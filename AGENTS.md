@@ -1,3 +1,55 @@
-# MyTEC
+# Working on MyTEC
 
-Read [agent.md](./agent.md) for the project workflow, code structure, regression checks and deployment guidance.
+MyTEC is a private, installable web app for the Charleroi light rail network. It helps a rider choose a line, walk to a station, catch a tram and arrive by a chosen time. Keep rider-facing text, voice guidance and notifications in Belgian French. Write Git commit messages and pull requests in English without assistant attribution.
+
+## Run and verify
+
+Use Bun from the repository root. The timetable importer also needs `unzip`. The bundled data is enough for the test suite.
+
+| Command                                 | Purpose                                                                                 |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| `bun install --frozen-lockfile`         | Install the versions recorded in `bun.lock`.                                            |
+| `bun run dev`                           | Start Vite at `http://127.0.0.1:5173/` with the Bun API proxied under `/api`.           |
+| `bun start`                             | Build and serve the app locally at `http://127.0.0.1:4173/`.                            |
+| `bun test tests/footNavigation.test.ts` | Run one focused suite. Replace the path for other features.                             |
+| `bun run check`                         | Run strict TypeScript checks, all tests and the production build. Docker runs this too. |
+
+Reuse a running dev server when possible. Check `git status -sb` before editing, preserve unrelated work and review the diff before committing. Format the files you touched with `bun run prettier --write <paths>`. Run `git diff --check` and use `bun run check` to validate code changes.
+
+## Where to make changes
+
+| Concern                    | Starting points                                                                                                                                                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Screens and state          | `client/App.tsx` coordinates planning, walking and riding. Reuse `client/components/Modal.tsx`, `client/components/MobileSheet.tsx` and the existing input components.                                                            |
+| Routes and arrival times   | `client/routing.ts` combines walking legs and tram options. `shared/journey.ts` handles connections and deadlines. `shared/metro.ts` builds the timetable.                                                                        |
+| Walking                    | `server/places.ts` tries the local graph in `server/foot.ts` before the OSRM fallback. `shared/walking.ts` measures progress. `client/walk/` renders the street view, plan, controls and voice cues.                              |
+| Map and first-person views | `client/map/` contains MapLibre layers and articulated trams. `client/cab/` contains the driver view. `client/city/` shares geometry and landmarks. Both first-person views use `client/city/viewport.ts` and `client/render.ts`. |
+| Live data                  | `server/import.ts` handles GTFS schedules. `server/live.ts` normalizes real-time feeds. `server/bmc.ts` and `server/quota.ts` account for provider requests. `client/data.ts` manages client polling and session expiry.          |
+| Ride tracking and alerts   | `shared/tracking.ts`, `client/hybrid.ts` and `client/rideSensors.ts` track a ride. `server/push.ts` and `server/stopAlerts.ts` drive remote alerts. `client/public/alerts.js` is the service worker.                              |
+
+Keep shared calculations in `shared/` and reusable UI in `client/components/`. Keep scripts in modules and event handling in React. Use the existing strict TypeScript settings and Prettier configuration. Use the `find-docs` skill for library, framework, SDK, API and CLI documentation.
+
+## Invariants worth testing
+
+- **Time and routing.** Use `shared/time.ts` for Europe/Brussels service dates and Unix seconds. Browser animation clocks use milliseconds. An arrival deadline covers the final walk. Preserve the selected line, boarding station, walking pace and transfer margin when recalculating.
+- **Coordinates.** A `Coord` is `[longitude, latitude]`. Distances are in metres. Convert to local east, up and south axes with `client/city/space.ts`. Keep the surface entrances in `client/city/access.ts` separate from boarding coordinates. A walk can reach a door before it reaches the underground platform.
+- **Guidance.** Use the same path and metre offsets for the camera, turn prompts, voice and remaining time. Preview works without location permission. During live walking, pause on stale or inaccurate fixes. Clean up geolocation, speech, sensors and wake locks when the corresponding mode ends.
+- **Walking compass.** `client/walk/compass.ts` converts absolute sensor readings to degrees clockwise from north. Phone rotation changes the view and the direction cue only. Preserve the route-facing fallback, the north-up overview and the manual preview toggle. Keep raw readings on the device.
+- **Data quality.** Preserve provider timestamps through unchanged responses. Keep measured, estimated and simulated positions distinguishable. Share server fetches across tabs and remote alerts. Route provider requests through the quota ledger.
+- **Rendering.** Reuse the on-demand frame loop, release GPU resources and handle context loss. Keep the plan usable when 3D fails. Check small portrait and landscape screens, safe areas, the Android Back gesture and reduced motion.
+
+## Quick regression routes
+
+1. Choose **Palais → Waterloo** and **Tout à pied**. Step through the first turn, switch to the plan and back, then seek to the entrance. Reverse the route and check the arrival at Palais. Use simulated positions for permission loss, rerouting and arrival.
+2. Choose **Waterloo → Fontaine** on **M2**. Check boarding, intermediate stops, arrival and the transition out of the ride. Use a service day covered by the fixture in `tests/network.ts` for deterministic tests.
+3. For an address-to-address journey, set **Arrivée** and check both walking legs. Verify that a missed tram updates the available options without erasing an active walk.
+
+Use the built-in browser for Codex UI checks. Report which checks used a simulated location or viewport and which ran on a physical device.
+
+## Data, privacy and releases
+
+- Keep `BMC_API_KEY` server-side in the ignored `.env.local` or private Dokploy environment. Keep keys, tokens, push subscriptions, personal addresses and GPS traces out of logs, fixtures, Git, browser bundles and container images. Use public stations for examples.
+- Preserve `.cache/` and the `mytec-data` volume across restarts. They contain cached schedules, quota history and private push state. `bun run refresh` contacts LETEC and consumes quota. For intentional map regeneration, follow the ordered extraction steps and attribution notes in [README.md](./README.md).
+- Use `gh` for GitHub operations and Git for local changes and pushes. The private repository uses `main`. For an authorized release, deploy the `mytec` Compose service manually in Dokploy under `perso` → `production`. Verify the deployed revision, build checks and container health.
+- Traefik routes HTTPS to internal port `4173` on the VPS. The deployment uses a proxied DNS record without a tunnel. Preserve Cloudflare Access and the server-side token checks in `server/access.ts`. The only public exception is `/.well-known/acme-challenge/` for certificate renewal. The health probe is loopback-only. Verify that anonymous requests to the app and API reach the sign-in gate.
+- Use the `cf` CLI for Cloudflare operations unless the project has a `wrangler.jsonc` or `wrangler.toml` configuration.

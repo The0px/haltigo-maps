@@ -1404,6 +1404,7 @@ function Home({
           access={state}
           pace={settings.pace}
           keepAwake={settings.keepAwake}
+          autoCompass={settings.walkCompass}
           reduced={reduced}
           start={() => launchWalk({ ...walkPlan, live: true })}
           close={(keepTracking) => {
