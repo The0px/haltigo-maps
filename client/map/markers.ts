@@ -106,7 +106,7 @@ export function layoutMarkers(
 ) {
   const { clientWidth: w, clientHeight: h } = map.getContainer()
   const zoom = map.getZoom(),
-    phone = !!obstacles
+    phone = document.documentElement.hasAttribute('data-phone')
   const busy: Rect[] = obstacles?.slice() ?? [],
     dots: Rect[] = [],
     vehicles: Rect[] = []

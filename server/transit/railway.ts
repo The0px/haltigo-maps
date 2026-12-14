@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { bearing, distance, track, turnAngle, type Track } from '../../shared/geo'
 import { Queue } from '../../shared/queue'
+import { fitPlatforms } from './platforms'
+import type { Gap } from '../../shared/routeShape'
 import type { Coord } from '../../shared/types'
 
 type Section = {
@@ -205,17 +207,16 @@ export function trainGeometry(stops: Coord[]) {
   )
   const path: Coord[] = [],
     offsets: number[] = []
-  let schematic = false,
-    previousRail = false
+  const gaps: Gap[] = []
+  let previousRail = false
   for (let i = 1; i < stops.length; i++) {
     const segment = network.between(stops[i - 1], stops[i])
-    if (!segment) schematic = true
     const vertices = segment ?? [stops[i - 1], stops[i]]
     let skip = 0
     if (!path.length) {
       offsets.push(0)
       path.push(vertices[0])
-    } else if (segment) {
+    } else if (segment && previousRail) {
       skip = throughPlatform(path, offsets[offsets.length - 2], vertices, stops[i - 1])
       if (skip) {
         path.length -= skip
@@ -224,8 +225,13 @@ export function trainGeometry(stops: Coord[]) {
     }
     for (let j = 1 + skip; j < vertices.length; j++) path.push(vertices[j])
     if (previousRail && segment) alignPlatform(path, offsets[i - 2], offsets[i - 1], path.length - 1)
+    if (!segment) {
+      const last = gaps.at(-1)
+      if (last && last[1] === i - 1) last[1] = i
+      else gaps.push([i - 1, i])
+    }
     previousRail = !!segment
     offsets.push(path.length - 1)
   }
-  return { path, offsets, schematic }
+  return fitPlatforms(path, offsets, stops, gaps)
 }

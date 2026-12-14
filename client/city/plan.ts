@@ -78,7 +78,7 @@ export function bounds(path: number[]) {
   return { left, top, right, bottom }
 }
 export function seedAt(x: number, z: number) {
-  return Math.abs(x * 137 + z * 31)
+  return Math.round(Math.abs(x * 137 + z * 31))
 }
 export function inCentre(path: number[]) {
   return path[0] > -630 && path[0] < 655 && path[1] > -605 && path[1] < 727

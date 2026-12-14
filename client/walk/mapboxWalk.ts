@@ -3,6 +3,8 @@ import { bearing, clamp, turnAngle } from '../../shared/geo'
 import { walkReading } from '../../shared/walking'
 import type { Coord } from '../../shared/types'
 import { type Gaze } from '../cab/look'
+import type { Map as GlMap } from 'maplibre-gl'
+import { borrowMap } from '../map/guideCamera'
 import { type StandardView } from '../map/standard'
 import { walkView, type StreetCourse } from './course'
 
@@ -24,19 +26,6 @@ export function eyeFrame(course: StreetCourse, offset: number, gaze: Gaze, phone
 
 const route = 'walking-course'
 const strokes = ['walking-edge', 'walking-line'] as const
-const transit = [
-  'rails',
-  'rails-border',
-  'journey',
-  'journey-border',
-  'walk',
-  'walk-border',
-  'tunnel-wall',
-  'tunnel-floor',
-  'tunnel-lamps--1',
-  'tunnel-lamps-1',
-]
-
 function installPath(map: GLMap, course: StreetCourse) {
   map.addSource(route, {
     type: 'geojson',
@@ -92,29 +81,8 @@ export function startGuide(
   failed: () => void,
 ) {
   const { map, sdk } = view
-  const scene = map.getContainer()
-  const previous = scene.parentElement!
-  const original = {
-    center: map.getCenter(),
-    zoom: map.getZoom(),
-    pitch: map.getPitch(),
-    bearing: map.getBearing(),
-    padding: map.getPadding(),
-  }
-  const visible = transit.filter(
-    (id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none',
-  )
-  const config = [
-    'show3dObjects',
-    'lightPreset',
-    'showPointOfInterestLabels',
-    'showPlaceLabels',
-    'showRoadLabels',
-  ]
-  const before = config.map((k) => [k, map.getConfigProperty('basemap', k)] as const)
-  function change(name: string, value: unknown) {
-    if (map.getConfigProperty('basemap', name) !== value) map.setConfigProperty('basemap', name, value)
-  }
+  const borrowed = borrowMap(map as unknown as GlMap, host, view)
+  const { scene, change } = borrowed
   const { path } = course
   let mode: WalkMode | undefined,
     width = 0,
@@ -134,18 +102,10 @@ export function startGuide(
     window.clearTimeout(timeout)
     map.off('render', loaded)
     map.off('webglcontextlost', failed)
-    if (!scene.isConnected || !previous.isConnected) return
-    previous.append(scene)
-    if (map.getCanvas()?.isConnected) {
-      map.stop()
+    borrowed.restore(() => {
       for (const id of strokes) if (map.getLayer(id)) map.removeLayer(id)
       if (map.getSource(route)) map.removeSource(route)
-      for (const id of visible) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible')
-      for (const [key, value] of before) change(key, value)
-      map.resize()
-      map.jumpTo(original)
-    }
-    scene.removeAttribute('data-guidance')
+    })
   }
   function resize() {
     width = host.clientWidth
@@ -154,14 +114,6 @@ export function startGuide(
     if (width && height) map.resize()
   }
   try {
-    scene.setAttribute('data-guidance', '')
-    host.append(scene)
-    map.stop()
-    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 })
-    for (const id of visible) map.setLayoutProperty(id, 'visibility', 'none')
-    change('showPlaceLabels', false)
-    change('lightPreset', 'day')
-    change('showPointOfInterestLabels', false)
     installPath(map, course)
     resize()
     map.on('webglcontextlost', failed)
@@ -216,10 +168,7 @@ export function startGuide(
     }
     const camera = eyeFrame(course, offset, gaze, phone)
     if (display === 'street') {
-      const options = map.getFreeCameraOptions()
-      options.position = sdk.MercatorCoordinate.fromLngLat(camera.point, camera.altitude)
-      options.setPitchBearing(camera.pitch, camera.heading)
-      map.setFreeCameraOptions(options)
+      borrowed.aim(camera)
     } else if (display === 'overview') {
       const key = 'all' + origin + goal
       if (fit !== key) {

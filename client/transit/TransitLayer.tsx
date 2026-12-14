@@ -1,11 +1,11 @@
 import type { GeoJSONSource, Map as GlMap } from 'maplibre-gl'
 import type { FeatureCollection, LineString } from 'geojson'
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { tr } from '../../shared/i18n'
 import { distance } from '../../shared/geo'
 import type { Coord } from '../../shared/types'
-import { cameraTools } from '../map/standard'
+import { cameraTools, guiding } from '../map/standard'
 import { fleetFor, fleetZoom, footprint } from '../map/fleet'
 import type { FleetLayer } from '../map/fleetLayer'
 import { intersects, markerObstacles } from '../map/markers'
@@ -14,15 +14,33 @@ import {
   movingAt,
   type AreaTrack,
   type MovingService,
+  type TripResult,
   type RunInfo,
   type TransitStop,
 } from '../../shared/transit'
-import { LineBadge, stopIcon } from './common'
+import type { MetroService } from './metroService'
+import type { TunnelPath } from '../cab/tunnelProfile'
+import type { Area } from './coverage'
+import type { SegmentChoice } from './segment'
+import { LineBadge, operatorLabel, stopIcon } from './common'
+import { ChevronRight, Signpost } from 'lucide-react'
+import { Modal, useModal } from '../components/Modal'
+import { clock } from '../../shared/time'
+
 export interface Segment extends AreaTrack {
   dashed?: boolean
 }
-export type Area = { center: Coord; radius: number; zoom: number }
+
+export type CabSession = {
+  local?: MetroService
+  trip: TripResult
+  selection?: SegmentChoice
+  at?: number
+  close: (at?: number) => void
+}
 export interface TransitDisplay {
+  tunnel?: TunnelPath
+  cabin?: CabSession
   stops: TransitStop[]
   anchors?: Coord[]
   vehicles: MovingService[]
@@ -77,6 +95,16 @@ function drawSource(map: GlMap, segments: Segment[], background = false) {
     })
   }
 }
+function vehicleLabel(v: MovingService) {
+  const source =
+    v.source === 'gps'
+      ? tr('Position transmise')
+      : v.source === 'network'
+        ? tr('Position du réseau')
+        : tr('Position estimée')
+  return v.line.name + ' · ' + v.destination + ' · ' + source
+}
+
 function pinName(stop: TransitStop) {
   if (stop.operator !== 'tec') return stop.name
   // LETEC prefixes local stops with the municipality in uppercase.
@@ -100,6 +128,9 @@ export function TransitLayer({
   const fleet = useRef<FleetLayer | undefined>(undefined)
   const prepareLayer = useRef<() => void>(() => {})
   const redraw = useRef<() => void>(() => {})
+  const [choices, setChoices] = useState<MovingService[]>()
+  const modal = useModal(() => setChoices(undefined))
+  const shared = useRef(new Map<MovingService, MovingService[]>())
   const visible = !!view.vehicles.length
   const paused = useRef(suspended)
   paused.current = suspended
@@ -166,13 +197,16 @@ export function TransitLayer({
   current.current = view
   useLayoutEffect(() => {
     const changed = () => {
+      if (paused.current || guiding(map)) return
       const c = map.getCenter()
       const zoom = map.getZoom()
-      const meters = distance(
-        c.toArray(),
-        map.unproject([map.getContainer().clientWidth / 2, map.getContainer().clientHeight]).toArray(),
-      )
-      const radius = Math.min(15000, Math.max(400, Math.ceil((meters * 1.6) / 200) * 200))
+      const { clientWidth: w, clientHeight: h } = map.getContainer()
+      if (!w || !h) return
+      const center = c.toArray()
+      const reach = (x: number, y: number) => distance(center, map.unproject([x, y]).toArray())
+      const sides = reach(w, h / 2)
+      const meters = Math.max(sides, reach(w, h), Math.min(reach(w, h * 0.16), sides * 2.35))
+      const radius = Math.min(15000, Math.max(520, Math.ceil(meters / 100) * 100))
       // The local phone location is never sent as a precise map query.
       current.current.move({
         center: [Math.round(c.lng * 1000) / 1000, Math.round(c.lat * 1000) / 1000],
@@ -241,19 +275,42 @@ export function TransitLayer({
       h = 0,
       blocked: ReturnType<typeof markerObstacles> = []
     const layout = (tick = false) => {
-      if (document.hidden) return
+      if (document.hidden || paused.current || guiding(map)) return
       const occupied = blocked.slice()
       const layer = fleet.current
       const model = !!layer?.usable()
-      const shown: MovingService[] = []
+      const shown = new Map<MovingService, Coord>()
       const platforms: { x: number; y: number }[] = []
       const focus = !!view.segments.length
       const detail = map.getZoom()
       const phone = w < 760
       const time = view.at ?? Date.now() / 1000
       const move = tick && !reduced && !map.isMoving()
+      shared.current.clear()
+      const grouped = new Set<MovingService>()
+      if (model && layer) {
+        for (const { run, pose, others } of layer.group(view.vehicles, focus, time)) {
+          shown.set(run, pose.coord)
+          if (others.length) {
+            shared.current.set(run, [run, ...others])
+            for (const other of others) grouped.add(other)
+          }
+        }
+      }
       for (const { el, coord, v, priority, w: width, h: height } of marks) {
-        const shape = v && model ? layer?.positionOf(v, time) : undefined
+        if (v && grouped.has(v)) {
+          if (!el.hidden) el.hidden = true
+          continue
+        }
+        const shape = v ? shown.get(v) : undefined
+        const options = v && shared.current.get(v)
+        if (v) {
+          const label = options ? tr('{0} véhicules au même endroit', options.length) : vehicleLabel(v)
+          if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label)
+          const count = el.lastElementChild!
+          const text = options ? '+' + (options.length - 1) : ''
+          if (count.textContent !== text) count.textContent = text
+        }
         const point = v ? (shape ?? displayedCoord(v, time)) : coord
         const p = point && map.project(point)
         const box = { x: p?.x ?? 0, y: p?.y ?? 0, w: width + 6, h: height + 5 }
@@ -261,6 +318,7 @@ export function TransitLayer({
           shape && v
             ? Math.round(21 + Math.min(18, footprint(fleetFor(v.line), detail, phone, focus) * 0.095))
             : 0
+        if (options) box.w += 33
         if (lift) {
           box.y -= lift * 0.45
           box.h += lift
@@ -290,7 +348,6 @@ export function TransitLayer({
         occupied.push({ ...box })
         if (el.hasAttribute('data-dot') !== compact) el.toggleAttribute('data-dot', compact)
         if (v) {
-          if (shape) shown.push(v)
           if (p && (v.line.mode !== 'bus' || view.selected)) platforms.push(p)
           if (el.hasAttribute('data-mesh') !== !!shape) el.toggleAttribute('data-mesh', !!shape)
           if (lift) box.y -= lift * 0.55
@@ -301,7 +358,7 @@ export function TransitLayer({
           'translate3d(' + box.x.toFixed(1) + 'px,' + box.y.toFixed(1) + 'px,0) translate(-50%,-50%)'
         if (el.style.transform !== transform) el.style.transform = transform
       }
-      layer?.update(shown, !!reduced || !!view.at, focus, time)
+      layer?.update([...shown.keys()], !!reduced || !!view.at, focus, time)
     }
     redraw.current = layout
     function measure() {
@@ -319,7 +376,7 @@ export function TransitLayer({
     document.addEventListener('visibilitychange', drag)
     let timer: number | undefined
     const tick = () => {
-      if (!document.hidden) layout(true)
+      if (!document.hidden && !paused.current && !map.isMoving()) layout(true)
       const now = Date.now() / 1000
       const moving =
         !reduced &&
@@ -346,6 +403,7 @@ export function TransitLayer({
     view.selected,
     view.you,
     view.segments.length,
+    suspended,
     labels,
     reduced,
   ])
@@ -363,20 +421,15 @@ export function TransitLayer({
           data-source={v.source}
           data-x={v.coord[0]}
           data-y={v.coord[1]}
-          onClick={() => view.select(v)}
-          aria-label={
-            v.line.name +
-            ' · ' +
-            v.destination +
-            ' · ' +
-            (v.source === 'gps'
-              ? tr('Position transmise')
-              : v.source === 'network'
-                ? tr('Position du réseau')
-                : tr('Position estimée'))
-          }
+          onClick={() => {
+            const group = shared.current.get(v)
+            if (group) setChoices(group)
+            else view.select(v)
+          }}
+          aria-label={vehicleLabel(v)}
         >
           <LineBadge line={v.line} />
+          <small className="be-count" aria-hidden="true" />
         </button>
       ))}
       {stops.map((s, i) => {
@@ -399,6 +452,27 @@ export function TransitLayer({
           </button>
         )
       })}
+      {choices && (
+        <Modal title={tr('Quel véhicule veux-tu suivre ?')} icon={Signpost} control={modal}>
+          {choices.map((v) => (
+            <button
+              type="button"
+              className="be-row be-run-choice"
+              key={v.line.operator + v.day + v.ref}
+              onClick={() => void modal.finish(() => view.select(v))}
+            >
+              <LineBadge line={v.line} number={v.number} />
+              <span className="be-copy">
+                <strong>{v.destination}</strong>
+                <small>
+                  {operatorLabel(v.line.operator)} · {v.next} · {clock(v.when)}
+                </small>
+              </span>
+              <ChevronRight size={18} />
+            </button>
+          ))}
+        </Modal>
+      )}
     </div>,
     map.getCanvasContainer(),
   )

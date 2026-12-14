@@ -1,4 +1,5 @@
 import { coach } from './coach'
+import { panels } from './panels'
 import { halfGap } from './motion'
 
 const yellow = '#ffca05',
@@ -195,25 +196,31 @@ export function motrice(direction: 1 | -1 | 0, distant = false) {
     }
   }
 
-  function doors(s: number, centre: number, width: number, leaves: number) {
+  function doors(
+    paint: ReturnType<typeof panels>['paint'],
+    s: number,
+    centre: number,
+    width: number,
+    leaves: number,
+  ) {
     const from = centre - width / 2,
       to = centre + width / 2
-    flank(s, edge + 0.016, from, to, 0.634, 3.98, rubber)
+    paint(from, to, 0.634, 3.98, rubber)
     if (distant) {
-      flank(s, edge + 0.036, from + 0.06, to - 0.06, 0.72, 1.016, yellow)
+      paint(from + 0.06, to - 0.06, 0.72, 1.016, yellow)
       return
     }
     const step = width / leaves
     for (let i = 0; i < leaves; i++) {
       const left = from + i * step + 0.036,
         right = from + (i + 1) * step - 0.036
-      flank(s, edge + 0.035, left, right, 0.705, 3.916, '#1c2330')
-      flank(s, edge + 0.05, left, right, 3.566, 3.916, yellow)
-      flank(s, edge + 0.05, left, right, 0.709, 1.017, yellow)
-      flank(s, edge + 0.052, left + 0.052, right - 0.052, 1.121, 2.067, glass, 0.35, 1)
-      flank(s, edge + 0.052, left + 0.052, right - 0.052, 2.153, 3.466, glass, 0.61, 1.44)
-      flank(s, edge + 0.062, left + 0.058, right - 0.058, 3.273, 3.337, sky)
-      if (!i) flank(s, edge + 0.068, left + 0.038, left + 0.132, 1.766, 1.928, '#51bf7b')
+      paint(left, right, 0.709, 3.916, '#1c2330')
+      paint(left, right, 3.566, 3.916, yellow)
+      paint(left, right, 0.709, 1.017, yellow)
+      paint(left + 0.052, right - 0.052, 1.121, 2.067, glass, 0.35, 1)
+      paint(left + 0.052, right - 0.052, 2.153, 3.466, glass, 0.61, 1.44)
+      paint(left + 0.052, right - 0.052, 3.273, 3.337, sky)
+      if (!i) paint(left + 0.052, left + 0.132, 1.766, 1.928, '#51bf7b')
     }
     box(s * (edge + 0.048), centre, 0.532, 0.332, width + 0.13, 0.088, rubber)
     flank(s, edge + 0.221, from - 0.064, to + 0.064, 0.571, 0.6, steel)
@@ -224,7 +231,12 @@ export function motrice(direction: 1 | -1 | 0, distant = false) {
       h = shoulder - a
     box(0, (a + shoulder) / 2, 0.394, 2.932, h, 0.406, rubber)
     for (const s of sides) {
-      flank(s, edge, a, shoulder, 0.552, 4.185, yellow, 0.846, 1.07)
+      const { paint, draw } = panels()
+      paint(a, shoulder, 0.552, 4.185, yellow, 0.846, 1.07)
+      if (!distant) {
+        paint(a, shoulder, 0.942, 0.971, seam)
+        paint(a, shoulder, 4.084, 4.113, seam)
+      }
       panel(
         p(s * edge, a, 4.185),
         p(s * edge, shoulder, 4.185),
@@ -243,31 +255,32 @@ export function motrice(direction: 1 | -1 | 0, distant = false) {
         [a + 0.098, 2.638],
         [4.166, 8.225],
       ]) {
-        flank(s, edge + 0.009, left, right, 1.986, 3.669, rubber)
-        flank(s, edge + 0.026, left + 0.064, right - 0.064, 2.06, 3.594, glass, 0.55, 1.76)
-        if (!distant) {
-          const n = right > 7 ? 3 : 1
-          for (let j = 1; j < n; j++) {
-            const mid = left + ((right - left) * j) / n
-            flank(s, edge + 0.062, mid - 0.048, mid + 0.048, 2.013, 3.646, '#ddb538')
-          }
-          flank(s, edge + 0.032, left + 0.061, right - 0.061, 3.104, 3.168, rubber)
-          flank(s, edge + 0.032, left + 0.061, right - 0.061, 3.352, 3.428, '#638094')
+        if (distant) {
+          paint(left, right, 1.986, 3.669, glass, 0.55, 1.76)
+          continue
+        }
+        paint(left, right, 1.986, 3.669, rubber)
+        paint(left + 0.064, right - 0.064, 2.06, 3.594, glass, 0.55, 1.76)
+        paint(left + 0.064, right - 0.064, 3.104, 3.168, rubber)
+        paint(left + 0.064, right - 0.064, 3.352, 3.428, '#638094')
+        const n = right > 7 ? 3 : 1
+        for (let j = 1; j < n; j++) {
+          const mid = left + ((right - left) * j) / n
+          paint(mid - 0.048, mid + 0.048, 2.06, 3.594, '#ddb538')
         }
       }
-      doors(s, 3.399, 1.382, 2)
-      doors(s, 8.856, 1.036, 1)
       if (!distant) {
-        flank(s, edge + 0.023, a + 0.03, shoulder, 0.942, 0.971, seam)
-        flank(s, edge + 0.014, a + 0.03, shoulder, 4.084, 4.113, seam)
         for (const y of [4.23, 4.914]) {
-          flank(s, edge + 0.026, y, y + 0.594, 1.358, 1.876, '#835d16')
-          flank(s, edge + 0.039, y + 0.024, y + 0.57, 1.39, 1.842, yellow)
+          paint(y, y + 0.594, 1.358, 1.876, '#835d16')
+          paint(y, y + 0.594, 1.39, 1.842, yellow)
         }
-        flank(s, edge + 0.052, 6.771, 6.828, 1.399, 1.569, '#e73626')
+        paint(6.771, 6.828, 1.399, 1.569, '#e73626')
         box(s * 1.914, 9.418, 3.564, 0.198, 0.188, 0.132, rubber)
         box(s * 1.594, (a + shoulder) / 2, roof, 0.109, h - 0.076, 0.061, sun)
       }
+      doors(paint, s, 3.399, 1.382, 2)
+      doors(paint, s, 8.856, 1.036, 1)
+      draw((l, r, b, t, color, lo, hi) => flank(s, edge, l, r, b, t, color, lo, hi))
     }
     panel(p(-edge, a, 0.552), p(edge, a, 0.552), p(edge, a, 4.185), p(-edge, a, 4.185), yellow)
     panel(p(-edge, a, 4.185), p(edge, a, 4.185), p(1.667, a, roof), p(-1.667, a, roof), sun)

@@ -1,6 +1,7 @@
 import { tr } from '../../shared/i18n'
 import { useRef, type PointerEvent } from 'react'
-import { CalendarClock, ChevronUp, CornerUpRight, Route } from 'lucide-react'
+import { PlanActions } from './PlanActions'
+import { ChevronUp, Route } from 'lucide-react'
 import type { Line, Station } from '../../shared/types'
 import { sheetGesture } from '../mobile'
 import { Badge } from './Common'
@@ -63,21 +64,7 @@ export function MapDock({
 }) {
   return (
     <nav className="map-dock" aria-label={tr('Accès rapides')}>
-      <div className="dock-actions">
-        <button type="button" className="primary" onClick={plan}>
-          <CornerUpRight size={21} strokeWidth={2.5} />
-          {tr('Itinéraire')}
-        </button>
-        <button
-          type="button"
-          className="soft-btn"
-          onClick={schedule}
-          aria-description={station && tr('Départs de') + ' ' + station.name}
-        >
-          <CalendarClock size={20} />
-          {tr('Horaires')}
-        </button>
-      </div>
+      <PlanActions dock plan={plan} schedule={schedule} station={station?.name} />
       {children}
     </nav>
   )

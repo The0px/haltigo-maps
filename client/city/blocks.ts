@@ -100,10 +100,18 @@ const autumn = [
   '#75bc88',
   '#e5ad59',
 ]
-export function tree(g: Batch, x: number, z: number, detail = true, ground = -0.36, shadeLayer?: Batch) {
+export function tree(
+  g: Batch,
+  x: number,
+  z: number,
+  detail = true,
+  ground = -0.36,
+  shadeLayer?: Batch,
+  size = 1,
+) {
   const seed = seedAt(x, z),
     f = place(x, z, seed % 25, ground)
-  const h = 5.8 + (seed % 7) * 0.69,
+  const h = (5.8 + (seed % 7) * 0.69) * size,
     r = h * (0.34 + (seed % 5) * 0.023)
   const palette = ground < 0 ? autumn : canopy
   const shade = palette[seed % palette.length]
@@ -139,14 +147,15 @@ export function tree(g: Batch, x: number, z: number, detail = true, ground = -0.
       base,
       z + sun.dz * h * 0.52 + r * 0.92 * Math.cos((j * 2 * Math.PI) / steps),
     ]
-    ;(shadeLayer ?? g).triangle(
-      disk(i),
-      disk(i + 1),
-      [x + sun.dx * h * 0.52, base, z + sun.dz * h * 0.52],
-      shadeLayer ? sun.colour : '#84a366',
-      0.95,
-      0.58,
-    )
+    if (shadeLayer || ground < 0)
+      (shadeLayer ?? g).triangle(
+        disk(i),
+        disk(i + 1),
+        [x + sun.dx * h * 0.52, base, z + sun.dz * h * 0.52],
+        shadeLayer ? sun.colour : '#84a366',
+        0.95,
+        0.58,
+      )
     g.quad(
       p(i, 0.4, 0.23),
       p(i + 1, 0.4, 0.23),

@@ -2,7 +2,14 @@ import { Matrix4 } from 'three'
 import { clamp } from '../../shared/geo'
 
 export type Region = { x: number; y: number; width: number; height: number }
-export type Bounds = { left: number; top: number; right: number; bottom: number }
+export type Bounds = {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  near?: number
+  far?: number
+}
 
 export function bounds(): Bounds {
   return { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
@@ -19,6 +26,7 @@ export function includeTram(
   y: number,
   scale: number,
   travel = 0,
+  roof = 6.4 * scale,
 ) {
   const e = camera.elements
   const r = 16 * scale + travel
@@ -26,16 +34,21 @@ export function includeTram(
     right = -Infinity,
     top = Infinity,
     bottom = -Infinity,
+    near = Infinity,
+    far = -Infinity,
     behind = 0
   for (let i = 0; i < 8; i++) {
     const u = x + (i & 1 ? r : -r)
     const v = y + (i & 2 ? r : -r)
-    const z = i & 4 ? 6.4 * scale : 0
+    const z = i & 4 ? roof : 0
     const w = e[3] * u + e[7] * v + e[11] * z + e[15]
     if (w <= 0) {
       behind++
       continue
     }
+    const depth = (e[2] * u + e[6] * v + e[10] * z + e[14]) / w
+    near = Math.min(near, depth)
+    far = Math.max(far, depth)
     const px = ((1 + (e[0] * u + e[4] * v + e[8] * z + e[12]) / w) * width) / 2
     const py = ((1 - (e[1] * u + e[5] * v + e[9] * z + e[13]) / w) * height) / 2
     left = Math.min(left, px)
@@ -46,11 +59,15 @@ export function includeTram(
   if (behind === 8) return false
   if (behind) {
     // The box crosses the eye plane. Its projection may cover the viewport.
+    near = -1
+    far = 1
     left = top = 0
     right = width
     bottom = height
   }
   if (right <= 0 || bottom <= 0 || left >= width || top >= height) return false
+  area.near = Math.min(area.near ?? Infinity, near)
+  area.far = Math.max(area.far ?? -Infinity, far)
   area.left = Math.min(area.left, left)
   area.right = Math.max(area.right, right)
   area.top = Math.min(area.top, top)
@@ -90,4 +107,16 @@ export function clipCamera(out: Matrix4, full: Matrix4, w: number, h: number, re
   out.makeScale(w / width, h / height, 1)
   out.setPosition((w - 2 * x) / width - 1, 1 - (h - 2 * y) / height, 0)
   return out.multiply(full)
+}
+
+// The transparent vehicle canvas has its own depth buffer. Use most of it for
+// the visible fleet, leaving the screen projection and map landmarks unchanged.
+export function fitDepth(camera: Matrix4, { near, far }: Bounds) {
+  if (near == null || far == null) return
+  const range = far - near
+  if (!(range > 0 && range < 1.6)) return
+  const e = camera.elements
+  const midpoint = near + range / 2
+  const gain = Math.min(1.7 / range, 1e5)
+  for (let i = 2; i < 16; i += 4) e[i] = (e[i] - e[i + 1] * midpoint) * gain
 }

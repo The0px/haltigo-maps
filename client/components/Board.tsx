@@ -108,7 +108,7 @@ export function BoardCard({
       <div className="dep-list">{children}</div>
       <button className="board-more" onClick={showSchedule}>
         <CalendarDays size={17} />
-        {tr('Tous les horaires')}
+        {tr('Voir tous les départs')}
         <ChevronRight size={17} />
       </button>
     </section>

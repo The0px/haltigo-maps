@@ -24,14 +24,16 @@ export function HomeIdentity({
     <div className="identity">
       <button className="wordmark" onClick={reset} title={tr('Réinitialiser la carte')}>
         <img src="/haltigo.svg" alt="" width="38" />
-        <strong>
-          Haltigo <span>Maps</span>
-        </strong>
+        <span className="brand-name">
+          <strong>
+            Haltigo <span>Maps</span>
+          </strong>
+          <span className="city">
+            <MapPin size={12} />
+            {region}
+          </span>
+        </span>
       </button>
-      <span className="city">
-        <MapPin size={14} strokeWidth={2.2} />
-        {region}
-      </span>
       <button className="icon-btn saved" aria-label={tr('Mes favoris')} onClick={favorites}>
         <Star fill={saved ? 'var(--yellow)' : 'none'} size={21} />
       </button>

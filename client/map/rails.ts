@@ -3,7 +3,8 @@ import type { GeoJSONSource, LayerSpecification, Map as GlMap } from 'maplibre-g
 import { standardOf } from './standard'
 import type { Coord, Line } from '../../shared/types'
 import { color } from '../../shared/metro'
-import { lineGap, lineOffset, type Rail, type Segment } from './railNetwork'
+import type { TunnelPath } from '../cab/tunnelProfile'
+import { lineGap, lineOffset, type Segment } from './railNetwork'
 export type Highlight = { coords: Coord[]; line?: Line }
 
 const empty = (): FeatureCollection<LineString> => ({ type: 'FeatureCollection', features: [] })
@@ -156,22 +157,41 @@ const night: Record<string, string> = {
   highways: '#3b526c',
   'flat-buildings': '#263951',
 }
-export function tunnelStyle(map: GlMap, rail: Rail, base: LayerSpecification[]) {
+export function drawTunnels(map: GlMap, route?: TunnelPath) {
   const data = empty()
-  for (const [start, end] of rail.tunnels ?? [])
-    data.features.push(feature(rail.path.slice(start, end), {}))
-  map.getSource<GeoJSONSource>('tunnels')?.setData(data)
-  if (standardOf(map))
-    return () => {
-      map.getSource<GeoJSONSource>('tunnels')?.setData(empty())
+  if (route)
+    for (const [start, end] of route.tunnels ?? []) {
+      if (end > start) data.features.push(feature(route.path.slice(start, end), {}))
     }
+  map.getSource<GeoJSONSource>('tunnels')?.setData(data)
+}
+
+// Apply the colour palette only on entry or exit, independently of moving
+// the small illuminated section of track in a long tunnel.
+export function tunnelStyle(map: GlMap, base: LayerSpecification[]) {
+  if (standardOf(map)) return
   const restore: (() => void)[] = []
+  function paint(
+    id: string,
+    field: 'line-color' | 'fill-color' | 'background-color' | 'fill-outline-color',
+    color: string,
+  ) {
+    if (!map.getLayer(id)) return
+    const original = map.getPaintProperty(id, field)
+    map.setPaintProperty(id, field, color)
+    restore.push(() => {
+      if (map.getLayer(id)) map.setPaintProperty(id, field, original)
+    })
+  }
   for (const layer of base) {
     const id = layer.id
     if (!map.getLayer(id)) continue
     if (!night[id]) {
+      if (map.getLayoutProperty(id, 'visibility') === 'none') continue
       map.setLayoutProperty(id, 'visibility', 'none')
-      restore.push(() => map.setLayoutProperty(id, 'visibility', 'visible'))
+      restore.push(() => {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible')
+      })
     } else {
       const field =
         layer.type === 'line'
@@ -179,21 +199,13 @@ export function tunnelStyle(map: GlMap, rail: Rail, base: LayerSpecification[]) 
           : layer.type === 'background'
             ? 'background-color'
             : 'fill-color'
-      const original = map.getPaintProperty(id, field)
-      map.setPaintProperty(id, field, night[id])
-      restore.push(() => map.setPaintProperty(id, field, original))
+      paint(id, field, night[id])
     }
   }
-  const outline = map.getPaintProperty('flat-buildings', 'fill-outline-color')
-  map.setPaintProperty('flat-buildings', 'fill-outline-color', '#2a415b')
-  map.setPaintProperty('rails-border', 'line-color', '#293f5a')
-  map.setPaintProperty('journey-border', 'line-color', '#b8e4ed')
+  paint('flat-buildings', 'fill-outline-color', '#2a415b')
+  paint('rails-border', 'line-color', '#293f5a')
+  paint('journey-border', 'line-color', '#b8e4ed')
   return () => {
-    if (!map.getLayer('terrain')) return
-    map.getSource<GeoJSONSource>('tunnels')?.setData(empty())
-    restore.forEach((f) => f())
-    map.setPaintProperty('flat-buildings', 'fill-outline-color', outline)
-    map.setPaintProperty('rails-border', 'line-color', '#ffffff')
-    map.setPaintProperty('journey-border', 'line-color', '#fff')
+    for (const restoreLayer of restore) restoreLayer()
   }
 }

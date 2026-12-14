@@ -10,9 +10,7 @@ export function MapCredits() {
         © Mapbox
       </a>
       {' · '}
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-        © OpenStreetMap
-      </a>
+      <OsmCredits />
       {' · '}
       <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noreferrer">
         {tr('Améliorer la carte')}
@@ -24,9 +22,7 @@ export function MapCredits() {
 export function CityCredits({ cab = false }: { cab?: boolean }) {
   return (
     <>
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-        © OpenStreetMap
-      </a>
+      <OsmCredits />
       {' · '}
       <a href={surface} target="_blank" rel="noreferrer" title="Service public de Wallonie">
         SPW
@@ -102,5 +98,28 @@ export function CitySources() {
         </span>
       </p>
     </>
+  )
+}
+
+export function FreeMapCredits({ children }: { children: import('react').ReactNode }) {
+  return (
+    <>
+      <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">
+        OpenFreeMap
+      </a>{' '}
+      ·{' '}
+      <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">
+        OpenMapTiles
+      </a>{' '}
+      · {children}
+    </>
+  )
+}
+
+export function OsmCredits() {
+  return (
+    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+      © OpenStreetMap
+    </a>
   )
 }

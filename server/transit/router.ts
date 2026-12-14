@@ -6,6 +6,9 @@ import type {
   TransitLeg,
   TransitRequests,
 } from '../../shared/transit'
+import { cutShape } from '../../shared/routeShape'
+import { movingService, type Disruption } from '../../shared/transit'
+import { viewTrip } from './explore'
 import { canBoard, canExit } from './schema'
 import {
   arr,
@@ -53,7 +56,8 @@ function ends(net: Belgium, endpoint: Endpoint, request: Request) {
   return targets
 }
 
-function describe(solution: Solution, reverse: boolean, lang: Language): Connection {
+function describe(solution: Solution, reverse: boolean, lang: Language, now: number): Connection {
+  const alerts = new Map<string, Disruption>()
   const hops: Hop[] = []
   for (let h: Hop | undefined = solution.hop; h; h = h.prev.prev) hops.push(h)
   if (!reverse) hops.reverse()
@@ -61,21 +65,38 @@ function describe(solution: Solution, reverse: boolean, lang: Language): Connect
     const p = run.pattern,
       shape = pathFor(p)
     const call = (i: number) => ({ stop: platformStop(p, i, lang), ...callTime(run, i) })
+    const from = call(start)
+    const to = call(end)
+    // Report the inbound vehicle even before the passenger gets on. Send
+    // just the short motion trace, never a second copy of the full line.
+    const active = dep(run, 0) <= now + 300 && to.arrival >= now && from.departure >= now - 60
+    const vehicle = active ? movingService(viewTrip(run, lang, now), now) : undefined
+    const live = p.agency.rt?.status(
+      lang,
+      [p.route],
+      new Set(p.nodes.slice(start, end + 1).map((node) => node.id)),
+    )
+    if (Math.abs(from.departure - now) < 10 * 3600)
+      for (const alert of live?.alerts ?? [])
+        if (!alert.network) alerts.set(alert.title + '\n' + alert.detail, alert)
+    const updatedAt = from.status === 'updated' || to.status === 'updated' ? live?.time : undefined
     const walk = reverse ? (i ? hops[i - 1].prev.link : solution.last) : prev.link
     return {
       ...info(run, lang),
       start,
       end,
-      from: call(start),
-      to: call(end),
+      from,
+      to,
+      updatedAt,
+      vehicle,
       ...walk,
-      path: shape.path.slice(shape.offsets[start], shape.offsets[end] + 1),
-      schematic: shape.schematic,
+      ...cutShape(shape, shape.offsets[start], shape.offsets[end]),
     }
   })
   const last = reverse ? hops.at(-1)!.prev.link : solution.last
   return {
     legs,
+    alerts: alerts.size ? [...alerts.values()].slice(0, 5) : undefined,
     departure: legs[0].from.departure - legs[0].walk,
     arrival: legs.at(-1)!.to.arrival + last.walk,
     ...last,
@@ -248,7 +269,7 @@ export function connections(net: Belgium, request: Request, lang: Language, now:
     if (performance.now() > deadline) break
   }
   const journeys = solutions
-    .map((s) => describe(s, back, lang))
+    .map((s) => describe(s, back, lang, now))
     .filter(
       (j) =>
         j.departure >= low &&

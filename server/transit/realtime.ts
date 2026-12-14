@@ -155,11 +155,10 @@ export class RealtimeFeed {
     else this.gtfs(kind, payload as Payload)
     this.etags[kind] = response.headers.get('etag') ?? undefined
   }
-  async refresh(alerts: boolean) {
+  async refresh() {
     if (this.agency.id === 'tec') return
     const plan = this.source.status()
-    const list: Channel[] = ['updates']
-    if (alerts) list.push('alerts')
+    const list: Channel[] = ['updates', 'alerts']
     if (this.agency.id === 'stib') list.push('positions')
     // Only for the networks being viewed. Reserve every attempt under the
     // same rolling subscription budget as the Charleroi data.
@@ -167,7 +166,7 @@ export class RealtimeFeed {
       list.map((kind) => {
         if (this.pending[kind]) return this.pending[kind]
         if (this.now() < (this.retry[kind] ?? 0) || plan.paused) return
-        const gap = kind === 'alerts' ? Math.max(plan.alerts, 240) : Math.max(plan.updates, 45)
+        const gap = kind === 'alerts' ? Math.max(plan.alerts, 240) : Math.max(plan.updates, 30)
         this.retry[kind] = this.now() + gap
         return (this.pending[kind] = this.load(kind)
           .catch(() => {})

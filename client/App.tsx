@@ -1,7 +1,10 @@
 import { prepareLocalNetwork } from './offline'
 import { locale, tr } from '../shared/i18n'
-import { TransitPanel, localMap } from './transit/TransitPanel'
-import { FilterButton, charleroi, type TripDraft } from './transit/Filters'
+import { TransitPanel } from './transit/TransitPanel'
+import { Welcome } from './components/Welcome'
+import { cities, isHomeCity, localMap } from './regions'
+import { charleroi } from './transit/filtering'
+import { NetworkLines, type TripDraft } from './transit/Filters'
 import type { TransitFilter } from '../shared/transit'
 import { distance, normalize } from '../shared/geo'
 import { useFavourites } from './transit/useFavourites'
@@ -56,7 +59,7 @@ import { buildRails, railOffset, rideDisplay, underground } from './map/railNetw
 import { estimatedPlatform, previewCurves, targetPose, trainDrawing, type Drawing } from './map/motion'
 import type { Highlight } from './map/rails'
 import { Board } from './components/Board'
-import { Header, Lines } from './components/Common'
+import { Header } from './components/Common'
 import { Grip, MapDock, MapReturn } from './components/MobileSheet'
 import { MapAction, phoneView, usePanelScroll, usePhoneLayout } from './mobile'
 import { Planner, stationPlace, type Field, type Fields } from './components/Planner'
@@ -112,21 +115,31 @@ type Page =
   | 'about'
 const previewTick = 500
 
+function usePreferences() {
+  return useStored<Partial<Preferences>>('preferences', {})
+}
+type WorkspaceProps = {
+  preferences: ReturnType<typeof usePreferences>
+  device: ReturnType<typeof useAndroid>
+}
+
 function Home({
+  preferences,
   tt,
   offline,
   country,
   switchMode,
   device,
   loadingLocal,
+  prepareMetro,
   localError,
   onFirstMap,
-}: {
+}: WorkspaceProps & {
   country: boolean
   loadingLocal: boolean
+  prepareMetro: () => void
   localError: string
   switchMode: (next: 'local' | 'belgium') => void
-  device: ReturnType<typeof useAndroid>
   onFirstMap?: () => void
   tt: Timetable
   offline: boolean
@@ -142,7 +155,7 @@ function Home({
   const [showTracking, setShowTracking] = useState(false)
   const rails = useMemo(() => buildRails(tt), [tt.data])
   const stationFocus = (s: Station): Focus => ({ points: [rails.station(s)], zoom: 15.8 })
-  const [saved, storeSettings, storageError] = useStored<Partial<Preferences>>('preferences', {})
+  const [saved, storeSettings, storageError] = preferences
   const settings = useMemo(
     () => preferencesFor(tt, { margin: readStored('margin', 60), ...saved }),
     [tt.data, saved],
@@ -164,9 +177,11 @@ function Home({
   const phone = usePhoneLayout()
   const [minimized, minimize] = useState(false)
   const [focus, setFocus] = useState<Focus | undefined>(() =>
-    settings.homeStation === defaultStation
-      ? undefined
-      : { ...homeFocus(settings.homeStation), instant: true },
+    country
+      ? { points: [localMap(networks, settings.homeCity)], zoom: 14.1, instant: true }
+      : settings.homeStation === defaultStation
+        ? undefined
+        : { ...homeFocus(settings.homeStation), instant: true },
   )
   const [preview, setPreview] = useState<number | null>(() =>
     settings.autoPreview ? tt.servicePreview(now) : null,
@@ -446,7 +461,9 @@ function Home({
         voice: next.voice,
         stops: next.alertMode === 'all',
       })
-    if (next.homeStation !== settings.homeStation || next.homeLine !== settings.homeLine) {
+    if (next.homeCity !== settings.homeCity && !country && current === 'home' && !device?.tracking) {
+      openNetworks({ operator: next.homeOperator }, false, next.homeCity)
+    } else if (next.homeStation !== settings.homeStation || next.homeLine !== settings.homeLine) {
       setLine(next.homeLine || undefined)
       setStationId(next.homeStation)
       setFocus(homeFocus(next.homeStation))
@@ -522,7 +539,7 @@ function Home({
       setPreview(sample)
     }
   }, [country])
-  function openNetworks(filter: TransitFilter, saved = false) {
+  function openNetworks(filter: TransitFilter, saved = false, city = settings.homeCity) {
     nationalDraft.current = {
       saved,
       from: fields.origin,
@@ -533,12 +550,12 @@ function Home({
     }
     home(true)
     setNetworks(filter)
-    setFocus({ points: [localMap(filter)], zoom: 14.1 })
+    setFocus({ points: [localMap(filter, city)], zoom: 14.1 })
     switchMode('belgium')
   }
-  const homeLine = (next?: Line) => (next ? changeLine(next) : openNetworks({}))
   const filters = (
-    <FilterButton
+    <NetworkLines
+      nearMetro
       filter={charleroi}
       change={openNetworks}
       lines={tt.lines}
@@ -1120,6 +1137,7 @@ function Home({
             />
           ) : (
             <MetroMap
+              startCenter={country ? localMap(networks, settings.homeCity) : cities.charleroi.coord}
               transit={regional ? atlas : undefined}
               onFirstMap={onFirstMap}
               tunnel={tunnelMap}
@@ -1204,6 +1222,9 @@ function Home({
       </div>
       {regional && (
         <TransitPanel
+          tt={tt}
+          rails={rails}
+          prepareMetro={prepareMetro}
           now={now}
           phone={phone}
           loadingLocal={loadingLocal}
@@ -1272,9 +1293,7 @@ function Home({
                       (isAndroid() ? <AndroidResume /> : <ResumeWatch tt={tt} resume={board} />)}
                     {screen === 'home' ? (
                       <MapDock plan={openPlanner} schedule={() => push('timetable')} station={station}>
-                        <Lines lines={tt.lines} value={line} onChange={homeLine}>
-                          {filters}
-                        </Lines>
+                        {filters}
                       </MapDock>
                     ) : (
                       !mapOnly && (
@@ -1289,8 +1308,7 @@ function Home({
                           onGps={(f) => void gps(f)}
                           onPick={chooseOnMap}
                           favorites={favorites}
-                          onLine={homeLine}
-                          line={line}
+                          schedule={phone ? undefined : () => push('timetable')}
                           recent={recent}
                           onClear={() => setRecent([])}
                           timing={timing}
@@ -1374,6 +1392,13 @@ function Home({
                   {current === 'routes' && (
                     <JourneyPanel
                       {...actionProps}
+                      onLine={(next) => {
+                        const id = state.stationId
+                        if (next && id && !tt.data.stations[id]?.lines.includes(next))
+                          state.selectStation('')
+                        state.selectJourney('')
+                        changeLine(next)
+                      }}
                       line={line}
                       state={state}
                       fields={routeFields}
@@ -1513,6 +1538,7 @@ function Home({
                 connected,
                 offline,
                 preview: timed,
+                compact: !phone && current === 'routes',
                 onClick: phone || (!homePage && current !== 'routes') ? timeButton : undefined,
               }}
               alerts={hasAlerts}
@@ -1677,10 +1703,44 @@ function Home({
 export default function App() {
   useLanguage()
   const device = useAndroid()
-  const [network, switchMode] = useStored<'local' | 'belgium'>('network-mode', 'belgium')
+  const preferences = usePreferences()
+  const [saved, store] = preferences
+  // An update during a trip should go straight back to guidance.
+  const [resumed, resume] = useState(!!device?.tracking)
+  useEffect(() => {
+    if (device?.tracking) resume(true)
+  }, [device?.tracking])
+  if (!isHomeCity(saved?.homeCity) && !resumed && !device?.tracking)
+    return (
+      <Welcome
+        finish={(city, notifications) =>
+          store((old) => ({
+            ...old,
+            homeCity: city,
+            ...(notifications ? { notifications: true } : {}),
+            ...(city === 'charleroi' ? {} : { homeOperator: undefined }),
+          }))
+        }
+      />
+    )
+  return <Workspace device={device} preferences={preferences} />
+}
+
+function Workspace({ device, preferences }: WorkspaceProps) {
+  const charleroiHome = preferences[0]?.homeCity === 'charleroi'
+  const [storedMode, rememberMode] = useStored<'local' | 'belgium'>('network-mode', 'belgium')
+  const [network, setMode] = useState<'local' | 'belgium'>(() =>
+    charleroiHome && !device?.trip?.ride?.operator && storedMode === 'local' ? 'local' : 'belgium',
+  )
+  function switchMode(mode: 'local' | 'belgium') {
+    setMode(mode)
+    rememberMode(mode)
+  }
   const [localOnStart, setLocalOnStart] = useState(
     () =>
-      (navigator.onLine === false && !readStored<unknown[]>('transit-favourites', [])?.length) ||
+      (charleroiHome &&
+        navigator.onLine === false &&
+        !readStored<unknown[]>('transit-favourites', [])?.length) ||
       (!!device?.tracking && !device.trip?.ride?.operator),
   )
   const country = network === 'belgium' && !localOnStart
@@ -1688,7 +1748,7 @@ export default function App() {
     if (!country) prepareLocalNetwork()
   }, [country])
   const [loadingLocal, loadLocal] = useState(false)
-  const { timetable, offline, error, loaded, retry } = useNetwork(country, loadingLocal)
+  const { timetable, offline, error, loaded, retry, prepareMetro } = useNetwork(country, loadingLocal)
   useEffect(() => {
     if (!loadingLocal || (!error && !loaded)) return
     loadLocal(false)
@@ -1701,7 +1761,9 @@ export default function App() {
       <Startup network={!!timetable} ready={ready} error={error} retry={retry} skip={reveal} />
       {timetable && (
         <Home
+          preferences={preferences}
           tt={timetable}
+          prepareMetro={prepareMetro}
           device={device}
           country={country}
           loadingLocal={loadingLocal}

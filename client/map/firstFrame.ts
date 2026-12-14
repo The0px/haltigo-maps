@@ -10,16 +10,22 @@ export function watchBasemap(
   host: Pick<Window, 'setTimeout' | 'clearTimeout'> = window,
 ) {
   let phase = 0
+  let paused = false
+  let remaining: number | undefined
   let timeout: number | undefined
   function stop() {
+    remaining = undefined
     host.clearTimeout(timeout)
     timeout = undefined
   }
   function arm(delay: number) {
     stop()
+    remaining = delay
+    if (paused) return
     timeout = host.setTimeout(
       () => {
         timeout = undefined
+        remaining = undefined
         fallback()
       },
       kind === 'slow' ? delay * 3 : delay,
@@ -28,9 +34,16 @@ export function watchBasemap(
   if (kind !== 'saved') arm(kind === 'open' ? 5500 : 10000)
   return {
     stop,
+    // Loading is throttled or suspended by browsers in the background. Give
+    // the current stage its normal deadline when the map is visible again.
+    pause(value: boolean) {
+      if (paused === value) return
+      paused = value
+      if (remaining !== undefined) arm(remaining)
+    },
     progress(step: 'style' | 'tile') {
       const next = step === 'style' ? 1 : 2
-      if (kind === 'open' || timeout === undefined || next <= phase) return
+      if (kind === 'open' || remaining === undefined || next <= phase) return
       phase = next
       arm(step === 'style' ? 12000 : 16000)
     },

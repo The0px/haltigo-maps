@@ -12,6 +12,7 @@ import { cabWorld } from './world'
 import type { cabLook } from './look'
 import { Badge } from '../components/Common'
 import { CityCredits } from '../city/Credits'
+import './sky.css'
 import './cab.css'
 
 type Props = {

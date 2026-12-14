@@ -136,7 +136,7 @@ export function fleetFor(line: Pick<LineInfo, 'operator' | 'mode' | 'name'>): Fl
   if (line.mode === 'metro') return line.operator === 'tec' ? 'bn' : 'brussels'
   return line.operator === 'tec' ? 'urbos' : line.operator === 'stib' ? 'tng' : 'albatros'
 }
-export const fleetZoom = 12.4
+export const fleetZoom = 11.6
 export function footprint(name: Fleet, zoom: number, phone: boolean, focus: boolean) {
   const def = stock[name]
   const long = def.kind === 'train' || name === 'brussels'

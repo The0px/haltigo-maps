@@ -44,6 +44,7 @@ describe('Plafonds Mapbox', () => {
             scope === 'device'
               ? deviceUse(kind, host.localStorage, time, true).allowed
               : db.take(kind, time)
+          if (scope === 'server') expect(db.available(kind, epoch)).toBe(true)
           let count = 0,
             time = epoch
           while (count < window) {
@@ -52,6 +53,10 @@ describe('Plafonds Mapbox', () => {
             expect(take(time + mapDay - 1)).toBe(false)
             count += cap
             time += mapDay
+          }
+          if (scope === 'server') {
+            expect(db.available(kind, epoch + mapWindow - 1)).toBe(false)
+            expect(db.available(kind, epoch + mapWindow)).toBe(true)
           }
           expect(take(epoch + mapWindow - 1)).toBe(false)
           expect(take(epoch + mapWindow)).toBe(true)

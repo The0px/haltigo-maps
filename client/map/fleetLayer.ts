@@ -2,8 +2,11 @@ import type { MercatorCoordinate } from 'maplibre-gl'
 import type { MovingService } from '../../shared/transit'
 import { movingAt, hasRun } from '../../shared/transit'
 import { clamp } from '../../shared/geo'
+import { legAt } from './trackLeg'
 import { VehicleCanvas } from './vehicleCanvas'
-import { fleetFor, fleetZoom, footprint, stock } from './fleet'
+import { groupVehicles, mapScale, type Slot } from './spacing'
+import { fleetFor, fleetZoom, stock } from './fleet'
+import { proportions } from './dimensions'
 import { FleetModels } from './fleetModels'
 import { locateService, solveConsist, type Placement, type UnitPose } from './convoy'
 import { bounds, includeTram } from './surface'
@@ -26,7 +29,7 @@ export class FleetLayer extends VehicleCanvas {
     coordinate: typeof MercatorCoordinate,
     private fallback: () => void,
   ) {
-    super(coordinate)
+    super(coordinate, true)
     this.scene.add(this.assets.group)
   }
   usable() {
@@ -42,14 +45,32 @@ export class FleetLayer extends VehicleCanvas {
         // predict past the new fix while waiting for the next one.
         pose.offset = prev.from + (prev.to - prev.from) * t * (2 - t)
         pose.coord = pose.path.at(pose.offset)
-        pose.heading = pose.path.bearingAt(pose.offset, 5)
+        pose.heading = legAt(pose.path, pose.offset).heading(pose.offset)
       } else item.previous = undefined
     }
     return pose
   }
-  positionOf(run: MovingService, now: number) {
-    const item = this.items.find((i) => i.run === run)
-    return (item ? this.pose(item, now) : locateService(run, now))?.coord
+  private owners = new Map<string, string>()
+  group(runs: MovingService[], focus: boolean, now: number) {
+    const slots: Slot[] = []
+    const zoom = this.map.getZoom()
+    const px = 1 / (this.unit * 512 * 2 ** zoom)
+    for (const run of runs) {
+      const item = this.items.find((i) => i.run === run)
+      const pose = item ? this.pose(item, now) : locateService(run, now)
+      if (!pose) continue
+      const c = this.coordinate.fromLngLat(pose.coord)
+      slots.push({
+        run,
+        pose,
+        x: (c.x - this.center.x) / this.unit,
+        y: (this.center.y - c.y) / this.unit,
+        scale: mapScale(fleetFor(run.line), zoom, this.width <= 760, focus, px),
+      })
+    }
+    const { groups, owners } = groupVehicles(slots, this.owners)
+    this.owners = owners
+    return groups
   }
   update(runs: MovingService[], reduced: boolean, focus: boolean, now: number) {
     if (this.failed) return
@@ -115,10 +136,7 @@ export class FleetLayer extends VehicleCanvas {
           const name = fleetFor(item.run.line),
             v = stock[name]
           const length = v.unit * v.count
-          const scale = Math.max(
-            0.96,
-            (footprint(name, zoom, this.width <= 760, this.focus) * px) / length,
-          )
+          const scale = mapScale(name, zoom, this.width <= 760, this.focus, px)
           const c = this.coordinate.fromLngLat(pose.coord)
           const x = (c.x - this.center.x) / this.unit,
             y = (this.center.y - c.y) / this.unit
@@ -132,6 +150,7 @@ export class FleetLayer extends VehicleCanvas {
               y,
               scale,
               Math.max(0, length * 0.55 - 12) * scale,
+              name === 'bn' ? 6.4 * scale : (v.height + 2) * proportions(v, scale).height * scale,
             )
           )
             continue
@@ -169,6 +188,7 @@ export class FleetLayer extends VehicleCanvas {
   protected disposeAssets() {
     window.clearTimeout(this.wake)
     this.assets.dispose()
+    this.owners.clear()
     this.items = []
   }
 }

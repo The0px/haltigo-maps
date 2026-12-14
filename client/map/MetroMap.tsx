@@ -1,3 +1,4 @@
+import { cities } from '../regions'
 import { tr, language } from '../../shared/i18n'
 import { createPortal } from 'react-dom'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -18,9 +19,11 @@ import {
 } from 'lucide-react'
 import type { Map as GlMap, MapMouseEvent } from 'maplibre-gl'
 import './map.css'
+import { CabDialog } from '../cab/CabDialog'
 import { TransitLayer, type TransitDisplay } from '../transit/TransitLayer'
-import { cityStyle } from './style'
+import { cityStyle, vectorView } from './style'
 import type { CityLayer } from './cityLayer'
+import { watchViewport } from './basemapHealth'
 import { firstFrame, watchBasemap } from './firstFrame'
 import {
   cameraTools,
@@ -32,20 +35,20 @@ import {
   startStandard,
   styleStandard,
 } from './standard'
-import { CityCredits, MapCredits } from '../city/Credits'
+import { CityCredits, MapCredits, FreeMapCredits } from '../city/Credits'
 import type { VisitView } from './CityTour'
 import { stationSequence } from './visit'
 import type { Trams } from './train'
 import type { Drawing } from './motion'
 import { collectMarkers, layoutMarkers, markerObstacles, moveVehicles, type MarkerRef } from './markers'
-import { attachRails, drawRails, tunnelStyle, type Highlight } from './rails'
+import { attachRails, drawRails, tunnelStyle, drawTunnels, type Highlight } from './rails'
 import type { MapSettings } from '../preferences'
 import { needsRecentering, safeArea, startZoom, type Layout } from './viewport'
 import type { Rail, RailNetwork } from './railNetwork'
 import { color, headsign, type Timetable, type Train } from '../../shared/metro'
 import type { Coord, Line, Place, Station } from '../../shared/types'
 
-const HOME: Coord = [4.445, 50.4107]
+const HOME = cities.charleroi.coord
 export type Focus = {
   points: Coord[]
   zoom?: number
@@ -56,6 +59,7 @@ export type Focus = {
 }
 export type Pin = { coord: Coord; kind: 'start' | 'end' | 'you' | 'target'; label?: string }
 type Props = Layout & {
+  startCenter: Coord
   transit?: TransitDisplay | null
   onFirstMap?: () => void
   settings: MapSettings
@@ -146,6 +150,8 @@ export function MetroMap(props: Props) {
     highlights = empty,
   } = props
   const regional = props.transit !== undefined
+  const tunnel = regional ? (props.transit?.cabin ? undefined : props.transit?.tunnel) : props.tunnel
+  const beneath = !!tunnel
   const title = regional
     ? tr('Carte des transports en Belgique')
     : tr('Carte interactive des métros de Charleroi')
@@ -166,6 +172,7 @@ export function MetroMap(props: Props) {
   }, [map, mapLanguage, title])
   const clearTunnel = useRef<(() => void) | undefined>(undefined)
   const [error, setError] = useState(false)
+  const [mapLoading, setMapLoading] = useState(false)
   const [bearing, setBearing] = useState(settings.threeD ? -18 : 0)
   const [threeD, setThreeD] = useState(settings.threeD)
   const camera = useRef<
@@ -209,8 +216,9 @@ export function MetroMap(props: Props) {
     }
   }, [toolsOpen])
   const [picked, setPicked] = useState<Coord>()
-  const [baseReady, setBaseReady] = useState(true)
   const basePaint = useRef(false)
+  const visibility = useRef<(() => void) | undefined>(undefined)
+  useEffect(() => visibility.current?.(), [screen])
   const extras = useRef<typeof import('./metroLayers') | undefined>(undefined)
   const CityTour = extras.current?.CityTour
   const [decorated, setDecorated] = useState(false)
@@ -307,17 +315,27 @@ export function MetroMap(props: Props) {
   const [local, setLocal] = useState<LocalView>()
   const [engine, setEngine] = useState<Awaited<ReturnType<typeof loadStandard>>>()
   const [saved, setSaved] = useState(() => !navigator.onLine)
+  const [retry, setRetry] = useState(0)
+  function retryMap() {
+    setError(false)
+    setSurface(null)
+    setEngine(false)
+    setSaved(!navigator.onLine)
+    setRetry((x) => x + 1)
+  }
 
   useEffect(() => {
     let closed = false
-    // Keep a working local canvas through reconnections. The timetable and
-    // vehicle feeds resume independently, without a new map load in a tunnel.
+    // Reconnect through the open renderer. Restoring a connection must
+    // not reserve a second billable map, including in an Android tunnel.
+    const online = () => setSaved(false)
     const offline = () => {
       closed = true
       setEngine(false)
       setSaved(true)
     }
     window.addEventListener('offline', offline)
+    window.addEventListener('online', online)
     if (!settings.mapbox || !navigator.onLine) {
       setEngine(false)
     } else {
@@ -328,6 +346,7 @@ export function MetroMap(props: Props) {
     return () => {
       closed = true
       window.removeEventListener('offline', offline)
+      window.removeEventListener('online', online)
     }
   }, [settings.mapbox])
   useEffect(() => {
@@ -346,19 +365,18 @@ export function MetroMap(props: Props) {
     return () => {
       closed = true
     }
-  }, [engine, saved])
+  }, [engine, saved, retry])
   useEffect(() => {
     if (engine === undefined || (!engine && !local)) return
-    const cached = !!local?.style
+    const cached = !engine && !!local?.style
     basePaint.current = false
-    setBaseReady(true)
     const host = holder.current!
     const container = document.createElement('div')
     container.className = 'map-scene'
     host.append(container)
     const options = {
       ...(previousView.current ?? {
-        center: HOME,
+        center: current.current.startCenter,
         zoom: startZoom(host, current.current),
         ...mapView(current.current.settings.threeD),
       }),
@@ -381,7 +399,7 @@ export function MetroMap(props: Props) {
             attributionControl: false,
             trackResize: false,
             renderWorldCopies: false,
-            canvasContextAttributes: { antialias: true },
+            ...vectorView(window.devicePixelRatio),
             maxBounds: [
               [2.24, 49.16],
               [6.79, 51.72],
@@ -394,27 +412,68 @@ export function MetroMap(props: Props) {
       current.current.onFirstMap?.()
       return
     }
-    let drawn = false
-    const fallback = (refused = false) => {
-      if ((drawn && !refused) || cached) return
+    let switching = false
+    let hasTile = false
+    let lost = false
+    let recovery: number | undefined
+    const fallback = () => {
+      if (switching) return
+      switching = true
+      if (cached) {
+        setError(true)
+        setSurface(undefined)
+        current.current.onFirstMap?.()
+        return
+      }
       setSurface(null)
       if (engine) setEngine(false)
-      if (!engine || !refused) setSaved(true)
+      if (!engine || !navigator.onLine) setSaved(true)
     }
     const startup = watchBasemap(
       cached ? 'saved' : !engine ? 'open' : engine.slowStart ? 'slow' : 'standard',
       fallback,
     )
-    // An idle event is also emitted when every tile failed. Never declare a
-    // usable map just because the renderer ran out of requests.
-    const painted = () => {
-      if (drawn || !basePaint.current) return
-      drawn = true
-      startup.stop()
-      if (engine) enableStandard(m)
+    const health = watchViewport(m, {
+      standard: !!engine,
+      loading: setMapLoading,
+      paused: () =>
+        cached ||
+        switching ||
+        lost ||
+        document.hidden ||
+        !hasTile ||
+        guiding(m) ||
+        current.current.screen === 'panel',
+      confirmed: () => {
+        if (basePaint.current) return
+        basePaint.current = true
+        startup.stop()
+        if (engine) enableStandard(m)
+        m.triggerRepaint()
+      },
+      failed: fallback,
+    })
+    const resume = () => {
+      if (switching) return
+      const hidden = document.hidden || current.current.screen === 'panel'
+      startup.pause(hidden)
+      if (hidden) {
+        window.clearTimeout(recovery)
+        return
+      }
+      if (lost) recover()
+      else health.moved()
     }
-    if (engine) m.on('load', painted)
-    m.on('idle', painted)
+    function recover() {
+      window.clearTimeout(recovery)
+      if (!document.hidden)
+        recovery = window.setTimeout(() => {
+          if (lost && !document.hidden) fallback()
+        }, 6500)
+    }
+    visibility.current = resume
+    resume()
+    document.addEventListener('visibilitychange', resume)
     const lifetime = engine
       ? window.setTimeout(
           () => {
@@ -445,32 +504,46 @@ export function MetroMap(props: Props) {
       if (!guiding(m)) setThreeD(m.getPitch() > 5)
     })
     m.on('error', (e) => {
-      if (engine) {
-        const { status } = e.error as Error & { status?: number }
-        if (status === 401 || status === 403 || status === 429) fallback(true)
-        return
-      }
-      if ('sourceId' in e && e.sourceId === 'base' && !m.isSourceLoaded('base')) setBaseReady(false)
+      const status = (e.error as Error & { status?: number })?.status
+      if (engine && (status === 401 || status === 403 || status === 429)) return fallback()
+      if (engine || ('sourceId' in e && e.sourceId === 'base')) health.problem()
     })
     m.on('sourcedata', (e) => {
       if (e.sourceId !== (engine ? 'composite' : 'base')) return
-      if (!basePaint.current && e.tile?.state === 'loaded') {
-        basePaint.current = true
+      if (!hasTile && e.tile?.state === 'loaded') {
+        hasTile = true
         startup.progress('tile')
+        health.moved()
       }
-      if (e.isSourceLoaded && basePaint.current) setBaseReady(true)
     })
     m.on('webglcontextlost', () => {
-      // MapLibre disposes both custom layers. Don't feed updates to their old renderers.
+      // Both custom layers are discarded. Keep a deadline even after the
+      // initial successful render in case the browser never restores them.
       fleet.current = undefined
       city.current = undefined
-      basePaint.current = false
+      hasTile = basePaint.current = false
+      lost = true
       setSurface(null)
+      recover()
+    })
+    m.on('webglcontextrestored', () => {
+      if (!lost) return
+      if (m.getSource('rails')) {
+        lost = false
+        if (cached) basePaint.current = true
+        hasTile = true
+        window.clearTimeout(recovery)
+        setSurface({ map: m })
+        health.moved()
+      }
     })
     let stopGround: (() => void) | undefined
     m.on('style.load', () => {
       startup.progress('style')
-      if (cached) basePaint.current = true
+      lost = false
+      window.clearTimeout(recovery)
+      if (cached) basePaint.current = hasTile = true
+      health.moved()
       if (local?.needsGround) {
         stopGround?.()
         stopGround = local.sdk.recoverGround(m)
@@ -488,7 +561,12 @@ export function MetroMap(props: Props) {
     })
     observer.observe(m.getContainer())
     return () => {
+      switching = true
+      visibility.current = undefined
+      document.removeEventListener('visibilitychange', resume)
+      window.clearTimeout(recovery)
       observer.disconnect()
+      health.close()
       startup.stop()
       window.clearTimeout(lifetime)
       clearTunnel.current = undefined
@@ -544,21 +622,24 @@ export function MetroMap(props: Props) {
     }
   }, [surface, regional])
   useLayoutEffect(() => {
-    city.current?.setHidden(!!props.tunnel || screen === 'panel')
-  }, [screen, surface, props.tunnel, decorated])
+    city.current?.setHidden(beneath || screen === 'panel')
+  }, [screen, surface, beneath, decorated])
   useLayoutEffect(() => {
-    if (!map) return
-    // A snapshot taken inside a tunnel already has the dark palette. Wait for
-    // a usable style to undo it, then apply the current view exactly once.
+    if (!map || guiding(map)) return
+    drawTunnels(map, tunnel)
+  }, [surface, tunnel])
+  useLayoutEffect(() => {
+    if (!map || guiding(map)) return
     clearTunnel.current?.()
-    clearTunnel.current = props.tunnel ? tunnelStyle(map, props.tunnel, cityStyle().layers) : undefined
-  }, [surface, props.tunnel])
+    clearTunnel.current = beneath ? tunnelStyle(map, cityStyle().layers) : undefined
+  }, [surface, beneath])
   useLayoutEffect(() => {
     if (!map || guiding(map)) return
     const standard = standardOf(map)
-    if (standard) styleStandard(standard, threeD, !!props.tunnel)
-    else if (!props.tunnel) map.setLayoutProperty('buildings', 'visibility', threeD ? 'visible' : 'none')
-  }, [surface, threeD, props.tunnel, props.suspended])
+    if (standard) styleStandard(standard, threeD, beneath)
+    else if (!beneath && map.getLayer('buildings'))
+      map.setLayoutProperty('buildings', 'visibility', threeD ? 'visible' : 'none')
+  }, [surface, threeD, beneath, props.suspended])
   useEffect(() => {
     if (!map || regional) return
     drawRails(map, railData.sections, line, highlights)
@@ -579,13 +660,13 @@ export function MetroMap(props: Props) {
   }, [surface, focus, screen, onboard, settings.threeD, props.pinMode, line, props.suspended])
   useLayoutEffect(() => {
     obstacles.current = undefined
-    if (!map || screen === 'desktop' || screen === 'panel') return
+    if (!map || screen === 'panel') return
     const host = map.getContainer()
     const root = host.closest('.app')
     if (!root) return
     const controls = [
       ...root.querySelectorAll(
-        '.map-tools,.credits,.top-controls > button,.data-link,.pick-banner,.preview-toolbar,.ride-view,.city-tour',
+        '.sidebar,.map-tools,.credits,.top-controls > button,.data-link,.pick-banner,.preview-toolbar,.ride-view,.city-tour',
       ),
     ]
     function measure() {
@@ -596,7 +677,7 @@ export function MetroMap(props: Props) {
     for (const element of [host, ...controls]) observer.observe(element)
     measure()
     return () => observer.disconnect()
-  }, [surface, screen, onboard, !!trains.length, !!props.tunnel, !!visit])
+  }, [surface, screen, onboard, !!trains.length, beneath, !!visit])
   useLayoutEffect(() => {
     if (!map) return
     // Keep underground lines and floating badges from crossing a facade
@@ -683,7 +764,7 @@ export function MetroMap(props: Props) {
   return (
     <div
       className={'map-shell' + (props.pinMode ? ' picking' : '')}
-      data-tunnel={props.tunnel ? '' : undefined}
+      data-tunnel={beneath ? '' : undefined}
       data-visit={visit ? '' : undefined}
     >
       <div ref={holder} className="map-host" aria-label={title} />
@@ -769,7 +850,14 @@ export function MetroMap(props: Props) {
           </div>,
           map.getCanvasContainer(),
         )}
-      {map && props.transit && (
+      {props.transit?.cabin && (
+        <CabDialog
+          session={props.transit.cabin}
+          map={local?.style ? undefined : map}
+          settings={settings}
+        />
+      )}
+      {map && props.transit && !props.transit.cabin && (
         <TransitLayer
           map={map}
           view={props.transit}
@@ -802,15 +890,29 @@ export function MetroMap(props: Props) {
           )}
         </div>
       )}
-      {surface === null ? (
+      {mapLoading && surface && !error && !local?.style && (
+        <p className="map-error map-wait" role="status">
+          {tr('Chargement de la carte…')}
+        </p>
+      )}
+      {surface === null && !error ? (
         <p className="map-error" role="status">
           {tr('Rétablissement de la carte…')}
         </p>
       ) : (
-        (!baseReady || error) && (
-          <p className="map-error">
-            {error ? tr('Vue 3D indisponible sur ce navigateur.') : tr('Fond de carte indisponible.')}
-          </p>
+        (error || !!local?.style) && (
+          <div className="map-error" role="status">
+            <span>
+              {error
+                ? tr('Vue 3D indisponible sur ce navigateur.')
+                : tr(navigator.onLine ? 'Plan simplifié' : 'Plan hors connexion')}
+            </span>
+            {(error || navigator.onLine) && (
+              <button type="button" onClick={retryMap}>
+                {tr('Réessayer')}
+              </button>
+            )}
+          </div>
         )
       )}
       {CityTour && visit && map && !onboard && !props.pinMode && (
@@ -945,16 +1047,9 @@ export function MetroMap(props: Props) {
             <span>{tr('Plan local')}</span> · <CityCredits />
           </>
         ) : (
-          <>
-            <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">
-              OpenFreeMap
-            </a>{' '}
-            ·{' '}
-            <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">
-              OpenMapTiles
-            </a>{' '}
-            · <CityCredits />
-          </>
+          <FreeMapCredits>
+            <CityCredits />
+          </FreeMapCredits>
         )}
       </div>
     </div>

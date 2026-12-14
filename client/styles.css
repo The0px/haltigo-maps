@@ -241,11 +241,6 @@ svg {
   color: #596173;
   letter-spacing: -0.056em;
 }
-@container (max-width: 368px) {
-  .identity .city {
-    display: none;
-  }
-}
 @container (max-width: 294px) {
   .identity .wordmark {
     gap: 6px;
@@ -263,15 +258,22 @@ svg {
   font-weight: 800;
   letter-spacing: -0.06em;
 }
-.city {
-  color: #707682;
-  font-size: 13px;
+.brand-name {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  line-height: 1.04;
+}
+.identity .city {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #646d7d;
+  letter-spacing: -0.02em;
+  font-size: 12px;
   font-weight: 550;
-  gap: 4px;
-  line-height: 20px;
-  margin-left: 15px;
-  padding-left: 14px;
-  border-left: 1px solid #dadde2;
+  padding: 0;
+  margin: 0;
 }
 .icon-btn {
   height: 36px;
@@ -376,8 +378,20 @@ svg {
   color: #717b86;
   margin-right: -3px;
 }
-.gps-quick {
-  color: #477cff;
+.place-input .gps-quick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  font-weight: 625;
+  color: #1e54b2;
+  background: #fff;
+  box-shadow: 0 1px 3px #1a2e5110;
+  width: auto;
+  margin-right: 4px;
 }
 .swap {
   position: absolute;
@@ -398,14 +412,9 @@ svg {
   background: #fafafa;
 }
 .line-picker {
-  margin: 19px 0;
-  justify-content: space-between;
+  margin: 16px 0;
+  flex-direction: column;
   gap: 8px;
-}
-.line-picker > span {
-  font-size: 13px;
-  font-weight: 620;
-  color: #525865;
 }
 .lines {
   gap: 7px;
@@ -863,13 +872,6 @@ svg {
   }
   .card {
     padding: 18px;
-  }
-  .line-picker .lines {
-    gap: 6px;
-  }
-  .line-picker .lines button {
-    min-width: 39px;
-    padding: 0 11px;
   }
   .preview-toolbar {
     left: calc((100% + var(--sidebar)) / 2 - 20px);

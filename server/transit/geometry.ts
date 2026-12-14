@@ -1,11 +1,12 @@
 import { match } from '../../shared/railSurvey'
+import type { RouteShape } from '../../shared/routeShape'
 import { trainGeometry } from './railway'
 import type { Coord } from '../../shared/types'
 import { distance, mix, track } from '../../shared/geo'
 import type { Call, VehiclePoint } from '../../shared/transit'
 import type { Pattern } from './network'
 
-type Geometry = { path: Coord[]; offsets: number[]; schematic: boolean }
+type Geometry = RouteShape & { offsets: number[] }
 const cache = new Map<Pattern, Geometry>()
 export function pathFor(pattern: Pattern): Geometry {
   const hit = cache.get(pattern)

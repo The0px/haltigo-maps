@@ -1,6 +1,8 @@
+import type { RouteShape } from './routeShape'
 import type { Coord } from './types'
+import { legTimes, neighbour, passageWindow } from './passage'
 import type { Language } from './i18n'
-import { clamp, distance, mix, track, type Track } from './geo'
+import { clamp, distance, mix, track, projectVehicle, type Track } from './geo'
 
 export const operators = ['sncb', 'tec', 'stib', 'delijn'] as const
 export type Operator = (typeof operators)[number]
@@ -102,26 +104,22 @@ export interface BoardResult extends Realtime {
 }
 export interface LineResult extends Realtime {
   line: LineInfo
-  variants: {
+  variants: (RouteShape & {
     destination: string
     stops: TransitStop[]
-    path: Coord[]
     ref: string
     day: string
-    schematic: boolean
-  }[]
+  })[]
 }
 export interface VehiclePoint {
   coord: Coord
   time: number
   source: 'gps' | 'network'
 }
-export interface TripResult extends Realtime, RunInfo {
+export interface TripResult extends Realtime, RunInfo, RouteShape {
   calls: Call[]
-  path: Coord[]
   offsets: number[]
   vehicle?: VehiclePoint
-  schematic: boolean
 }
 export type TripProgress = Pick<
   TripResult,
@@ -159,17 +157,19 @@ export function applyProgress(trip: TripResult, update: TripProgress): TripResul
     alertsTime: update.alertsTime,
   }
 }
-export interface TransitLeg extends RunInfo {
+export interface TransitLeg extends RunInfo, RouteShape {
+  // Optional for schedules outside the live window and older app versions.
+  updatedAt?: number
+  vehicle?: MovingService
   from: Call
   to: Call
   start: number
   end: number
   walk: number
   metres: number
-  path: Coord[]
-  schematic: boolean
 }
 export interface Connection {
+  alerts?: Disruption[]
   legs: TransitLeg[]
   departure: number
   arrival: number
@@ -231,61 +231,97 @@ export type TransitQuery = {
 
 export const hasRun = (a: RunInfo, b: RunInfo) =>
   a.ref === b.ref && a.line.operator === b.line.operator && a.day === b.day
-function served(call: Call) {
+export function served(call: Call) {
   return call.status !== 'cancelled' && call.status !== 'skipped'
 }
-export function serviceProgress(trip: TripResult, now: number) {
-  const { calls, offsets, path, vehicle } = trip
-  if (calls.length < 2 || !path.length) return
-  const origin = calls.findIndex(served)
-  if (origin < 0) return
-  let index = calls.findIndex((s) => s.departure >= now && served(s))
-  const done = index === -1
-  if (done) index = calls.findLastIndex(served)
-  let prior = index
-  while (prior > origin) {
-    if (served(calls[--prior])) break
+// Keep camera and map on the same dwell, skipped stops and updates. A cabin
+// frame can use metre offsets directly instead of rescanning every vertex.
+export function serviceWindow(calls: Call[], now: number) {
+  if (calls.length < 2) return
+  return passageWindow(calls, now, served)
+}
+export function vehicleAt(
+  trip: TripResult,
+  now: number,
+  window: NonNullable<ReturnType<typeof serviceWindow>>,
+) {
+  const { vehicle, calls } = trip
+  return vehicle &&
+    now - vehicle.time < (vehicle.source === 'gps' ? 36 : 90) &&
+    vehicle.time <= now + 15 &&
+    !window.done &&
+    now >= calls[window.origin].departure - 90
+    ? vehicle
+    : undefined
+}
+// The stop list, map and first-person camera must agree when a measured
+// vehicle is ahead of or behind the timetable. Keep the unmodified reading
+// separate from its distance along the route, especially at crossings.
+export function locateObservation(
+  trip: TripResult,
+  now: number,
+  window: NonNullable<ReturnType<typeof serviceWindow>>,
+  course = courseOf(trip.path),
+  stops = trip.offsets.map((i) => course.lengths[i]),
+) {
+  const fix = vehicleAt(trip, now, window)
+  if (!fix || !course.total || stops.length !== trip.calls.length) return
+  const hit = projectVehicle(course, stops, fix.coord, window.index)
+  if (hit.distance > 120) return
+  const radius = hit.distance > 40 ? 0 : 13
+  const closest = stops.findIndex((s, i) => s >= hit.offset - radius && served(trip.calls[i]))
+  const index = closest < 0 ? trip.calls.findLastIndex(served) : closest
+  if (index < 0 || !Number.isFinite(stops[index])) return
+  const atStop = radius > 0 && Math.abs(stops[index] - hit.offset) <= radius
+  return {
+    index,
+    atStop,
+    offset: atStop ? stops[index] : hit.offset,
+    segment: atStop ? trip.offsets[index] : Math.max(0, hit.index - 1),
+    time: fix.time,
+    source: fix.source,
   }
-  const first = calls[index],
-    previous = calls[prior]
-  const t =
-    index === origin || done || now >= first.arrival
-      ? 1
-      : clamp((now - previous.departure) / Math.max(1, first.arrival - previous.departure), 0, 1)
+}
+export function serviceProgress(trip: TripResult, now: number) {
+  const { calls, offsets, path } = trip
+  const window = serviceWindow(calls, now)
+  if (!window || !path.length) return
+  const { index, prior, t, done, waiting } = window
+  const observed = vehicleAt(trip, now, window)
+  const located = observed && locateObservation(trip, now, window)
+  if (located)
+    return {
+      index: located.index,
+      segment: located.segment,
+      coord: observed!.coord,
+      source: located.source,
+      atStop: located.atStop,
+      routeOffset: located.offset,
+      done,
+      waiting,
+    }
+  const first = calls[index]
   // Skip closed stops as time anchors, keeping their track vertices.
   let coord = first.stop.coord,
     segment = offsets[index] ?? 0
   const a = offsets[prior] ?? 0,
     b = offsets[index] ?? a
+  const course = courseOf(path)
+  const from = course.lengths[a],
+    to = course.lengths[b]
+  const routeOffset = from + (to - from) * t
   if (t < 1 && b > a) {
-    let total = 0
-    for (let i = a; i < b; i++) total += distance(path[i], path[i + 1])
-    let left = total * t
-    for (let i = a; i < b; i++) {
-      const len = distance(path[i], path[i + 1])
-      if (left <= len) {
-        segment = i
-        coord = mix(path[i], path[i + 1], left / (len || 1))
-        break
-      }
-      left -= len
-    }
+    segment = Math.max(a, course.lowerBound(routeOffset) - 1)
+    coord = course.at(routeOffset)
   } else coord = path[b] ?? coord
-  const observed =
-    vehicle &&
-    now - vehicle.time < (vehicle.source === 'gps' ? 36 : 90) &&
-    vehicle.time <= now + 15 &&
-    !done &&
-    now >= calls[origin].departure - 90
-      ? vehicle
-      : undefined
   return {
     index,
     coord: observed?.coord ?? coord,
     segment,
+    routeOffset: observed || !Number.isFinite(routeOffset) ? undefined : routeOffset,
     source: observed?.source ?? (first.status === 'updated' ? 'updated' : 'planned'),
     done,
-    waiting: now < calls[origin].departure,
+    waiting,
     atStop: t === 1 && (!observed || distance(observed.coord, coord) < 75),
   }
 }
@@ -318,24 +354,38 @@ export function movingService(
   const course = courseOf(trip.path)
   const offset = (v: NonNullable<typeof pos>) =>
     course.lengths[v.segment] + distance(v.coord, trip.path[v.segment])
-  const initial = observed ? course.project(pos.coord).offset : offset(pos)
+  const initial = pos.routeOffset ?? (observed ? course.project(pos.coord).offset : offset(pos))
   const knots = [0, initial]
   if (!observed) {
     const end = trip.calls.findLast(served)!.departure
     item.until = end
     const times = new Set<number>()
     for (let i = 1; i <= 8; i++) times.add(Math.min(now + i * stepSeconds, end))
-    for (let i = pos.index; i < trip.calls.length; i++) {
-      const c = trip.calls[i]
-      if (c.arrival > now + 40) break
-      if (!served(c)) continue
-      for (const t of [c.arrival, c.departure]) if (t > now && t <= now + 40) times.add(t)
+    // Keep the exact start and end of every halt in the compact map trace,
+    // even if neither falls on a five-second sampling boundary.
+    const origin = trip.calls.findIndex(served)
+    let from = pos.atStop ? pos.index : neighbour(trip.calls, pos.index, -1, served)
+    while (from >= 0) {
+      const to = neighbour(trip.calls, from, 1, served)
+      if (to < 0) break
+      const { leave, reach } = legTimes(trip.calls, origin, from, to, served)
+      if (leave > now + 40) break
+      for (const t of [leave, reach]) if (t > now && t <= now + 40) times.add(t)
+      if (reach > now + 40) break
+      from = to
     }
     for (const t of [...times].sort((a, b) => a - b)) {
       if (t <= now) continue
-      const next = serviceProgress(trip, t)
-      if (!next || next.done) break
-      knots.push(t - now, Math.max(knots.at(-1)!, offset(next)))
+      // The sampled trace only needs metres. Use the cumulative distances
+      // already built for this route instead of projecting its coordinates
+      // to and from the track for every five-second sample.
+      const window = serviceWindow(trip.calls, t)
+      if (!window || window.done) break
+      const from = course.lengths[trip.offsets[window.prior]]
+      const to = course.lengths[trip.offsets[window.index]]
+      const position = from + (to - from) * window.t
+      if (!Number.isFinite(position)) break
+      knots.push(t - now, Math.max(knots.at(-1)!, position))
     }
   }
   if (course.total > 0) {
@@ -354,7 +404,7 @@ export function movingService(
   return item
 }
 const courses = new WeakMap<Coord[], Track>()
-function courseOf(points: Coord[]) {
+export function courseOf(points: Coord[]) {
   let path = courses.get(points)
   if (!path) {
     path = track(points)

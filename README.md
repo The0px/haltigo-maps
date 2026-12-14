@@ -10,14 +10,20 @@
 
 Sur ton téléphone ou ton Mac, ouvre [Haltigo Maps](https://haltigo.app/) sans compte. Le site et les données de transport sont publics. L’[APK Android](https://github.com/The0px/haltigo-maps/releases/latest) est disponible sans compte et les mises à jour se téléchargent dans Haltigo Maps. Une version locale est également disponible sur le Mac.
 
-## Choisir une langue
+## Première ouverture
+
+Choisis d’abord ta langue, puis ta région et l’une des 18 villes proposées. C’est là que la carte s’ouvre. Tu peux ensuite parcourir toute la Belgique. La localisation et les notifications sont facultatives. Android propose aussi de reconnaître la marche. Utilise **Continuer** pour avancer sans accorder un accès.
+
+Après la présentation, tu peux revoir le guide dans **Paramètres → Trajets → Comment ça marche ?** ou changer la **Ville à l’ouverture**. Ces choix restent sur l’appareil.
+
+### Choisir une langue
 
 **Paramètres → Trajets → Langue** permet de choisir **Français**, **Nederlands**, **Deutsch** ou la **langue de l’appareil**. Le choix s’applique immédiatement et reste enregistré sur l’appareil. Sur Android 13 ou plus récent, la langue est également modifiable dans les réglages système de l’application. Les noms des arrêts, les destinations et les perturbations sont affichés dans la langue choisie quand l’opérateur fournit cette version. Sinon, le libellé d’origine est conservé.
 
 ## Voyager en Belgique
 
-1. Sur l’accueil, utilise **Filtres** à droite des lignes. Choisis un réseau, un moyen de transport ou une ligne du métro léger de Charleroi, puis touche **Valider**. **Toutes** enlève le filtre. **Paramètres → Trajets → Réseau à l’ouverture** mémorise ton réseau préféré.
-2. Ouvre **Horaires** sur le téléphone. Sur ordinateur, clique sur le nom de l’arrêt sous **Prochains départs**. Essaie **Bruxelles-Midi** ou **Brussel-Zuid**, **Gent Sint-Pietersstation**, **Arts-Loi** ou le bus **A1** à Charleroi. Sélectionne une course pour parcourir ses arrêts, ses horaires, ses quais et les changements annoncés.
+1. Sur l’accueil, touche un réseau ou un mode dans **Transports**. Les lignes du métro léger apparaissent à Charleroi. Touche à nouveau ton choix pour le retirer ou sélectionne **Tout afficher**. **Paramètres → Trajets → Réseau à l’ouverture** mémorise ton réseau préféré.
+2. Ouvre **Horaires** sur l’accueil. Essaie **Bruxelles-Midi** ou **Brussel-Zuid**, **Gent Sint-Pietersstation**, **Arts-Loi** ou le bus **A1** à Charleroi. Sélectionne une course pour parcourir ses arrêts, ses horaires, ses quais et les changements annoncés.
 3. Sur ordinateur, utilise le formulaire d’accueil. Sur téléphone, ouvre **Itinéraire**. Choisis deux arrêts, adresses ou lieux. Pour un trajet avec plusieurs opérateurs, enlève les filtres. Par exemple, essaie **Waterloo** du métro de Charleroi vers **Arts-Loi** à Bruxelles avec une arrivée en semaine à 9 h 30. Le calcul tient compte de la marge de correspondance et de la marche finale. Les durées de marche sont estimées. Ouvre une étape à pied pour demander le chemin détaillé et vérifier le temps nécessaire.
 4. Utilise l’étoile d’un arrêt pour retrouver ses prochains départs même en cas de coupure. Seuls les horaires prévus de la liste non filtrée sont conservés, au maximum 32 départs pendant 24 heures. Les suppressions, retards et voies doivent être revérifiés après la reconnexion.
 5. Sur Android, ouvre la course, choisis **Suivre ma course** et vérifie tes arrêts de montée et de descente. Lance le suivi de la course suivante à chaque correspondance. Sur le site, garde la page ouverte pour consulter la progression sur la carte nationale.
@@ -26,7 +32,11 @@ Le point vert d’un véhicule signale une observation récente de l’opérateu
 
 Zoome sur le quartier pour voir les véhicules en 3D. Les silhouettes et les couleurs représentent les familles de matériel de chaque réseau. Le modèle exact, le nombre de voitures et la voie parcourue par un train restent indicatifs. Les rames articulées utilisent le tracé disponible. En cas d’indisponibilité de la 3D, les étiquettes restent accessibles. Une course à venir propose un **Aperçu du trajet** avec un curseur. L’aperçu ne lance aucune alerte.
 
-À Charleroi, touche **M2**, **M3** ou **M4** pour la cabine, les stations en 3D et le guidage du métro léger. Depuis une autre ville, utilise **Filtres → Métro léger de Charleroi**. Reviens à la carte nationale avec **Toutes** sur l’accueil.
+Touche un véhicule ou un départ, puis **Vue du conducteur**. Les flèches permettent de passer à l’arrêt précédent ou suivant. **Carte** reprend au même endroit dans l’aperçu. **Intérieur** retourne la caméra vers les voyageurs. **Suivre sur la carte** garde le véhicule à l’écran. Quand plusieurs véhicules se trouvent au même endroit, un seul modèle porte la mention **+1**, **+2** ou davantage. Touche le groupe pour choisir ta direction.
+
+Sur une voie reconnue, le passage en tunnel est automatique pendant le suivi. L’affichage suit la voie et la position disponible. La position reste estimée si le réseau ne transmet pas de mesure. Le relief, les cabines et les quais sont des reconstitutions. Les pointillés signalent les portions de ligne sans tracé connu. Les arrêts annoncés à la même minute sont séparés dans l’animation. Les horaires affichés restent ceux de l’opérateur.
+
+À Charleroi, touche **M2**, **M3** ou **M4** pour les quais détaillés et le guidage du métro léger. Depuis une autre ville, touche **TEC** puis **Métro**. Reviens à la carte nationale avec **Tout afficher** sur l’accueil.
 
 ## Démarrer sur le Mac
 
@@ -136,6 +146,12 @@ La carte et la cabine partagent les mêmes contours d’immeubles, volumes, toit
 
 ### Voir le trajet depuis la cabine
 
+Sur la carte nationale, touche un véhicule ou choisis un départ dans **Horaires** puis **Vue à la première personne**. Le bouton **Intérieur** tourne la caméra. Tu peux aussi faire glisser le décor, revenir à la carte, passer d’un arrêt à l’autre ou déplacer le curseur. L’aperçu propose quatre vitesses, de ×1 à ×60. **Direct** permet de rejoindre une course en cours quand sa fiche est ouverte à l’heure actuelle.
+
+L’afficheur suit le tracé du trajet et distingue les positions transmises par l’opérateur des estimations. Une course future ou terminée s’ouvre en aperçu. Le poste de conduite, les sièges et les quais sont des illustrations. Quand le tracé est schématique ou que le fond de carte manque, le décor est simplifié. Les tunnels dépendent des données cartographiées et du réglage de la vue souterraine.
+
+### Métro léger de Charleroi
+
 - Touche une rame sur la carte et choisis **Vue cabine**. Tu suis cette rame sans autoriser la localisation ni démarrer de notifications. Pour passer au suivi personnel, ouvre **Arrêts et suivi** puis **Suivre à bord**.
 - Pour essayer un trajet à l’avance, ouvre une course future dans **Horaires** et choisis **Aperçu en cabine**. Le bouton de vitesse alterne entre ×1, ×4 et ×10. Utilise le curseur, la pause ou les noms d’arrêt. Avec la réduction des animations, lance la lecture manuellement.
 - Pendant un suivi ou un aperçu, **Carte** et **Cabine** changent la vue sans quitter la course. Le bouton d’agrandissement masque le panneau et la même commande le rétablit. La carte passe en mode souterrain sur les tronçons en tunnel. Tu peux conserver la carte claire dans **Paramètres → Carte → Mode souterrain**.
@@ -213,7 +229,7 @@ Le service worker `alerts.js` remplace la version de base une fois l’installat
 
 **Compression.** Le serveur négocie gzip via `Accept-Encoding`, réutilise la version compressée des fichiers publics et compresse les grandes réponses d’horaires à la demande. Les clients qui demandent `identity` reçoivent les données brutes. Vérifie les tailles transférées dans les outils réseau du navigateur. Les archives, images et polices déjà compressées restent telles quelles.
 
-**Mapbox facultatif.** La carte de réseau et le guidage à pied partagent une seule instance de [Mapbox Standard](https://docs.mapbox.com/map-styles/guides/standard-styles/). **Paramètres → Carte → Carte détaillée en ligne** permet de le désactiver. Le calcul des stations candidates reste local au serveur. Seuls les tronçons à afficher passent par [Directions à pied](https://docs.mapbox.com/api/navigation/directions/). La vue de cabine garde le décor de Haltigo Maps.
+**Mapbox facultatif.** La carte du réseau, le guidage à pied et la vue en cabine du réseau belge partagent une seule instance de [Mapbox Standard](https://docs.mapbox.com/map-styles/guides/standard-styles/). **Paramètres → Carte → Carte détaillée en ligne** permet de le désactiver. Le calcul des stations candidates reste local au serveur. Seuls les tronçons à afficher passent par [Directions à pied](https://docs.mapbox.com/api/navigation/directions/). En cabine, Mapbox affiche les façades et les arbres quand ses données sont disponibles. Avec OpenFreeMap, Haltigo Maps utilise les contours et hauteurs des bâtiments voisins pour reconstituer la rue. Les fenêtres, matériaux, lampadaires et aménagements sont illustratifs. Le parcours dédié au métro léger de Charleroi conserve ses propres stations en 3D.
 
 | Service             | Appareil sur 24 h | Appareil sur 32 jours | VPS sur 24 h | VPS sur 32 jours |
 | ------------------- | ----------------: | --------------------: | -----------: | ---------------: |
@@ -225,7 +241,7 @@ Les fenêtres sont glissantes. Les plafonds du VPS couvrent tous les visiteurs. 
 
 Pour le VPS, définir les variables privées `MAPBOX_MAP_TOKEN` et `MAPBOX_API_TOKEN`. Compose transmet `HALTIGO_MAP_ORIGIN` au serveur comme `MAPBOX_MAP_ORIGIN`, avec `https://haltigo.app` par défaut. Une valeur explicitement vide désactive l’intégration. Le premier jeton doit être [limité au domaine](https://docs.mapbox.com/accounts/guides/tokens/) avec les droits publics `styles:read` et `fonts:read`. Seul ce jeton peut être délivré au navigateur par `POST /api/mapbox` après contrôle. Le second reste sur le serveur. Leur absence, une origine incorrecte ou deux valeurs identiques désactivent l’intégration en production. En local, `MAPBOX_PREVIEW` est réservé aux essais sur la boucle locale. Omettre toutes les variables pour couper les services hébergés.
 
-Pour vérifier l’activation après un déploiement, ouvrir l’onglet Réseau des outils du navigateur et vérifier qu’une requête de tuiles vers `api.mapbox.com/v4/` aboutit et que son en-tête `Referer` contient uniquement `https://haltigo.app/`. Un style chargé seul ne suffit pas. Le document et les requêtes du moteur de carte précisent `strict-origin` pour conserver ce contrôle même derrière un proxy qui renvoie `same-origin`. Éviter de copier les URL complètes, car elles contiennent le jeton public.
+Au démarrage du serveur public, le journal indique si la carte est disponible, si le plafond est atteint ou si la configuration ou le compteur nécessitent une intervention. Aucune valeur de jeton n’y figure. Pour vérifier l’activation après un déploiement, ouvrir l’onglet Réseau des outils du navigateur et vérifier qu’une requête de tuiles vers `api.mapbox.com/v4/` aboutit et que son en-tête `Referer` contient uniquement `https://haltigo.app/`. Un style chargé seul ne suffit pas. Le document et les requêtes du moteur de carte précisent `strict-origin` pour conserver ce contrôle même derrière un proxy qui renvoie `same-origin`. Éviter de copier les URL complètes, car elles contiennent le jeton public.
 
 ## Vie privée et limites
 
@@ -261,6 +277,13 @@ L’interface utilise React, Mapbox GL JS, MapLibre GL et Three.js. Le serveur B
 
 ### Actualiser les rues, les voies et le décor
 
+Les axes de tunnels et de quais ferroviaires utilisés par la carte et les cabines proviennent de [l’extrait belge Geofabrik](https://download.geofabrik.de/europe/belgium.html). Pour les régénérer, place le fichier PBF dans `.cache/haltigo-rail-extract.osm.pbf` et lance les deux commandes suivantes.
+
+```sh
+OSMIUM_POOL_THREADS=1 uv run --python 3.13 --no-project --with osmium==4.4.0 python server/extract_tunnels.py .cache/haltigo-rail-extract.osm.pbf
+OSMIUM_POOL_THREADS=1 uv run --python 3.13 --no-project --with osmium==4.4.0 python server/extract_platforms.py .cache/haltigo-rail-extract.osm.pbf
+```
+
 Les extraits cartographiques sont fournis. Le lancement ordinaire utilise uniquement Bun. Pour les régénérer, télécharge [l’extrait francophone de Wallonie](https://download.openstreetmap.fr/extracts/europe/belgium/wallonia_french_community.osm.pbf) dans `.cache/wallonie.osm.pbf` et la [tuile d’altitudes N50 E004](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N50_00_E004_00_DEM/Copernicus_DSM_COG_10_N50_00_E004_00_DEM.tif) dans `.cache/`. Utilise [uv](https://docs.astral.sh/uv/) avec Python 3.13 pour reconstruire les données dans cet ordre.
 
 ```sh
@@ -289,6 +312,8 @@ Pour les accès piétons, `shared/stationAccess.ts` conserve les pavillons de Wa
 ## Crédits
 
 [LETEC · Open Data](https://data.belgianmobility.io/fr/data.html?agency=tec) · 12 décembre 2026 · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Haltigo Maps filtre les données du métro, regroupe les quais, simplifie les libellés, combine les horaires et calcule les positions estimées. Application personnelle indépendante de LETEC.
+
+Les bases indépendantes des tunnels `data/tunnels.json` et des axes de quais `data/platforms.json` issues de [Geofabrik](https://download.geofabrik.de/europe/belgium.html) sont disponibles sous [licence ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright).
 
 Voies, chemins et décor © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright). Les bases dérivées `data/rails.json`, `data/foot.json.gz` et `data/scenery.json.gz` sont disponibles sous [licence ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Elles sont issues de [l’extrait de Wallonie d’OpenStreetMap France](https://download.openstreetmap.fr/extracts/europe/belgium/) récupéré le 13 décembre 2026 pour les rues piétonnes, les voies et le décor.
 

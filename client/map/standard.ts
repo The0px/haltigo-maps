@@ -36,7 +36,7 @@ export function standardOf(map: LibreMap) {
   return engines.get(map)
 }
 export function guiding(map: LibreMap) {
-  return engines.has(map) && map.getContainer().hasAttribute('data-guidance')
+  return map.getContainer().hasAttribute('data-guidance')
 }
 function publish(view?: StandardView) {
   current = view

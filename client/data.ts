@@ -72,7 +72,9 @@ export function watchLive(
 declare const __METRO_DIRECTORY__: Pick<Network, 'stations' | 'routes' | 'version' | 'published'>
 export function useNetwork(regional = false, loadingLocal = false) {
   const now = useClock(regional ? 0 : 30000)
-  const local = !regional || loadingLocal
+  const [detail, detailRequested] = useState(false)
+  const prepareMetro = useCallback(() => detailRequested(true), [])
+  const local = !regional || loadingLocal || detail
   const [net, setNet] = useState<Network>()
   const [error, setError] = useState('')
   const [offline, setOffline] = useState(() => navigator.onLine === false)
@@ -161,6 +163,7 @@ export function useNetwork(regional = false, loadingLocal = false) {
     offline,
     error,
     loaded: !!net,
+    prepareMetro,
     retry: () => {
       setError('')
       retry((a) => a + 1)

@@ -1,12 +1,12 @@
 import { AmbientLight, Camera, DirectionalLight, Matrix4, Scene, Vector3, WebGLRenderer } from 'three'
-import {
-  type MercatorCoordinate,
-  type Map as GlMap,
-  type CustomLayerInterface,
-  type CustomRenderMethodInput,
+import type {
+  MercatorCoordinate,
+  Map as GlMap,
+  CustomLayerInterface,
+  CustomRenderMethodInput,
 } from 'maplibre-gl'
 import { renderLoop, renderScale, watchContext } from '../render'
-import { clipCamera, tramRegion, type Region, type Bounds } from './surface'
+import { clipCamera, fitDepth, tramRegion, type Region, type Bounds } from './surface'
 
 // A transparent, cropped overlay shares the map camera. The map can stay
 // idle while a vehicle moves. One WebGL context serves all visible fleets.
@@ -22,13 +22,19 @@ export abstract class VehicleCanvas implements CustomLayerInterface {
   protected projection = new Matrix4()
   protected map!: GlMap
   protected renderer!: WebGLRenderer
-  protected readonly center: MercatorCoordinate
-  protected readonly unit: number
-  protected readonly transform: Matrix4
-  constructor(protected readonly coordinate: typeof MercatorCoordinate) {
+  protected center: MercatorCoordinate
+  protected unit: number
+  protected readonly transform = new Matrix4()
+  constructor(
+    protected readonly coordinate: typeof MercatorCoordinate,
+    private readonly floating = false,
+  ) {
     this.center = coordinate.fromLngLat([4.445, 50.412])
     this.unit = this.center.meterInMercatorCoordinateUnits()
-    this.transform = new Matrix4()
+    this.align()
+  }
+  private align() {
+    this.transform
       .makeTranslation(this.center.x, this.center.y, 0)
       .scale(new Vector3(this.unit, -this.unit, this.unit))
   }
@@ -65,11 +71,13 @@ export abstract class VehicleCanvas implements CustomLayerInterface {
     this.scene.add(new AmbientLight('#f0f7ff', 1.96), light)
     const canvas = document.createElement('canvas')
     canvas.className = 'tram-canvas'
+    canvas.hidden = true
     canvas.setAttribute('aria-hidden', 'true')
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true })
     map.getCanvas().after(canvas)
     this.stopWatching = watchContext(canvas, (lost) => {
       this.lost = lost
+      if (lost) canvas.hidden = true
       this.region = undefined
       this.refresh()
     })
@@ -79,6 +87,7 @@ export abstract class VehicleCanvas implements CustomLayerInterface {
   setSuspended(value: boolean) {
     if (this.suspended === value) return
     this.suspended = value
+    if (value && this.renderer) this.renderer.domElement.hidden = true
     this.refresh()
   }
 
@@ -95,6 +104,19 @@ export abstract class VehicleCanvas implements CustomLayerInterface {
       this.dirty = true
     }
     if (this.ready && !this.dirty && this.projection.elements.every((n, i) => n === matrix[i])) return
+    if (this.floating) {
+      // Keep sub-centimetre model features near the origin of the GPU's
+      // float32 matrices even in Oostende or Liège, far from Charleroi.
+      const here = this.coordinate.fromLngLat(this.map.getCenter())
+      if (
+        Math.max(Math.abs(here.x - this.center.x), Math.abs(here.y - this.center.y)) >
+        1200 * this.unit
+      ) {
+        this.center = here
+        this.unit = here.meterInMercatorCoordinateUnits()
+        this.align()
+      }
+    }
     this.ready = true
     this.projection.fromArray(matrix)
     this.cameraMatrix.copy(this.projection).multiply(this.transform)
@@ -106,8 +128,9 @@ export abstract class VehicleCanvas implements CustomLayerInterface {
     const { width, height, cameraMatrix, renderer } = this
     const canvas = renderer.domElement
     const previous = this.region
+    const moving = this.map.isMoving()
     const rect =
-      this.map.isMoving() && area.left < area.right
+      moving && area.left < area.right
         ? { x: 0, y: 0, width, height }
         : tramRegion(width, height, area, previous)
     if (!rect.width || !rect.height) {
@@ -115,7 +138,19 @@ export abstract class VehicleCanvas implements CustomLayerInterface {
       return
     }
     if (canvas.hidden) canvas.hidden = false
-    const ratio = renderScale(width, height, this.density, quality)
+    const ratio = renderScale(
+      width,
+      height,
+      this.density,
+      quality,
+      moving
+        ? {
+            pixels: 1500000,
+            maxRatio: 1.35,
+            minRatio: 0.9,
+          }
+        : undefined,
+    )
     if (rect.width !== previous?.width || rect.height !== previous.height || ratio !== this.ratio) {
       this.ratio = ratio
       renderer.setDrawingBufferSize(rect.width, rect.height, ratio)
@@ -126,6 +161,7 @@ export abstract class VehicleCanvas implements CustomLayerInterface {
       canvas.style.transform = `translate3d(${rect.x}px,${rect.y}px,0)`
     this.region = rect
     clipCamera(this.camera.projectionMatrix, cameraMatrix, width, height, rect)
+    fitDepth(this.camera.projectionMatrix, area)
     renderer.render(this.scene, this.camera)
   }
 

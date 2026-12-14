@@ -1,3 +1,4 @@
+import { wheelbaseScale } from './dimensions'
 import { bearing, clamp, distance, mix, move, projectVehicle, turnAngle } from '../../shared/geo'
 import type { Timetable, Train, Visit } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
@@ -291,8 +292,9 @@ export function articulation(pose: Pose, scale: number, metersPerPixel = 0) {
   const shift = lateralAt(rail, offset, metersPerPixel)
   const at = (s: number) => pointOnTrack(rail, s, shift)
   const pivot = at(offset)
-  const arm = bogieArm * scale
-  const tangent = (s: number) => bearing(at(s - scale), at(s + scale))
+  const sample = wheelbaseScale(scale, 2 * bogieArm)
+  const arm = bogieArm * sample
+  const tangent = (s: number) => bearing(at(s - sample), at(s + sample))
   function end(direction: number) {
     // Solve for a fixed distance between pivots. On a curve the rail arc is
     // longer than this rigid wheelbase, especially with the enlarged map model.

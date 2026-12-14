@@ -32,22 +32,26 @@ export function track(coords: Coord[]) {
   for (let i = 1; i < coords.length; i++)
     lengths.push(lengths[i - 1] + distance(coords[i - 1], coords[i]))
   const total = lengths.at(-1)!
+  function lowerBound(offset: number) {
+    let lo = 0,
+      hi = lengths.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (lengths[mid] < offset) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
   function at(offset: number): Coord {
     if (offset <= 0 || !total) return coords[0]
     if (offset >= total) return coords.at(-1)!
-    let lo = 0,
-      hi = coords.length - 1
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1
-      if (lengths[mid] < offset) lo = mid
-      else hi = mid
-    }
+    const hi = lowerBound(offset),
+      lo = hi - 1
     return mix(coords[lo], coords[hi], (offset - lengths[lo]) / (lengths[hi] - lengths[lo]))
   }
   function project(p: Coord, from = 0, to = total) {
     let best = { offset: from, distance: Infinity, point: at(from), index: 0 }
-    for (let i = 1; i < coords.length; i++) {
-      if (lengths[i] < from || lengths[i - 1] > to) continue
+    for (let i = Math.max(1, lowerBound(from)); i < coords.length && lengths[i - 1] <= to; i++) {
       const a = coords[i - 1],
         b = coords[i],
         x = eastWest(a, b),
@@ -55,17 +59,25 @@ export function track(coords: Coord[]) {
       if (!x && !y) continue
       const t = clamp((eastWest(a, p) * x + (p[1] - a[1]) * y) / (x * x + y * y), 0, 1)
       const offset = clamp(lengths[i - 1] + (lengths[i] - lengths[i - 1]) * t, from, to)
-      const point = at(offset),
+      const point =
+          offset === lengths[i]
+            ? b
+            : offset === lengths[i - 1]
+              ? a
+              : mix(a, b, (offset - lengths[i - 1]) / (lengths[i] - lengths[i - 1])),
         d = distance(p, point)
       if (d < best.distance) best = { offset, point, distance: d, index: i }
     }
     return best
   }
   function slice(from: number, to: number) {
-    return [at(from), ...coords.filter((_, i) => lengths[i] > from && lengths[i] < to), at(to)]
+    let start = lowerBound(from)
+    while (start < lengths.length && lengths[start] === from) start++
+    return [at(from), ...coords.slice(start, lowerBound(to)), at(to)]
   }
   return {
     at,
+    lowerBound,
     project,
     slice,
     total,

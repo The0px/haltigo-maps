@@ -3,7 +3,7 @@ import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec'
 import { createDecoder } from '../server/live'
 import { icarPlace, photonPlace, walk, walkSeconds } from '../server/places'
 import { stationOptions } from '../client/components/Planner'
-import { cityStyle } from '../client/map/style'
+import { cityStyle, vectorView } from '../client/map/style'
 import { buildRails } from '../client/map/railNetwork'
 import { concerns, concernsRide } from '../shared/alerts'
 import { stepText } from '../shared/journey'
@@ -201,7 +201,11 @@ describe('Carte, adresses et marche', () => {
   test('style vectoriel MapLibre valide et immeubles 3D', () => {
     const style = cityStyle()
     expect(validateStyleMin(style).map((x) => x.message)).toEqual([])
-    expect(style.layers.some((v) => v.type === 'fill-extrusion')).toBe(true)
+    const blocks = style.layers.find((v) => v.type === 'fill-extrusion')
+    expect(blocks?.paint?.['fill-extrusion-opacity']).toBe(1)
+    expect(24 - vectorView(2).zoomLevelsToOverscale).toBeLessThanOrEqual(14)
+    expect(vectorView(3).pixelRatio).toBeLessThan(2)
+    expect(vectorView(1).canvasContextAttributes.antialias).toBe(true)
   })
   test('les tronçons partagés ne sont tracés qu’une fois par ligne', () => {
     const rails = buildRails(tt).sections

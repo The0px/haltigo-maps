@@ -15,9 +15,7 @@ import {
   Check,
   ChevronRight,
   Circle,
-  CornerUpRight,
   Footprints,
-  LocateFixed,
   MapPin,
   MapPinned,
   Navigation,
@@ -26,14 +24,15 @@ import {
   TramFront,
   X,
 } from 'lucide-react'
-import type { Line, Place, Station, Walk, WalkingPace } from '../../shared/types'
+import type { Place, Station, Walk, WalkingPace } from '../../shared/types'
 import { normalize } from '../../shared/geo'
 import { type Timetable } from '../../shared/metro'
 import { useDestinations } from '../useDestinations'
 import { route } from '../routing'
 import { footPoint } from '../city/access'
 import { phoneLayout } from '../mobile'
-import { Badge, Lines } from './Common'
+import { PlanActions, UsePosition } from './PlanActions'
+import { Badge } from './Common'
 import { JourneyTime, type TimeChoice } from './JourneyTime'
 export type Field = 'origin' | 'destination'
 export type Fields = Partial<Record<Field, Place>>
@@ -91,9 +90,8 @@ function placeKey(p: Place) {
 type Props = {
   tt: Timetable
   fields: Fields
-  line?: Line
-  filters?: React.ReactNode
-  onLine: (line?: Line) => void
+  filters: React.ReactNode
+  schedule?: () => void
   onFields: (v: Fields) => void
   onChoose: (f: Field, v: Place) => void
   active?: Field
@@ -151,9 +149,8 @@ export function RouteFields({
 export function Planner({
   tt,
   fields,
-  line,
   filters,
-  onLine,
+  schedule,
   onFields,
   onChoose,
   active,
@@ -225,7 +222,7 @@ export function Planner({
           aria-controls={open ? 'suggestions' : undefined}
           aria-expanded={open}
           aria-activedescendant={open && choice >= 0 ? 'option-' + choice : undefined}
-          placeholder={origin ? tr('Adresse de départ') : tr('Où vas-tu ?')}
+          placeholder={origin ? tr(open ? 'Adresse de départ' : 'Départ') : tr('Où vas-tu ?')}
           value={open ? query : (place?.name ?? '')}
           maxLength={170}
           onKeyDown={(e) => {
@@ -286,14 +283,7 @@ export function Planner({
             <X size={16} />
           </button>
         ) : origin ? (
-          <button
-            aria-label={tr('Utiliser ma position comme départ')}
-            title={tr('Ma position')}
-            className="clear-input gps-quick"
-            onClick={() => onGps(kind)}
-          >
-            <LocateFixed size={19} />
-          </button>
+          <UsePosition disabled={requesting} locate={() => onGps(kind)} />
         ) : null}
       </div>
     )
@@ -403,16 +393,12 @@ export function Planner({
         )}
       </RouteFields>
       {!active && <JourneyTime choice={timing} />}
-      <div className="line-picker">
-        <span>{tr('Ligne')}</span>
-        <Lines value={line} onChange={onLine} lines={tt.lines}>
-          {filters}
-        </Lines>
-      </div>
+      <div className="line-picker">{filters}</div>
       <div className="plan-button">
-        <button
-          className="primary"
-          onClick={() => {
+        <PlanActions
+          schedule={schedule}
+          nearby={!!fields.origin && !fields.destination && timing.arriveBy == null}
+          plan={() => {
             if (!fields.origin) {
               inputs.current.origin?.focus()
               return
@@ -423,19 +409,7 @@ export function Planner({
             }
             onPlan()
           }}
-        >
-          {fields.origin && !fields.destination && timing.arriveBy == null ? (
-            <>
-              <MapPin size={18} />
-              {tr('Trouver ma station')}
-            </>
-          ) : (
-            <>
-              <CornerUpRight size={19} strokeWidth={2.5} />
-              {tr('Calculer l’itinéraire')}
-            </>
-          )}
-        </button>
+        />
         {fields.origin && fields.destination && !active && (
           <DirectWalk from={fields.origin} to={fields.destination} pace={pace} open={onWalk} />
         )}

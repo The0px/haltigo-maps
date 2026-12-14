@@ -2,6 +2,8 @@ import { clamp } from '../../shared/geo'
 import type { Batch } from '../city/batch'
 import { place, point, type Frame, type Vec } from '../city/space'
 import { alloy, disc, enamel, front, graphite, sides, trim, tube } from './fittings'
+import type { Stock } from '../map/fleet'
+import { fleetDesk } from './fleetDesk'
 import { partition } from './saloon'
 export { passengerCar } from './saloon'
 
@@ -428,7 +430,7 @@ function windscreen(g: Batch, l: CabLayout) {
   )
 }
 
-export function driverDesk(g: Batch, l: CabLayout) {
+export function driverDesk(g: Batch, l: CabLayout, vehicle?: Stock) {
   shell(g, l)
   windscreen(g, l)
   const { distance: d, top, screenW, screenH, centerY } = l
@@ -460,8 +462,9 @@ export function driverDesk(g: Batch, l: CabLayout) {
         alloy,
         7,
       )
-    fittings(g, l, s)
+    if (!vehicle) fittings(g, l, s)
   }
+  if (vehicle) fleetDesk(g, l, vehicle)
   const lamp = Math.min(l.w * 0.778, 0.43)
   trim(
     g,

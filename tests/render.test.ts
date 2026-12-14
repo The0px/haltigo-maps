@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three'
-import { bounds, clipCamera, includeTram, tramRegion } from '../client/map/surface'
+import { bounds, clipCamera, fitDepth, includeTram, tramRegion } from '../client/map/surface'
 import { renderLoop, renderScale, RenderQuality, watchContext } from '../client/render'
 import { needsRecentering, safeArea } from '../client/map/viewport'
 import { mobileWalkBudget } from '../client/walk/world'
@@ -299,4 +299,24 @@ describe('Consommation du rendu 3D', () => {
     expect(shifted(-60, 20)).toBe(true)
     expect(shifted(0, -71)).toBe(true)
   })
+})
+
+test('le rendu des vitres utilise la profondeur disponible sans déplacer le toit ni les roues', () => {
+  const projection = new Matrix4().makePerspective(-1.6, 1.6, 1, -1, 1, 1e6)
+  const map = projection.multiply(new Matrix4().makeTranslation(0, 0, -5000))
+  const visible = bounds()
+  expect(includeTram(visible, map, 1200, 750, 250, 100, 6, 320, 77)).toBeTrue()
+  const fleet = map.clone()
+  fitDepth(fleet, visible)
+  for (const height of [0, 0.02, 39, 77]) {
+    const point = new Vector3(250, 100, height)
+    const a = point.clone().applyMatrix4(map)
+    const b = point.clone().applyMatrix4(fleet)
+    expect(a.x).toBe(b.x)
+    expect(a.y).toBe(b.y)
+    expect(Math.abs(b.z)).toBeLessThan(1)
+  }
+  const span = (m: Matrix4) =>
+    new Vector3(250, 100, 0).applyMatrix4(m).z - new Vector3(250, 100, 0.02).applyMatrix4(m).z
+  expect(span(fleet)).toBeGreaterThan(100 * span(map))
 })

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { CornerUpRight, LocateFixed, X } from 'lucide-react'
+import { PlanActions, UsePosition } from '../components/PlanActions'
+import { X } from 'lucide-react'
 import { tr } from '../../shared/i18n'
 import { today } from '../../shared/time'
 import type { AreaResult, BoardResult, RunInfo, TransitStop } from '../../shared/transit'
@@ -32,6 +33,7 @@ export function NetworkPlanner({
   locate,
   find,
   timing,
+  schedule,
   children,
 }: {
   form: Form
@@ -41,6 +43,7 @@ export function NetworkPlanner({
   locate: () => void
   find: () => void
   timing: TimeChoice
+  schedule?: () => void
   children: ReactNode
 }) {
   function field(side: Side) {
@@ -55,7 +58,7 @@ export function NetworkPlanner({
           data-empty={!place || undefined}
           onClick={() => search(side)}
         >
-          {place?.name ?? tr(from ? 'Adresse de départ' : 'Où vas-tu ?')}
+          {place?.name ?? tr(from ? 'Départ' : 'Où vas-tu ?')}
         </button>
         {place ? (
           <button
@@ -66,17 +69,7 @@ export function NetworkPlanner({
             <X size={16} />
           </button>
         ) : (
-          from && (
-            <button
-              aria-label={tr('Utiliser ma position comme départ')}
-              title={tr('Ma position')}
-              disabled={gps}
-              className="clear-input gps-quick"
-              onClick={locate}
-            >
-              <LocateFixed size={19} />
-            </button>
-          )
+          from && <UsePosition locate={locate} disabled={gps} />
         )}
       </div>
     )
@@ -89,18 +82,12 @@ export function NetworkPlanner({
         swap={() => update({ from: form.to, to: form.from })}
       />
       <JourneyTime choice={timing} />
-      <div className="line-picker">
-        <span>{tr('Ligne')}</span>
-        {children}
-      </div>
+      <div className="line-picker">{children}</div>
       <div className="plan-button">
-        <button
-          className="primary"
-          onClick={() => (!form.from ? search('from') : !form.to ? search('to') : find())}
-        >
-          <CornerUpRight size={19} strokeWidth={2.5} />
-          {tr('Calculer l’itinéraire')}
-        </button>
+        <PlanActions
+          schedule={schedule}
+          plan={() => (!form.from ? search('from') : !form.to ? search('to') : find())}
+        />
       </div>
     </div>
   )

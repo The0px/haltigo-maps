@@ -44,7 +44,6 @@ function shadow(texture: Texture) {
 }
 
 const radians = Math.PI / 180
-const rings = 15
 // Cross section in the local transverse/vertical plane, rounded at the roof.
 const profile = [
   [-1.55, 0.679],
@@ -57,7 +56,7 @@ const profile = [
   [-1.694, 0.895],
 ]
 
-export function bellows() {
+export function bellows(rings = 15) {
   const mesh = new BufferGeometry()
   const count = profile.length
   const positions = new BufferAttribute(new Float32Array(count * rings * 3), 3)

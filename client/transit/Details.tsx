@@ -1,6 +1,8 @@
+import { LegDetails } from '../components/TripOptions'
 import type { Preferences } from '../preferences'
 import { useAndroid } from '../android'
-import { followingOnDevice, TransitTracking, type SegmentChoice } from './TransitTracking'
+import { followingOnDevice, TransitTracking } from './TransitTracking'
+import type { TripSection, SegmentChoice } from './segment'
 import { type ReactNode } from 'react'
 import {
   ArrowDown,
@@ -10,6 +12,7 @@ import {
   CornerUpRight,
   Crosshair,
   Eye,
+  ScanEye,
   X,
   Footprints,
   Map,
@@ -20,6 +23,8 @@ import { tr } from '../../shared/i18n'
 import { clock, dayLabel, duration, meters, today } from '../../shared/time'
 import {
   serviceProgress,
+  displayedCoord,
+  type MovingService,
   type BoardResult,
   type TransitStop,
   type RunInfo,
@@ -28,15 +33,7 @@ import {
   type Connection,
   type Passage,
 } from '../../shared/transit'
-import {
-  Alerts,
-  minuteDifference,
-  LineBadge,
-  TransportTime,
-  TransportStop,
-  operatorLabel,
-  ServiceStatus,
-} from './common'
+import { Alerts, CallClock, LineBadge, TransportStop, operatorLabel, ServiceStatus } from './common'
 import { ChoiceField } from '../components/ChoiceField'
 
 export function StopActions({ choose }: { choose: (side: 'from' | 'to') => void }) {
@@ -86,7 +83,6 @@ export function LineSummary({
   )
 }
 export function DepartureRow({ v, now, choose }: { v: Passage; now: number; choose: () => void }) {
-  const planned = v.status === 'planned'
   return (
     <button className={'be-row be-departure ' + v.status} onClick={choose}>
       <LineBadge line={v.line} number={v.number} />
@@ -94,10 +90,7 @@ export function DepartureRow({ v, now, choose }: { v: Passage; now: number; choo
         <strong>{v.destination}</strong>
         <ServiceStatus time={v} train={v.line.mode === 'train'} />
       </span>
-      <span className="be-clock">
-        <TransportTime time={v.departure} now={now} />
-        {!planned && minuteDifference(v) !== 0 && <s>{clock(v.scheduled)}</s>}
-      </span>
+      <CallClock call={v} now={now} />
       <ChevronRight size={15} />
     </button>
   )
@@ -179,6 +172,11 @@ export function Departures({
   )
 }
 export function JourneyStops({
+  underground,
+  showInbound,
+  section,
+  toggleSection,
+  cabin,
   trip,
   now,
   open,
@@ -190,6 +188,11 @@ export function JourneyStops({
   seek,
   preferences,
 }: {
+  underground: boolean
+  showInbound: () => void
+  section: TripSection
+  toggleSection: () => void
+  cabin: () => void
   selection: SegmentChoice
   previewAt?: number
   seek: (at?: number) => void
@@ -203,11 +206,14 @@ export function JourneyStops({
 }) {
   const current = serviceProgress(trip, previewAt ?? now)
   const preview = previewAt != null
-  const first = trip.calls[0].departure
-  const last = trip.calls.at(-1)!.arrival
+  const { from, to, departure: first, arrival: last, partial, playable } = section
+  const onTrip = !partial || (now >= first && now <= last)
+  const ended = !!current?.done || (partial && now > last)
+  const later = !!current?.waiting || (partial && now < first)
   const active = useAndroid()?.trip
   const tracking =
     !preview &&
+    onTrip &&
     followingOnDevice(trip, active) &&
     active &&
     !active.away &&
@@ -215,34 +221,45 @@ export function JourneyStops({
       ? active
       : undefined
   const position = tracking?.current ?? tracking?.index
-  const focus =
+  const activeIndex =
     position != null && trip.calls[position]
       ? position
       : current && !current.done && !current.waiting
         ? current.index
         : -1
+  const focus = (preview || onTrip) && activeIndex >= from && activeIndex <= to ? activeIndex : -1
   const status = preview
     ? tr('Aperçu selon les horaires')
     : !current
       ? tr('Course supprimée')
-      : current.done
-        ? tr('Cette course est terminée.')
-        : current.waiting
-          ? tr('Départ') + ' · ' + clock(trip.calls[0].departure)
-          : current.source === 'gps'
-            ? tr('Position transmise')
-            : current.source === 'network'
-              ? tr('Position du réseau')
-              : current.source === 'updated'
-                ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
-                : tr('D’après les horaires')
+      : !playable
+        ? tr('Trajet indisponible')
+        : ended
+          ? tr('Cette course est terminée.')
+          : later
+            ? tr('Départ') + ' · ' + dayLabel(today(first), now)
+            : current.source === 'gps'
+              ? tr('Position transmise')
+              : current.source === 'network'
+                ? tr('Position du réseau')
+                : current.source === 'updated'
+                  ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
+                  : tr('D’après les horaires')
   return (
     <>
-      <LineSummary line={trip.line} open={line} number={trip.number} otherNumber={trip.otherNumber} />
-      <div className="be-summary">
+      <LineSummary
+        line={partial ? { ...trip.line, title: tr('Vers') + ' ' + trip.destination } : trip.line}
+        open={line}
+        number={trip.number}
+        otherNumber={trip.otherNumber}
+      />
+      <div className="be-summary" data-tunnel={underground || undefined}>
         <div>
-          <small>{tracking?.label || status}</small>
-          {focus >= 0 && (
+          <small>
+            {underground && tr('Dans le tunnel') + ' · '}
+            {tracking?.label || status}
+          </small>
+          {focus >= 0 ? (
             <strong>
               {tracking?.current != null
                 ? tr('Arrêt actuel')
@@ -251,25 +268,44 @@ export function JourneyStops({
                   : tr('Prochain arrêt')}{' '}
               · {trip.calls[focus].stop.name}
             </strong>
+          ) : (
+            partial && (
+              <strong>
+                {trip.calls[from].stop.name} → {trip.calls[to].stop.name}
+              </strong>
+            )
           )}
           <span>
-            {dayLabel(trip.day, now)} · {clock(trip.calls[0].departure)} –{' '}
-            {clock(trip.calls.at(-1)!.arrival)}
+            {(!later || preview) && dayLabel(today(first), now) + ' · '}
+            {clock(first)} – {today(last) !== today(first) && dayLabel(today(last), now) + ' · '}
+            {clock(last)}
             {trip.schematic || trip.line.mode === 'train' ? ' · ' + tr('Tracé indicatif') : ''}
           </span>
         </div>
-        {focus >= 0 && (
-          <button
-            className="icon-btn"
-            onClick={follow}
-            aria-pressed={following}
-            aria-label={following ? tr('Voir le parcours en entier') : tr('Centrer sur le véhicule')}
-            title={following ? tr('Voir le parcours en entier') : tr('Centrer sur le véhicule')}
-          >
-            {following ? <Map size={19} /> : <Crosshair size={19} />}
-          </button>
-        )}
       </div>
+      {current && playable && !preview && partial && later && !current.waiting && !current.done && (
+        <button className="be-inbound" type="button" onClick={showInbound}>
+          <Crosshair size={17} />
+          <span>
+            {tr('Voir le véhicule')} · {trip.calls[current.index].stop.name}
+          </span>
+          <ChevronRight size={16} />
+        </button>
+      )}
+      {current && playable && (
+        <div className="be-views">
+          {focus >= 0 && (
+            <button type="button" className="soft-btn" onClick={follow}>
+              {following ? <Map size={19} /> : <Crosshair size={19} />}
+              <span>{following ? tr('Tout le trajet') : tr('Suivre sur la carte')}</span>
+            </button>
+          )}
+          <button type="button" className="be-cab-start" onClick={cabin}>
+            <ScanEye size={20} />
+            <span>{tr('Vue du conducteur')}</span>
+          </button>
+        </div>
+      )}
       {preview ? (
         <div className="be-preview">
           <time>{clock(previewAt)}</time>
@@ -289,7 +325,7 @@ export function JourneyStops({
         </div>
       ) : (
         <>
-          {current && (current.done || current.waiting) && first < last && (
+          {current && (ended || later) && playable && (
             <button className="be-quiet" onClick={() => seek(first)}>
               <Eye size={16} />
               {tr('Aperçu du trajet')}
@@ -299,30 +335,35 @@ export function JourneyStops({
         </>
       )}
       <Alerts data={trip} />
+      {section.limited && (
+        <button className="be-quiet" onClick={toggleSection}>
+          <Route size={16} />{' '}
+          {partial ? tr('Voir les {0} arrêts', trip.calls.length) : tr('Revenir à mon trajet')}
+        </button>
+      )}
       <div className="be-timeline" style={{ borderColor: trip.line.color }}>
-        {trip.calls.map((c, i) => (
-          <button
-            className={
-              'be-call ' +
-              (focus === i ? 'current' : (focus > -1 ? i < focus : current?.done) ? 'past' : '')
-            }
-            key={i}
-            onClick={() => open(c.stop)}
-            aria-current={focus === i ? 'step' : undefined}
-          >
-            <span className="be-clock">
-              {clock(i === trip.calls.length - 1 ? c.arrival : c.departure)}
-            </span>
-            <i style={{ borderColor: trip.line.color }} />
-            <span className="be-copy">
-              <strong>{c.stop.name}</strong>
-              {(c.platform || c.status !== 'planned') && (
-                <ServiceStatus time={c} train={trip.line.mode === 'train'} />
-              )}
-            </span>
-            <ChevronRight size={16} />
-          </button>
-        ))}
+        {trip.calls.map((c, i) =>
+          i < from || i > to ? null : (
+            <button
+              className={
+                'be-call ' + (focus === i ? 'current' : (focus > -1 ? i < focus : ended) ? 'past' : '')
+              }
+              key={i}
+              onClick={() => open(c.stop)}
+              aria-current={focus === i ? 'step' : undefined}
+            >
+              <CallClock call={c} arrival={i === to} />
+              <i style={{ borderColor: trip.line.color }} />
+              <span className="be-copy">
+                <strong>{c.stop.name}</strong>
+                {(c.platform || c.status !== 'planned') && (
+                  <ServiceStatus time={c} arrival={i === to} train={trip.line.mode === 'train'} />
+                )}
+              </span>
+              <ChevronRight size={16} />
+            </button>
+          ),
+        )}
       </div>
     </>
   )
@@ -351,8 +392,7 @@ function WalkStep({ metres, walk, open }: { metres: number; walk: number; open: 
 }
 export function Proposal({
   trip,
-  selected,
-  choose,
+  showVehicle,
   open,
   walk,
   from,
@@ -361,8 +401,7 @@ export function Proposal({
   footStatus,
 }: {
   trip: Connection
-  selected: boolean
-  choose: () => void
+  showVehicle: (v: MovingService) => void
   open: (s: RunInfo) => void
   walk: WalkClick
   from: Parameters<WalkClick>[0]
@@ -371,63 +410,87 @@ export function Proposal({
   footStatus?: ReactNode
 }) {
   const n = trip.legs.length - 1
+  const walking = trip.walk || trip.legs.some((l) => l.walk)
+  const day = today(trip.departure)
   return (
-    <section className={'be-result' + (selected ? ' selected' : '')}>
-      <button className="be-connection" onClick={choose} aria-expanded={selected}>
-        <strong>
-          <TransportTime now={now} time={trip.departure} />
-          <ArrowRight size={18} />
-          <TransportTime now={now} time={trip.arrival} />
-          <small>{duration(trip.arrival - trip.departure)}</small>
-        </strong>
-        <span className="be-lines">
-          {trip.legs.map((l, i) => (
-            <LineBadge key={i} line={l.line} />
-          ))}
-        </span>
+    <section className="be-result">
+      <div className="be-connection">
         <span className="be-description">
+          {dayLabel(day, now)} ·{' '}
           {!n ? tr('Trajet direct') : n === 1 ? tr('1 changement') : tr('{0} changements', n)} ·{' '}
-          {Array.from(new Set(trip.legs.map((l) => operatorLabel(l.line.operator)))).join(' + ')}
+          {Array.from(new Set(trip.legs.map((l) => operatorLabel(l.line.operator)))).join(' + ')} ·{' '}
+          {duration(trip.arrival - trip.departure)}
         </span>
-      </button>
-      {selected && (
-        <div className="be-steps">
-          {trip.legs.map((leg, i) => (
-            <div key={i}>
-              <WalkStep
-                {...leg}
-                open={() => walk(i ? trip.legs[i - 1].to.stop : from, leg.from.stop, leg.from.departure)}
-              />
-              <button className="be-leg" onClick={() => open(leg)}>
-                <span>
-                  <b>{clock(leg.from.departure)}</b>
-                  <strong>{leg.from.stop.name}</strong>
-                </span>
-                <span>
-                  <ArrowDown size={17} />
-                  <span className="be-copy">
-                    <span>
-                      <LineBadge line={leg.line} number={leg.number} /> {leg.destination}
-                    </span>
-                    <ServiceStatus time={leg.from} train={leg.line.mode === 'train'} />
+        {!!walking && (
+          <strong>
+            {clock(trip.departure)}
+            <ArrowRight size={16} />
+            {today(trip.arrival) !== day && dayLabel(today(trip.arrival), now) + ' '}
+            {clock(trip.arrival)}
+          </strong>
+        )}
+      </div>
+      {!!trip.alerts?.length && <Alerts data={{ alerts: trip.alerts }} />}
+      <div className="be-steps">
+        {trip.legs.map((leg, i) => (
+          <div key={i}>
+            <WalkStep
+              {...leg}
+              open={() => walk(i ? trip.legs[i - 1].to.stop : from, leg.from.stop, leg.from.departure)}
+            />
+            <button className="be-leg" onClick={() => open(leg)}>
+              <span>
+                <CallClock call={leg.from} />
+                <strong>{leg.from.stop.name}</strong>
+              </span>
+              <span>
+                <ArrowDown size={17} />
+                <span className="be-copy">
+                  <span>
+                    <LineBadge line={leg.line} number={leg.number} /> {leg.destination}
                   </span>
-                  <ChevronRight size={18} />
+                  <ServiceStatus time={leg.from} train={leg.line.mode === 'train'} />
                 </span>
-                <span>
-                  <b>{clock(leg.to.arrival)}</b>
+              </span>
+              <span>
+                <CallClock call={leg.to} arrival />
+                <span className="be-copy">
                   <strong>{leg.to.stop.name}</strong>
+                  {(leg.to.status === 'updated' || leg.to.plannedPlatform) && (
+                    <ServiceStatus time={leg.to} arrival train={leg.line.mode === 'train'} />
+                  )}
                 </span>
+              </span>
+              {leg.updatedAt && now - leg.updatedAt < 300 && (
+                <span className="be-updated">
+                  <Clock3 size={14} />
+                  {tr('Horaires actualisés à {0}', clock(leg.updatedAt))}
+                </span>
+              )}
+              <LegDetails />
+            </button>
+            {leg.vehicle && displayedCoord(leg.vehicle, now) && (
+              <button className="be-inbound" type="button" onClick={() => showVehicle(leg.vehicle!)}>
+                <Crosshair size={17} />
+                <span>
+                  {tr('Voir le véhicule')}
+                  <small>
+                    {leg.vehicle.source === 'gps'
+                      ? tr('Position transmise')
+                      : leg.vehicle.source === 'network'
+                        ? tr('Position du réseau')
+                        : tr('Position estimée')}{' '}
+                    · {leg.vehicle.next}
+                  </small>
+                </span>
+                <ChevronRight size={16} />
               </button>
-            </div>
-          ))}
-          <WalkStep {...trip} open={() => walk(trip.legs.at(-1)!.to.stop, to, trip.arrival)} />
-          {footStatus}
-          <button className="be-quiet" onClick={choose}>
-            <Route size={16} />
-            {tr('Montrer sur la carte')}
-          </button>
-        </div>
-      )}
+            )}
+          </div>
+        ))}
+        <WalkStep {...trip} open={() => walk(trip.legs.at(-1)!.to.stop, to, trip.arrival)} />
+        {footStatus}
+      </div>
     </section>
   )
 }

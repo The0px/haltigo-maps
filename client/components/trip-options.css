@@ -1,0 +1,254 @@
+.trip-header {
+  display: grid;
+  margin: 0 0 12px;
+  gap: 6px;
+}
+.trip-pair,
+.trip-time,
+.trip-pair > span,
+.trip-options > div:first-child,
+.trip-options > div:first-child button,
+.trip-slots button > span,
+.boarding-options span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.trip-pair {
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.35;
+  min-height: 38px;
+  text-align: left;
+}
+.trip-pair strong {
+  font-weight: 645;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.trip-pair > span,
+.trip-options > div:first-child button,
+.stop-heading .picker-field.compact-field {
+  margin-left: auto;
+  font-size: 12px;
+  background: none;
+  color: #1854b7;
+  font-weight: 655;
+  gap: 5px;
+}
+.trip-time {
+  min-height: 42px;
+  padding: 8px 12px;
+  text-align: left;
+  font-size: 13px;
+  border-radius: 12px;
+  background: #fff5d5;
+  border: 1px solid #f6da7e;
+}
+.trip-time svg:last-child {
+  margin-left: auto;
+}
+.trip-time span {
+  line-height: 1.4;
+}
+.result-lines {
+  margin: 0 0 14px;
+}
+.result-lines .lines button {
+  flex: 1;
+  min-width: 0;
+  height: 37px;
+  padding: 0 4px;
+}
+.stop-heading {
+  display: grid;
+  gap: 7px;
+}
+.stop-heading:has(.compact-field) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+}
+.stop-heading .picker-field.compact-field {
+  box-shadow: none;
+  padding: 0;
+  min-height: 36px;
+  height: auto;
+  width: auto;
+  margin-block: -4px;
+  flex: none;
+}
+.stop-heading .picker-field.compact-field span {
+  font-size: inherit;
+  color: inherit;
+}
+.boarding-options {
+  display: flex;
+  gap: 6px;
+}
+.boarding-options button,
+.trip-slots button {
+  min-height: 51px;
+  border-radius: 12px;
+  padding: 7px 5px;
+  line-height: 1.26;
+  min-width: 0;
+  border: 1px solid #dee2e9;
+  font-size: 13px;
+  background: white;
+}
+.boarding-options button {
+  flex: 1 1 0;
+  overflow-wrap: anywhere;
+}
+.boarding-options span {
+  justify-content: center;
+  gap: 3px;
+  margin-top: 3px;
+  font-size: 11.5px;
+}
+.boarding-options button[aria-pressed='true'],
+.trip-slots button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 0.5px #205bc1;
+  color: #1549a0;
+  background: #f0f5ff;
+  border-color: #205bc1;
+}
+.trip-options {
+  margin: 0 0 17px;
+  container-type: inline-size;
+}
+.trip-options > div:first-child {
+  justify-content: space-between;
+  min-height: 32px;
+  margin-bottom: 4px;
+}
+.trip-options > div:first-child button {
+  min-height: 36px;
+}
+.trip-options > div:first-child button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.trip-slots {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.trip-slots[data-pair] {
+  grid-template-columns: 1fr 1fr;
+}
+.trip-slots button {
+  display: grid;
+  justify-items: stretch;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.trip-slots button > span {
+  min-width: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  justify-content: center;
+  gap: 3px;
+}
+.trip-slots button :is(strong, small) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.trip-slots button strong {
+  min-width: 0;
+}
+.trip-slots button > span:nth-child(2) {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.trip-slots small {
+  font-size: 11px;
+  color: #596377;
+}
+@container (max-width:325px) {
+  .trip-slots {
+    gap: 4px;
+  }
+  .trip-slots button {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+  .trip-slots button > span {
+    gap: 2px;
+  }
+  .trip-slots button > span:nth-child(2) {
+    font-size: 11.5px;
+  }
+}
+@container (max-width:285px) {
+  .trip-slots {
+    grid-template-columns: 1fr;
+  }
+  .trip-slots button {
+    display: flex;
+    gap: 6px;
+    justify-content: space-between;
+    padding: 8px 9px;
+    align-items: center;
+  }
+  .trip-slots small {
+    display: none;
+  }
+}
+@media (hover: hover) {
+  .trip-time:hover {
+    background: #fff0bf;
+  }
+  .trip-slots button[aria-pressed='false']:hover,
+  .boarding-options button[aria-pressed='false']:hover {
+    background: #f4f6fb;
+    border-color: #95b9de;
+  }
+}
+html[data-phone] {
+  .result-lines .lines button {
+    height: 44px;
+  }
+  .trip-time {
+    min-height: 48px;
+    font-size: 14px;
+  }
+  .trip-pair {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .trip-pair > span,
+  .trip-options > div:first-child button,
+  .stop-heading .picker-field.compact-field {
+    font-size: 13px;
+  }
+  .trip-options > div:first-child button,
+  .stop-heading .picker-field.compact-field {
+    min-height: 44px;
+  }
+  .boarding-options button {
+    min-height: 57px;
+  }
+}
+.leg-details,
+.be-leg > .leg-details {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #2155ad;
+  font-weight: 650;
+  font-size: 13px;
+  margin-top: 5px;
+}
+.leg-details svg:last-child {
+  margin-left: auto;
+}
+.ride-leg .leg-details {
+  margin-top: 12px;
+}

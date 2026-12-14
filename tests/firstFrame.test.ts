@@ -42,6 +42,24 @@ describe('Délai du fond de carte', () => {
     expect(map.expire()).toBe(1)
   })
 
+  test('une carte masquée ne bascule pas au plan de secours pendant le choix du trajet', () => {
+    const map = deadlines('standard')
+    map.pause(true)
+    map.progress('tile')
+    expect(map.expire()).toBe(0)
+    map.pause(false)
+    expect(map.delays).toEqual([10000, 16000])
+    expect(map.expire()).toBe(1)
+    map.pause(true)
+    map.pause(false)
+    expect(map.expire()).toBe(1)
+    const ready = deadlines('open')
+    ready.pause(true)
+    ready.stop()
+    ready.pause(false)
+    expect(ready.expire()).toBe(0)
+  })
+
   test('une carte prête ou arrêtée ne peut plus basculer au plan de secours', () => {
     const map = deadlines('standard')
     map.progress('style')

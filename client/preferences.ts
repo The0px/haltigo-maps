@@ -1,3 +1,4 @@
+import { isHomeCity, type HomeCity } from './regions'
 import { tr } from '../shared/i18n'
 import { operators, type Operator } from '../shared/transit'
 import type { Timetable } from '../shared/metro'
@@ -22,6 +23,7 @@ export type MapSettings = {
 }
 export type Preferences = MapSettings &
   RideSettings & {
+    homeCity?: HomeCity
     homeOperator?: Operator
     homeStation: string
     homeLine: string
@@ -63,6 +65,7 @@ export function preferencesFor(tt: Timetable, raw: unknown = {}): Preferences {
     stations[0] ??
     Object.values(tt.data.stations)[0]
   return {
+    ...(isHomeCity(values.homeCity) ? { homeCity: values.homeCity } : {}),
     ...(values.homeOperator && operators.includes(values.homeOperator)
       ? { homeOperator: values.homeOperator }
       : {}),

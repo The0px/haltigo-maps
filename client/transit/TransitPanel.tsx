@@ -1,6 +1,11 @@
+import type { RailNetwork } from '../map/railNetwork'
+import { routeSegments } from '../../shared/routeShape'
+import type { Timetable } from '../../shared/metro'
+import { isCharleroi, metroService } from './metroService'
+import { useTunnel } from './useTunnel'
+import { cities, cityIds, cityName, localMap } from '../regions'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowRight,
   ChevronDown,
   ChevronRight,
   Clock3,
@@ -11,14 +16,16 @@ import {
   X,
 } from 'lucide-react'
 import { language, locale, tr } from '../../shared/i18n'
-import { clock, dayLabel, nowSeconds, plusDay, today } from '../../shared/time'
+import { TripHeader, TripOptions } from '../components/TripOptions'
+import { ArrivalStatus } from '../components/JourneyTime'
+import { clock, plusDay, today } from '../../shared/time'
 import { distance, inBelgium } from '../../shared/geo'
 import { paceAdjustment } from '../../shared/walking'
 import {
+  courseOf,
   movingService,
   serviceProgress,
   type LineInfo,
-  type Operator,
   type TransitStop,
   type TransitFilter,
   type RunInfo,
@@ -27,9 +34,12 @@ import {
   type DataSource,
 } from '../../shared/transit'
 import type { Preferences } from '../preferences'
+import { connectionKey, journeyChoice, liveWindow, serviceInterval } from './live'
+import { MapAction } from '../mobile'
 import { useAndroid } from '../android'
 import { AndroidResume } from '../components/AndroidControls'
-import { followingOnDevice, type SegmentChoice } from './TransitTracking'
+import { followingOnDevice } from './TransitTracking'
+import { tripSection, sectionGeometry, type SegmentChoice } from './segment'
 import type { Coord, Line } from '../../shared/types'
 import { asPlace, locate } from '../location'
 import { useDestinations } from '../useDestinations'
@@ -67,7 +77,8 @@ import {
 } from './common'
 import { savedDepartures } from './favorites'
 import { Departures, JourneyStops, LineSummary, Proposal, type WalkClick } from './Details'
-import type { TransitDisplay, Area, Segment } from './TransitLayer'
+import type { TransitDisplay, Segment } from './TransitLayer'
+import { coverageFor, type Area } from './coverage'
 
 type Page =
   | { type: 'home' }
@@ -79,6 +90,7 @@ type Page =
   | { type: 'line'; line: LineInfo; at?: number; variant?: number }
   | {
       type: 'trip'
+      whole?: boolean
       at?: number
       run: {
         line: Pick<LineInfo, 'operator'>
@@ -90,27 +102,14 @@ type Page =
   | { type: 'planner' }
   | { type: 'results'; options: TransitRequests['plan'][0] }
 const home: Page = { type: 'home' }
-const centers: Record<Operator, Coord> = {
-  sncb: [4.336, 50.836],
-  tec: [4.439, 50.407],
-  delijn: [3.7106, 51.036],
-  stib: [4.357, 50.846],
-}
-const initial: Area = { center: [4.444, 50.41], radius: 2300, zoom: 14 }
+const initial: Area = { center: cities.charleroi.coord, radius: 2300, zoom: 14 }
 const endpoint = (v: Location) => ('operator' in v ? { stop: v.id } : { coord: v.coord })
 const emptyStops: TransitStop[] = []
 const emptyVehicles: MovingService[] = []
-export const localMap = (f: TransitFilter): Coord =>
-  f.operator === 'tec' && f.mode === 'tram'
-    ? [5.567, 50.625]
-    : f.operator
-      ? centers[f.operator]
-      : f.mode === 'train'
-        ? centers.sncb
-        : f.mode === 'tram' || f.mode === 'metro'
-          ? centers.stib
-          : initial.center
 type Props = {
+  tt: Timetable
+  rails: RailNetwork
+  prepareMetro: () => void
   now: number
   phone: boolean
   loadingLocal: boolean
@@ -190,6 +189,9 @@ export function TransitPanel({
   phone,
   loadingLocal,
   preferences,
+  tt,
+  rails,
+  prepareMetro,
   updating,
   suspended,
   metro,
@@ -217,25 +219,35 @@ export function TransitPanel({
   )
   const page = trail.at(-1)!
   const [query, write] = useState('')
-  const previousHome = useRef(preferences.homeOperator)
+  const previousHome = useRef({ operator: preferences.homeOperator, city: preferences.homeCity })
   useEffect(() => {
-    if (previousHome.current !== preferences.homeOperator)
-      changeFilter({ operator: preferences.homeOperator })
-    else if (preferences.homeOperator && filter.operator === preferences.homeOperator && !draft.planning)
-      overview()
-    previousHome.current = preferences.homeOperator
-  }, [preferences.homeOperator])
+    const next = { operator: preferences.homeOperator }
+    const moved = preferences.homeCity !== previousHome.current.city
+    if (moved || preferences.homeOperator !== previousHome.current.operator) {
+      if (isHome && !ongoing) {
+        setFilter(next)
+        limitLine(undefined)
+        focus({ points: [localMap(next, preferences.homeCity)], zoom: 14.1 })
+      }
+    }
+    previousHome.current = { ...next, city: preferences.homeCity }
+  }, [preferences.homeOperator, preferences.homeCity])
   const savedStops = savedPlaces.all
   const favourites = useMemo(
     () => savedStops.map((stop) => ({ ...stop, name: stop.names?.[language()] || stop.name })),
     [savedStops, language()],
   )
   const [location, locateAt] = useState<Coord>()
-  const [where, setWhere] = useState(initial)
+  const [where, setWhere] = useState(() => ({
+    ...initial,
+    center: localMap(filter, preferences.homeCity),
+  }))
+  const [coverage, cover] = useState(() => coverageFor(where))
   const [compact, shrink] = useState(false)
+  const [cab, setCab] = useState(false)
   const [follow, followRun] = useState(false)
   const [form, setForm] = useState<Form>({ from: draft.from, to: draft.to })
-  const [choice, choose] = useState(0)
+  const [preferred, choose] = useState<string>()
   const [limit, limitLine] = useState<LineInfo>()
   const [date, setDate] = useState<{ at?: number; mode?: TimeMode }>({ at: draft.at, mode: draft.mode })
   const [timeMenu, setTimeMenu] = useState<TimeMode>()
@@ -252,7 +264,7 @@ export function TransitPanel({
   const text = query.trim()
   const near = where.center
   const nowDate = today(now)
-  const visible = !suspended
+  const visible = !suspended || cab
   const planning = isHome || page.type === 'planner'
   const inCharleroi = distance(near, initial.center) < 22000
   const homeTime = date.mode === 'depart' ? date.at : undefined
@@ -289,13 +301,15 @@ export function TransitPanel({
           ...(page.type === 'line'
             ? { line: page.line.id, operator: page.line.operator, mode: page.line.mode }
             : {}),
-          center: near,
-          radius: where.radius,
+          center: searching ? near : coverage.center,
+          radius: searching
+            ? Math.max(where.radius, filter.mode === 'train' || filter.operator === 'sncb' ? 5000 : 2500)
+            : coverage.radius,
           tracks: page.type !== 'line',
           at: mapTime,
         }
       : null,
-    mapTime ? 0 : 30000,
+    mapTime || !visible ? 0 : 20000,
     225,
   )
   const nearby = area.value?.stops
@@ -322,7 +336,7 @@ export function TransitPanel({
   const board = useTransit(
     'board',
     boardOptions,
-    visible && boardOptions && !boardOptions.at ? 30000 : 0,
+    visible && boardOptions && liveWindow(boardOptions.at, now) ? 30000 : 0,
   )
   const regularBoard = boardOptions && !boardOptions.line && !boardOptions.mode && !boardOptions.at
   const boardStop = selected ?? featured
@@ -333,25 +347,74 @@ export function TransitPanel({
     if (!regularBoard || !stored || !board.value || board.error) return
     savedPlaces.refresh(stored, board.value)
   }, [regularBoard, board.value, board.error, stored?.id])
-  const line = useTransit('line', page.type === 'line' ? { line: page.line.id, at: page.at ?? 0 } : null)
+  const line = useTransit(
+    'line',
+    page.type === 'line' ? { line: page.line.id, at: page.at ?? 0 } : null,
+    visible && page.type === 'line' && liveWindow(page.at, now) ? 60000 : 0,
+  )
+  useLayoutEffect(() => {
+    if (page.type !== 'trip') setCab(false)
+  }, [page.type])
   const previewAt = page.type === 'trip' ? page.at : undefined
   const detail = useTransit(
     'trip',
     page.type === 'trip'
       ? { operator: page.run.line.operator, ref: page.run.ref, day: page.run.day }
       : null,
-    visible && previewAt === undefined ? 20000 : 0,
+    visible && page.type === 'trip' && previewAt === undefined && page.run.day <= nowDate
+      ? serviceInterval(page.run.line.operator, cab || follow)
+      : 0,
   )
-  const result = useTransit('plan', page.type === 'results' ? page.options : null)
+  const requestPlan = page.type === 'results' ? page.options : null
+  const result = useTransit(
+    'plan',
+    requestPlan,
+    visible && requestPlan && liveWindow(requestPlan.at, now) ? 30000 : 0,
+  )
   const preview = previewAt !== undefined
-  const trip = useMemo(
-    () => (preview && detail.value ? { ...detail.value, vehicle: undefined } : detail.value),
-    [detail.value, preview],
+  const charleroiTrip = isCharleroi(detail.value)
+  useEffect(() => {
+    if (charleroiTrip && !rails.tracks.length) prepareMetro()
+  }, [charleroiTrip, rails, prepareMetro])
+  const local = useMemo(() => metroService(detail.value, tt, rails), [detail.value?.path, tt, rails])
+  const trip = useMemo(() => {
+    const value = detail.value
+    if (!value) return
+    const base = preview ? { ...value, vehicle: undefined } : value
+    return local
+      ? { ...base, path: local.rail.path.coords, offsets: local.offsets, schematic: false }
+      : base
+  }, [detail.value, preview, local])
+  const section = trip && page.type === 'trip' ? tripSection(trip, page.run, page.whole) : undefined
+  const geometry = useMemo(
+    () => (trip && section ? sectionGeometry(trip, section.from, section.to, !!local) : undefined),
+    [trip?.path, section?.from, section?.to],
   )
   const tripTime = previewAt ?? now
-  const journey = result.value?.journeys[choice]
+  const onSection = !section?.partial || (tripTime >= section.departure && tripTime <= section.arrival)
+  const { journey, index: choice, key: journeyKey, changed } = journeyChoice(result.value, preferred)
+  useEffect(() => {
+    if (journeyKey && !preferred) choose(journeyKey)
+  }, [journeyKey, preferred])
   const variant = line.value?.variants[page.type === 'line' ? (page.variant ?? 0) : 0]
   const progress = trip ? serviceProgress(trip, tripTime) : undefined
+  const onBoard = trip && !preview && followingOnDevice(trip, tracked) ? tracked : undefined
+  const riding = onBoard && !onBoard.away && (onBoard.stage === 'RIDE' || onBoard.stage === 'ALIGHT')
+  const platform = trip && riding && onBoard.current != null ? trip.offsets[onBoard.current] : undefined
+  const metres = trip && platform != null ? courseOf(trip.path).lengths[platform] : progress?.routeOffset
+  const tunnel = useTunnel(
+    onSection && !onBoard?.away && (riding || (progress && !progress.done && !progress.waiting))
+      ? trip
+      : undefined,
+    metres,
+    local?.rail,
+  )
+  const stopIndex = riding ? (onBoard.current ?? onBoard.index) : progress?.index
+  const stopName =
+    trip && onSection && stopIndex != null && !progress?.waiting && !progress?.done
+      ? trip.calls[stopIndex]?.stop.name
+      : undefined
+  const tunnelMap = preferences.tunnelMode && (follow || riding) ? tunnel : undefined
   const dayLimit =
     sources.value
       ?.filter((s) => !filter.operator || s.operator === filter.operator)
@@ -365,7 +428,7 @@ export function TransitPanel({
     open: setTimeMenu,
   }
   const active = filter.mode || filter.operator
-  const held = !!timeMenu || suspended
+  const held = !!timeMenu || suspended || cab
   const go = (next: Page) => {
     shrink(false)
     followRun(false)
@@ -405,7 +468,11 @@ export function TransitPanel({
       followRun(true)
       return
     }
-    go({ type: 'trip', run, at: fromMap ? mapTime : undefined })
+    go({
+      type: 'trip',
+      run: fromMap ? { ...run, index: undefined } : run,
+      at: fromMap && page.type !== 'results' ? mapTime : undefined,
+    })
     if (fromMap) followRun(true)
   }
   function openSearch(side?: Side) {
@@ -415,8 +482,10 @@ export function TransitPanel({
   function changeFilter(v: TransitFilter) {
     setFilter(v)
     limitLine(undefined)
-    if (isHome && (v.operator || v.mode) && !whereHasService(v))
-      focus({ points: [localMap(v)], zoom: 14.1 })
+    if (planning && (v.operator || v.mode)) {
+      if (!whereHasService(v)) focus({ points: [localMap(v, preferences.homeCity)], zoom: 14.1 })
+      else if (where.zoom > 15) focus({ points: [near], zoom: 14.3 })
+    }
   }
   function whereHasService(v: TransitFilter) {
     return area.value?.stops.some(
@@ -463,7 +532,7 @@ export function TransitPanel({
       feedback(tr('Choisis deux lieux différents.'))
       return
     }
-    choose(0)
+    choose(undefined)
     go({
       type: 'results',
       options: {
@@ -471,7 +540,7 @@ export function TransitPanel({
         line: limit?.id,
         from: endpoint(form.from),
         to: endpoint(form.to),
-        at: date.at ?? nowSeconds(),
+        at: date.at ?? 0,
         arriveBy: date.mode === 'arrive',
         speed: 1.32 / (1 + paceAdjustment[pace] / 100),
         margin,
@@ -533,49 +602,39 @@ export function TransitPanel({
   })
 
   const segments = useMemo<Segment[]>(() => {
-    if (trip) return [{ path: trip.path, color: trip.line.color, dashed: trip.schematic }]
-    if (variant && line.value)
-      return [{ path: variant.path, color: line.value.line.color, dashed: variant.schematic }]
+    if (trip && geometry) return routeSegments(geometry, trip.line.color)
+    if (variant && line.value) return routeSegments(variant, line.value.line.color)
     if (!journey) return []
     const segments: Segment[] = []
     let prev = form.from?.coord
     for (const leg of journey.legs) {
       if (prev && leg.walk)
         segments.push({ path: [prev, leg.from.stop.coord], color: '#405bdd', dashed: true })
-      segments.push({ path: leg.path, color: leg.line.color, dashed: leg.schematic })
+      segments.push(...routeSegments(leg, leg.line.color))
       prev = leg.to.stop.coord
     }
     if (form.to && prev && journey.walk)
       segments.push({ path: [prev, form.to.coord], color: '#405bdd', dashed: true })
     return segments
-  }, [trip?.path, trip?.line.color, trip?.schematic, variant, journey, form])
+  }, [geometry, trip?.line.color, trip?.schematic, variant, journey, form])
   const markers = useMemo(() => {
-    if (trip) return trip.calls.map((c) => c.stop)
+    if (geometry) return geometry.stops
     if (variant) return variant.stops
     if (journey) return journey.legs.flatMap((l) => [l.from.stop, l.to.stop])
     if (selected) return [selected, ...(area.value?.stops ?? []).filter((s) => s.id !== selected.id)]
     return area.value?.stops ?? emptyStops
-  }, [trip?.path, variant, journey, selected, area.value])
-  const anchors = useMemo(
-    () =>
-      trip && trip.line.mode !== 'bus'
-        ? trip.calls.map((c, i) => {
-            const rail = trip.path[trip.offsets[i]]
-            return rail && distance(c.stop.coord, rail) < 140 ? rail : c.stop.coord
-          })
-        : undefined,
-    [trip?.path],
-  )
+  }, [geometry, variant, journey, selected, area.value])
+  const anchors = geometry?.anchors
   function overview() {
     if (segments.length) focus({ points: segments.flatMap((s) => s.path), maxZoom: 15.5 })
     else if (selected) focus({ points: [selected.coord], zoom: 15.7 })
-    else focus({ points: [localMap(filter)], zoom: 14.1 })
+    else focus({ points: [localMap(filter, preferences.homeCity)], zoom: 14.1 })
   }
   useEffect(() => {
     if (!follow && (selected || segments.length)) overview()
-  }, [selected, variant, journey, trip?.ref, trip?.day])
+  }, [selected, variant, journeyKey, trip?.ref, trip?.day, section?.from, section?.to])
   useEffect(() => {
-    if (follow && progress && !progress.done)
+    if (!cab && follow && onSection && progress && !progress.done)
       focus({
         points: [progress.coord],
         tracking: true,
@@ -589,19 +648,38 @@ export function TransitPanel({
               ? 17.1
               : 17.65,
       })
-  }, [follow, progress?.index, trip, previewAt, preview ? 0 : Math.floor(now / 5)])
+  }, [cab, follow, onSection, progress?.index, trip, previewAt, preview ? 0 : Math.floor(now / 5)])
   const actions = useRef({ position, overview, openTrip, openBoard, pick, input })
   actions.current = { position, overview, openTrip, openBoard, pick, input }
   const vehicles = useMemo(() => {
+    if (journey) return journey.legs.flatMap((leg) => (leg.vehicle ? [leg.vehicle] : []))
     if (!trip) return area.value?.vehicles ?? emptyVehicles
+    if (!onSection) return emptyVehicles
     const vehicle = movingService(trip, tripTime, progress)
     return vehicle ? [vehicle] : emptyVehicles
-  }, [area.value, trip, previewAt, trip && !preview && Math.floor(now / 5)])
+  }, [area.value, journey, trip, onSection, previewAt, trip && !preview && Math.floor(now / 5)])
   useLayoutEffect(() => {
     publish({
+      tunnel: tunnelMap,
+      cabin:
+        cab && trip && page.type === 'trip'
+          ? {
+              trip,
+              local,
+              selection: page.whole ? undefined : page.run,
+              at: previewAt,
+              close: (at) => {
+                if (at !== previewAt) {
+                  replace({ ...page, at })
+                  followRun(true)
+                }
+                setCab(false)
+              },
+            }
+          : undefined,
       segments,
       tracks: area.value?.tracks,
-      at: trip ? previewAt : mapTime,
+      at: trip ? previewAt : journey ? undefined : mapTime,
       stops: markers,
       anchors,
       vehicles,
@@ -614,7 +692,8 @@ export function TransitPanel({
         tracked.fix.accuracy <= 100
           ? tracked.fix.coord
           : location,
-      move: (next) =>
+      move: (next) => {
+        cover((old) => coverageFor(next, old))
         setWhere((old) =>
           old.center[0] === next.center[0] &&
           old.center[1] === next.center[1] &&
@@ -622,7 +701,8 @@ export function TransitPanel({
           old.zoom === next.zoom
             ? old
             : next,
-        ),
+        )
+      },
       locate: () => void actions.current.position(actions.current.input),
       reset: () => actions.current.overview(),
       pan: () => followRun(false),
@@ -630,6 +710,8 @@ export function TransitPanel({
       select: (v) => actions.current.openTrip(v, true),
     })
   }, [
+    cab,
+    tunnelMap,
     vehicles,
     segments,
     area.value?.tracks,
@@ -652,7 +734,9 @@ export function TransitPanel({
       : page.type === 'line'
         ? page.line.name
         : page.type === 'trip'
-          ? (trip?.destination ?? page.run.destination)
+          ? trip && section?.partial
+            ? trip.calls[section.to].stop.name
+            : (trip?.destination ?? page.run.destination)
           : page.type === 'traffic'
             ? tr('Perturbations')
             : page.type === 'planner' || page.type === 'results'
@@ -711,46 +795,36 @@ export function TransitPanel({
       locate={() => void position('from')}
       find={find}
       timing={options}
+      schedule={!phone && isHome ? () => openSearch() : undefined}
     >
       {limit ? (
         <button className="be-quiet" onClick={() => limitLine(undefined)}>
           {tr('Cette ligne uniquement')} · {limit.name} <X size={16} />
         </button>
-      ) : (
-        filters
-      )}
+      ) : null}
+      {filters}
     </NetworkPlanner>
   )
   const traffic = area.value?.traffic ?? []
   const connected = !area.error && traffic.some((feed) => !!feed.time && now - feed.time < 300)
   const offline = navigator.onLine === false || !!(area.error && sources.error)
-  const region = filter.operator
-    ? operatorLabel(filter.operator)
-    : inCharleroi
-      ? 'Charleroi'
-      : tr('Belgique')
+  const nearbyCity = cityIds.find((id) => distance(near, cities[id].coord) < 8500)
+  const region = nearbyCity ? cityName(nearbyCity) : inCharleroi ? 'Charleroi' : tr('Belgique')
   function resetHome() {
     setForm({})
     setDate({})
     setFilter({})
     limitLine(undefined)
     reset()
-    focus({ points: [initial.center], zoom: 14 })
+    focus({ points: [localMap({}, preferences.homeCity)], zoom: 14 })
   }
   const goToMap = () => {
-    overview()
-    if (phone) shrink(true)
+    if (page.type === 'results') overview()
+    shrink(true)
   }
   const canFold = !searching && page.type !== 'planner'
-  const headerActions = (
-    <>
-      {selected && <Favorite active={routeStatus(selected)} onClick={() => editFavorite(selected)} />}
-      {phone && canFold && (
-        <button className="icon-btn" onClick={() => shrink(true)} aria-label={tr('Réduire le panneau')}>
-          <ChevronDown size={20} />
-        </button>
-      )}
-    </>
+  const headerActions = selected && (
+    <Favorite active={routeStatus(selected)} onClick={() => editFavorite(selected)} />
   )
 
   return (
@@ -787,7 +861,31 @@ export function TransitPanel({
         )}
         {phone && compact ? (
           <button className="be-compact" onClick={() => shrink(false)}>
-            <span>{label}</span>
+            {trip && stopName ? (
+              <>
+                <LineBadge line={trip.line} />
+                <span className="be-next">
+                  <small>
+                    {preview
+                      ? tr('Aperçu') + ' · '
+                      : !riding &&
+                          progress &&
+                          (progress.source === 'planned' || progress.source === 'updated')
+                        ? tr('Position estimée') + ' · '
+                        : ''}
+                    {tunnel && tr('Dans le tunnel') + ' · '}
+                    {riding && onBoard.current != null
+                      ? tr('Arrêt actuel')
+                      : !riding && progress?.atStop
+                        ? tr('Arrêt estimé')
+                        : tr('Prochain arrêt')}
+                  </small>
+                  <strong>{stopName}</strong>
+                </span>
+              </>
+            ) : (
+              <span>{label}</span>
+            )}
             <ChevronDown size={20} />
           </button>
         ) : isHome ? (
@@ -866,7 +964,9 @@ export function TransitPanel({
           </>
         ) : (
           <section className="card be-card" ref={card}>
-            <Header title={label} onBack={back} actions={headerActions} />
+            <MapAction.Provider value={phone && canFold ? goToMap : undefined}>
+              <Header title={label} onBack={back} actions={headerActions} />
+            </MapAction.Provider>
             {page.type === 'traffic' && <AreaTraffic state={area} />}
             {searching && (
               <>
@@ -955,6 +1055,11 @@ export function TransitPanel({
                     <h3>{tr('Arrêts à proximité')}</h3>
                     <Loading state={area} />
                     {stops(available, pick)}
+                    {area.value && !area.loading && !area.error && !available.length && (
+                      <p className="be-notice">
+                        {tr('Aucun arrêt à proximité. Recherche une gare ou un arrêt par son nom.')}
+                      </p>
+                    )}
                   </>
                 )}
               </>
@@ -1061,8 +1166,21 @@ export function TransitPanel({
             {page.type === 'trip' && (
               <>
                 <Loading state={detail} />
-                {trip && (
+                {trip && section && (
                   <JourneyStops
+                    underground={!!tunnel}
+                    section={section}
+                    showInbound={() => {
+                      replace({ ...page, whole: true, at: undefined })
+                      followRun(true)
+                      if (phone) shrink(true)
+                    }}
+                    toggleSection={() => {
+                      replace({ ...page, whole: !page.whole, at: undefined })
+                      followRun(false)
+                      card.current?.scrollTo(0, 0)
+                    }}
+                    cabin={() => setCab(true)}
                     trip={trip}
                     now={now}
                     selection={page.run}
@@ -1075,7 +1193,7 @@ export function TransitPanel({
                     preferences={preferences}
                     open={openBoard}
                     following={follow}
-                    line={() => go({ type: 'line', line: trip.line, at: trip.calls[0].departure })}
+                    line={() => go({ type: 'line', line: trip.line, at: section.departure })}
                     follow={() => {
                       if (follow) overview()
                       followRun(!follow)
@@ -1089,40 +1207,50 @@ export function TransitPanel({
             {page.type === 'planner' && planner}
             {page.type === 'results' && form.from && form.to && (
               <>
-                <p className="be-pair">
-                  {form.from.name} <ArrowRight size={15} /> {form.to.name}
-                </p>
-                <button className="be-quiet" onClick={back}>
-                  <Clock3 size={16} />
-                  {tr(page.options.arriveBy ? 'Arriver avant' : 'Départ')} ·{' '}
-                  {dayLabel(today(page.options.at), now)} {clock(page.options.at)}
-                </button>
+                <TripHeader from={form.from.name} to={form.to.name} timing={options} edit={back} />
                 <Loading state={result} />
                 {result.value && !result.value.journeys.length && (
                   <p className="be-notice">
                     {tr('Aucun trajet trouvé. Essaie une autre heure ou élargis les réseaux.')}
                   </p>
                 )}
-                {result.value?.journeys.map((j, i) => (
-                  <Proposal
-                    key={i}
-                    trip={j}
-                    selected={choice === i}
-                    open={openTrip}
-                    from={form.from!}
-                    to={form.to!}
-                    now={now}
-                    walk={viewWalk}
-                    footStatus={foot && <p role="status">{foot}</p>}
-                    choose={() => {
-                      if (choice === i) goToMap()
-                      else {
-                        choose(i)
+                {journey && result.value && (
+                  <>
+                    {changed && (
+                      <p role="status" className="be-notice">
+                        {tr('Le départ choisi n’est plus disponible. Vérifie le nouvel horaire.')}
+                      </p>
+                    )}
+                    <TripOptions
+                      now={now}
+                      options={result.value.journeys.map((j) => ({
+                        departure: j.departure,
+                        arrival: j.arrival,
+                        lines: j.legs.map((l) => l.line.name),
+                        via: j.legs[0]?.from.stop.name ?? '',
+                      }))}
+                      selected={choice}
+                      select={(index) => {
+                        walking.current?.abort()
                         footStatus('')
-                      }
-                    }}
-                  />
-                ))}
+                        choose(connectionKey(result.value!.journeys[index]))
+                      }}
+                    />
+                    {page.options.arriveBy && (
+                      <ArrivalStatus arrival={journey.arrival} deadline={page.options.at} />
+                    )}
+                    <Proposal
+                      trip={journey}
+                      open={openTrip}
+                      showVehicle={(v) => openTrip(v, true)}
+                      from={form.from}
+                      to={form.to}
+                      now={now}
+                      walk={viewWalk}
+                      footStatus={foot && <p role="status">{foot}</p>}
+                    />
+                  </>
+                )}
                 {result.value?.journeys.some((v) => v.walk || v.legs.some((l) => l.walk)) && (
                   <p className="be-notice">
                     {tr('Les temps de marche sont estimés. Vérifie les correspondances sur place.')}
@@ -1150,6 +1278,18 @@ export function TransitPanel({
               } else replace({ ...page, at: at ?? undefined })
             } else {
               setDate({ mode, at: at ?? undefined })
+              if (page.type === 'results') {
+                choose(undefined)
+                footStatus('')
+                replace({
+                  type: 'results',
+                  options: {
+                    ...page.options,
+                    at: at ?? 0,
+                    arriveBy: mode === 'arrive' && at != null,
+                  },
+                })
+              }
               if (isHome && phone && mode === 'arrive' && at) plan()
             }
           }}

@@ -79,11 +79,21 @@ function TimeModes({ mode, select }: { mode: TimeMode; select: (m: TimeMode) => 
   )
 }
 
-export function JourneyTime({ choice }: { choice: TimeChoice }) {
+export function JourneyTime({ choice, compact = false }: { choice: TimeChoice; compact?: boolean }) {
   const { now, departure, arriveBy, open } = choice
   const mode = arriveBy == null ? 'depart' : 'arrive'
   const value = arriveBy ?? departure
   const label = value == null ? tr('Maintenant') : dayLabel(today(value), now) + ' ' + clock(value)
+  if (compact)
+    return (
+      <button type="button" className="trip-time" onClick={() => open(mode)} aria-haspopup="dialog">
+        <Clock3 size={16} />
+        <span>
+          {mode === 'arrive' ? tr('Arriver avant') : tr('Départ')} · <strong>{label}</strong>
+        </span>
+        <ChevronDown size={16} />
+      </button>
+    )
   return (
     <div className="journey-time" role="group" aria-label={tr('Horaire du trajet')}>
       {(['depart', 'arrive'] as const).map((option) => {

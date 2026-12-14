@@ -27,6 +27,7 @@ import {
   type TransitAction,
   type ServiceTime,
 } from '../../shared/transit'
+import { relatedAreas } from './coverage'
 import { api } from '../api'
 
 export const modesUI = { train: TrainFront, bus: BusFront, tram: TramFront, metro: TrainFrontTunnel }
@@ -75,10 +76,39 @@ export function TransportTime({ time, now }: { time: number; now: number }) {
 }
 // The board shows whole minutes. Compare the same visible minutes so a
 // sub-minute change never strikes out a time in favour of an identical one.
-export const minuteDifference = (time: ServiceTime) =>
-  Math.floor(time.departure / 60) - Math.floor(time.scheduled / 60)
-export function ServiceStatus({ time, train }: { time: ServiceTime; train: boolean }) {
-  const delay = minuteDifference(time)
+export const minuteDifference = (time: ServiceTime, arrival = false) =>
+  Math.floor((arrival ? time.arrival : time.departure) / 60) -
+  Math.floor((arrival ? time.scheduledArrival : time.scheduled) / 60)
+
+export function CallClock({
+  call,
+  now,
+  arrival = false,
+}: {
+  call: ServiceTime
+  now?: number
+  arrival?: boolean
+}) {
+  const at = arrival ? call.arrival : call.departure
+  const scheduled = arrival ? call.scheduledArrival : call.scheduled
+  const shifted = call.status === 'updated' && minuteDifference(call, arrival) !== 0
+  return (
+    <span className="be-clock" data-shifted={shifted || undefined}>
+      {now !== undefined ? <TransportTime time={at} now={now} /> : clock(at)}
+      {shifted && <s>{clock(scheduled)}</s>}
+    </span>
+  )
+}
+export function ServiceStatus({
+  time,
+  train,
+  arrival = false,
+}: {
+  time: ServiceTime
+  train: boolean
+  arrival?: boolean
+}) {
+  const delay = minuteDifference(time, arrival)
   const cancelled = time.status === 'cancelled' || time.status === 'skipped'
   return (
     <span className="be-status">
@@ -201,7 +231,14 @@ export function useTransit<K extends TransitAction>(
 ) {
   const lang = language()
   const key = options ? lang + JSON.stringify(options) : ''
-  const [state, set] = useState<{ key: string; value?: ResponseOf<K>; error?: string }>({ key: '' })
+  const area = action === 'area' && options ? (options as TransitRequests['area'][0]) : undefined
+  const [state, set] = useState<{
+    key: string
+    value?: ResponseOf<K>
+    error?: string
+    area?: typeof area
+    lang?: typeof lang
+  }>({ key: '' })
   const [n, retry] = useState(0)
   useEffect(() => {
     if (!options) return
@@ -222,14 +259,19 @@ export function useTransit<K extends TransitAction>(
         )
         if (!stop.signal.aborted) {
           received = value
-          set({ key, value })
+          set({ key, value, area, lang })
         }
       } catch {
         if (!stop.signal.aborted)
           set((old) => ({
             key,
             error: tr('Le service est momentanément indisponible.'),
-            value: old.key === key ? old.value : undefined,
+            value:
+              old.key === key || (lang === old.lang && relatedAreas(old.area, area))
+                ? old.value
+                : undefined,
+            area: old.area,
+            lang: old.lang,
           }))
       } finally {
         running = false
@@ -248,7 +290,10 @@ export function useTransit<K extends TransitAction>(
       window.clearTimeout(timer)
     }
   }, [action, key, interval, n, debounce])
-  const current = key && state.key === key ? state : undefined
+  const current =
+    key && (state.key === key || (lang === state.lang && relatedAreas(state.area, area) && state.value))
+      ? state
+      : undefined
   return {
     value: current?.value,
     error: current?.error,

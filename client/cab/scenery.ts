@@ -6,7 +6,6 @@ import {
   seedAt,
   type Scenery,
   type Feature,
-  type Kind,
   type Planting,
   type Crossing,
   type Parked,
@@ -14,7 +13,7 @@ import {
 import { surface, tree, crossing } from '../city/blocks'
 import { building } from './facades'
 import { partyWalls } from '../city/architecture'
-import { lights, parkedCar, structure } from '../city/streets'
+import { avenue, lights, parkedCar, structure } from '../city/streets'
 import { landmarks, replacedBuilding, type Landmark } from '../city/landmarks'
 import { industry } from '../city/industry'
 export type { Scenery } from '../city/plan'
@@ -23,7 +22,7 @@ import { Batch } from '../city/batch'
 import { frame } from './path'
 import { trackLimit } from './alignment'
 import { trackGap, stationPlans } from './stations'
-import { place, type Clearance, type Vec } from '../city/space'
+import { place, type Clearance } from '../city/space'
 
 const size = 120
 const key = (x: number, z: number) => Math.floor(x / size) * 10000 + Math.floor(z / size)
@@ -171,51 +170,6 @@ function indexPlantings(path: number[], major: boolean) {
   }
 }
 
-function avenue(g: Batch, path: number[], kind: Kind) {
-  const major = kind === 'avenue',
-    water = kind === 'river',
-    half = major ? 5 : water ? 13 : 2.9
-  const y = water ? -0.32 : major ? -0.235 : -0.27
-  // Neighbouring road outlines overlap at junctions. Give every face on a
-  // common plane the same finish so a new viewing angle cannot reveal a
-  // different texture or gradient. Keep the kerb below intersecting lanes.
-  const shade = water ? '#56b6d2' : major ? '#797f8b' : '#868b94'
-  let before: [Vec, Vec] | undefined
-  for (let i = 2; i < path.length; i += 2) {
-    const x = path[i - 2],
-      z = path[i - 1]
-    const dx = path[i] - x,
-      dz = path[i + 1] - z,
-      d = Math.hypot(dx, dz)
-    if (!d) continue
-    const a = dz / d,
-      b = -dx / d
-    const p = (u: number, v: number, h = y): Vec => [x + a * u + dx * v, h, z + b * u + dz * v]
-    // Positive lateral coordinates are left of this digitised street.
-    // Match each side separately. Road centre lines are often asymmetric.
-    const { left, right, widths } = streetExtent(path, i / 2 - 1, half)
-    const l = p(left, 0),
-      r = p(-right, 0)
-    if (before) {
-      g.triangle(before[0], [x, y, z], r, shade)
-      g.triangle(before[1], [x, y, z], l, shade)
-    }
-    before = [p(-right, 1), p(left, 1)]
-    g.quad(r, l, before[1], before[0], shade)
-    if (major || widths)
-      for (const side of [-1, 1]) {
-        const edge = side > 0 ? left : right
-        const band = (inside: number, outside: number, h: number, tone: string) => {
-          const from = side * (edge + inside),
-            to = side * (edge + outside)
-          g.quad(p(from, 0, h), p(to, 0, h), p(to, 1, h), p(from, 1, h), tone)
-        }
-        if (widths?.[side > 0 ? 0 : 1]) band(-0.08, 2.1, -0.289, '#e1dbd1')
-        if (major || widths?.[side > 0 ? 0 : 1]) band(-0.08, 0.14, -0.28, '#faf6e9')
-      }
-  }
-}
-
 // Spatial buckets keep the complete local street plan off the GPU. Build
 // small nearby tiles as the cab moves. A large outline is only drawn once.
 type Corridor = Rail | Clearance
@@ -255,7 +209,8 @@ export function neighborhood(route: Corridor, material?: MeshBasicMaterial) {
         )
       } else if (kind === 'green' || kind === 'water') {
         surface(g, path, kind === 'green' ? -0.37 : -0.33, kind === 'green' ? '#7cb55e' : '#4fa9ce')
-      } else if (kind === 'street' || kind === 'avenue' || kind === 'river') avenue(g, path, kind)
+      } else if (kind === 'street' || kind === 'avenue' || kind === 'river')
+        avenue(g, path, kind, streetExtent)
       else if (detail || kind === 'overpass' || kind === 'rail') structure(g, f, blocked)
     }
     const adjacent = partyWalls(homes, detail)

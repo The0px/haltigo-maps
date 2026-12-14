@@ -9,7 +9,7 @@ import { ChoiceField } from '../components/ChoiceField'
 import { Modal, useModal } from '../components/Modal'
 import { AndroidResume } from '../components/AndroidControls'
 
-export type SegmentChoice = { index?: number; start?: number; end?: number }
+import type { SegmentChoice } from './segment'
 type Props = { trip: TripResult; selection: SegmentChoice; now: number; preferences: Preferences }
 
 export function followingOnDevice(trip: TripResult, active?: NativeTrip) {

@@ -59,9 +59,18 @@
   }
 }
 
+/* Keep the map from showing through a planner when a slow device
+   holds the first frame of the entry animation. */
+@keyframes panel-in {
+  from {
+    translate: 0 var(--rise, 10px);
+  }
+}
 .sidebar,
 .top-controls,
-.preview-toolbar,
+.preview-toolbar {
+  animation: panel-in 220ms var(--glide) backwards;
+}
 .toast,
 .suggestions,
 .instructions,

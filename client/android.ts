@@ -84,6 +84,7 @@ type Command =
         | 'undo'
     }
   | ReturnType<typeof transitCommand>
+  | { type: 'permission'; permission: 'locate' | 'motion' | 'notify' }
   | { type: 'language'; setting: LanguageSetting }
   | { type: 'plans'; station: string; line?: string }
   | { type: 'wake'; enabled: boolean }

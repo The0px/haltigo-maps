@@ -198,6 +198,7 @@ export function DepartureRow({
   )
 }
 export function TimeChip({
+  compact,
   at,
   now,
   preview,
@@ -207,6 +208,7 @@ export function TimeChip({
 }: {
   at: number
   now: number
+  compact?: boolean
   preview: boolean
   connected: boolean
   offline: boolean
@@ -218,9 +220,13 @@ export function TimeChip({
         <>
           <Clock3 size={18} />
           <span>
-            <b>{tr('Aperçu')}</b>
-            <em>·</em>
-            {dayLabel(today(at), now)} {clock(at)}
+            <b>{compact ? tr('Aperçu du trajet') : tr('Aperçu')}</b>
+            {!compact && (
+              <>
+                <em>·</em>
+                {dayLabel(today(at), now)} {clock(at)}
+              </>
+            )}
           </span>
         </>
       ) : (

@@ -79,6 +79,16 @@ function roadLabels(id: string, classes: string[], minzoom: number): LayerSpecif
   }
 }
 
+// The free vector tiles end at z14. Re-slicing them at z15..z20 can
+// leave an open roof on a parent/child seam. Reuse the complete native
+// outlines up to z24, including when a guide borrows the camera.
+export function vectorView(density: number) {
+  return {
+    zoomLevelsToOverscale: 24 - 14,
+    pixelRatio: Math.min(1.6, density || 1),
+    canvasContextAttributes: { antialias: density < 1.5 },
+  }
+}
 export function cityStyle(): StyleSpecification {
   const roads = match('motorway', 'primary', 'secondary', 'trunk', 'tertiary')
   const side = match('minor', 'residential', 'service', 'track', 'street', 'living_street')
@@ -115,6 +125,27 @@ export function cityStyle(): StyleSpecification {
     'all',
     ['==', ['get', 'brunnel'], 'bridge'],
     ['!', match('transit', 'rail', 'path')],
+  ]
+  // Keep the fill opaque so the renderer can use one depth pass. Scale the
+  // whole volume on zoom, including the base of a raised building part.
+  const height: ExpressionSpecification = [
+    'min',
+    80,
+    ['max', 4, ['to-number', ['get', 'render_height'], 8]],
+  ]
+  const base: ExpressionSpecification = [
+    'min',
+    height,
+    ['max', 0, ['to-number', ['get', 'render_min_height'], 0]],
+  ]
+  const elevation = (value: ExpressionSpecification): ExpressionSpecification => [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    13,
+    0,
+    14.4,
+    value,
   ]
   const layers: LayerSpecification[] = [
     { id: 'terrain', type: 'background', paint: { 'background-color': '#f5f5f2' } },
@@ -235,23 +266,23 @@ export function cityStyle(): StyleSpecification {
         'fill-extrusion-color': [
           'interpolate',
           ['linear'],
-          ['coalesce', ['get', 'render_height'], 4],
+          height,
           0,
-          '#f7f5ef',
+          '#e3daca',
           5,
-          '#faf8f3',
+          '#ebded1',
           9,
-          '#f4f1eb',
+          '#e9d8c8',
           14,
-          '#eef0f4',
+          '#d8dfe6',
           26,
-          '#dde6ef',
+          '#c0d0e0',
           48,
           '#c4d6e5',
         ],
-        'fill-extrusion-opacity': zoom(13, 0, 14.4, 1),
-        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-        'fill-extrusion-height': ['min', 80, ['max', 4, ['coalesce', ['get', 'render_height'], 8]]],
+        'fill-extrusion-opacity': 1,
+        'fill-extrusion-base': elevation(base),
+        'fill-extrusion-height': elevation(height),
         'fill-extrusion-vertical-gradient': true,
       },
     },

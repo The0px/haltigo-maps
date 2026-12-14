@@ -15,11 +15,18 @@ import {
 } from 'three'
 import { color } from '../../shared/metro'
 import type { Line } from '../../shared/types'
+import type { Stock } from '../map/fleet'
 import { Batch } from '../city/batch'
 import { cabLayout, driverDesk } from './interior'
 import { passengerCar, saloonSign } from './saloon'
 
-export type Readout = { line: Line; label: string; station: string; range: string }
+export type Readout = {
+  line: Line
+  label: string
+  station: string
+  range: string
+  livery?: { backgroundColor: string; color: string }
+}
 
 // Draw the reflection once per WebGL context. Only the tint changes in motion.
 function reflection(renderer: WebGLRenderer, car: Mesh) {
@@ -48,7 +55,7 @@ function reflection(renderer: WebGLRenderer, car: Mesh) {
   plane.material.addEventListener('dispose', () => target.dispose())
   return { mirror: plane, redraw }
 }
-export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMaterial) {
+export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMaterial, vehicle?: Stock) {
   const root = new Group()
   const finish = new MeshBasicMaterial({
     map: surfaces.map,
@@ -57,7 +64,7 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
     fog: false,
   })
   const carriage = new Batch()
-  passengerCar(carriage)
+  passengerCar(carriage, vehicle)
   const saloon = carriage.finish(finish)
   const { mirror, redraw } = reflection(renderer, saloon)
   const canvas = document.createElement('canvas')
@@ -95,7 +102,7 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
       desk.geometry.dispose()
     }
     const front = new Batch()
-    driverDesk(front, layout)
+    driverDesk(front, layout, vehicle)
     desk = front.finish(finish)
     root.add(desk)
     const { screenW, screenH, centerY, distance } = layout
@@ -128,12 +135,12 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
     ctx.fillRect(0, 0, w, 256)
     ctx.fillStyle = '#729dc5'
     ctx.fillRect(0, 98, w, 2)
-    ctx.fillStyle = color(line)
+    ctx.fillStyle = readout.livery?.backgroundColor ?? color(line)
     ctx.beginPath()
     ctx.roundRect(19, 15, 126, 69, 11)
     ctx.fill()
     ctx.textAlign = 'center'
-    ctx.fillStyle = line === 'M3' ? '#161c29' : 'white'
+    ctx.fillStyle = readout.livery?.color ?? (line === 'M3' ? '#161c29' : 'white')
     ctx.font = '800 52px Inter, sans-serif'
     ctx.fillText(line, 82, 69, 109)
     ctx.textAlign = 'left'
@@ -154,7 +161,7 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
     ctx.fillRect(0, 0, canvas.width, signHeight)
     ctx.fillStyle = '#ffbd58'
     ctx.font = '650 54px Inter, sans-serif'
-    ctx.fillText(line, 30, 70)
+    ctx.fillText(line, 30, 70, 113)
     ctx.font = '550 47px Inter, sans-serif'
     ctx.fillText(range === tr('En station') ? tr('En station') : tr('Prochain arrêt'), 153, 69)
     ctx.fillStyle = '#ffcf7e'

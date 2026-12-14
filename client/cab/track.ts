@@ -1,3 +1,4 @@
+import { rails, steel } from './rails'
 import type { MeshBasicMaterial } from 'three'
 import { clamp } from '../../shared/geo'
 import { underground, type Rail } from '../map/railNetwork'
@@ -29,8 +30,7 @@ import {
 
 export type { Board } from './stations'
 export const sectionLength = 72
-const steel = '#475565',
-  gunmetal = '#292f3a'
+const gunmetal = '#292f3a'
 type Pair = [Frame, Frame]
 // Keep the right-hand rail first for all roadside equipment and meshes.
 // The driver's eye stays on f, even on the left-running branch.
@@ -54,21 +54,6 @@ function tunnelSide(g: Batch, a: Frame, b: Frame, side: number, l: number, r: nu
   g.strip(a, b, x(2.84), 1.6, x(2.84), 1.83, '#b67b50', l, r)
   g.strip(a, b, x(2.84), 1.83, x(2.84), 1.92, '#ffdea4', l, r)
   g.beam(a, b, x(2.78), 3.88, 0.18, 0.27, gunmetal, l, r)
-}
-
-function rails(g: Batch, a: Frame, b: Frame, tunnel: boolean, street: boolean, l: number, r: number) {
-  const dark = tunnel ? '#857e7c' : '#b0a698'
-  if (street) g.strip(a, b, -1.7, -0.053, 1.7, -0.053, '#d7a185', l, r, 'pavers')
-  else g.strip(a, b, -1.65, -0.153, 1.65, -0.153, dark, l, r, 'ballast')
-  for (const x of [-0.5, 0.5]) {
-    g.strip(a, b, x - 0.16, -0.142, x + 0.16, -0.142, '#473c33', l, r)
-    g.strip(a, b, x - 0.084, -0.014, x + 0.085, -0.014, '#6a5046', l, r)
-    g.beam(a, b, x, -0.06, 0.073, 0.1, '#86675b', l, r)
-    g.strip(a, b, x - 0.05, 0.093, x + 0.05, 0.093, '#f3f6fa', l * 1.14, r * 1.14)
-    for (const edge of [x - 0.05, x + 0.05]) g.strip(a, b, edge, 0.027, edge, 0.093, '#b7b3af', l, r)
-  }
-  g.beam(a, b, 0, 4.92, 0.025, 0.026, '#473f3d', l, r)
-  if (!tunnel) g.strip(a, b, -0.011, 5.75, 0.011, 5.785, steel)
 }
 
 function portal(g: Batch, tracks: Pair, stop: Stop | undefined, interior: boolean, gap: number) {

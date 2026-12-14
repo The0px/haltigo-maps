@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
+import { cutShape, hasAlignment, routeSegments } from '../shared/routeShape'
+import { connectionKey, journeyChoice } from '../client/transit/live'
 import { lookupNames } from '../server/transit/stations'
 import { buildFeed, stopLabel } from '../server/transit/import'
 import { Belgium, Schedule, station } from '../server/transit/network'
@@ -474,6 +476,35 @@ describe('Horaires belges', () => {
     expect(length).toBeLessThan(3500)
     expect(trainGeometry([stops[0], [5.67, 51.81]]).schematic).toBeTrue()
   })
+  test('un tronçon hors réseau ne transforme pas les voies belges en pointillés', () => {
+    const route = trainGeometry([
+      [6.1342, 49.5992],
+      [6.131, 49.6],
+      [4.3367, 50.8355],
+      [4.3572, 50.8455],
+      [4.3607, 50.8524],
+      [5.67, 51.81],
+    ])
+    const stops = route.offsets
+    expect(route.gaps).toEqual([
+      [0, stops[2]],
+      [stops[4], stops[5]],
+    ])
+    expect(hasAlignment(route)).toBeTrue()
+    const belgian = cutShape(route, stops[2], stops[4])
+    expect(belgian.schematic).toBeFalse()
+    expect(hasAlignment(cutShape(route, 0, stops[2]))).toBeFalse()
+    const view = cutShape(route, stops[1], stops[4])
+    expect(view.gaps).toEqual([[0, stops[2] - stops[1]]])
+    const parts = routeSegments(route, '#000')
+    expect(parts.map((part) => part.dashed)).toEqual([true, false, true])
+    expect(parts[1].path).toEqual(belgian.path)
+    expect(parts[0].path.at(-1)).toEqual(parts[1].path[0])
+    expect(parts[1].path.at(-1)).toEqual(parts[2].path[0])
+    expect(routeSegments(belgian, '#000')).toEqual([
+      { path: belgian.path, color: '#000', dashed: false },
+    ])
+  })
 })
 
 const request: TransitRequests['plan'][0] = {
@@ -548,12 +579,31 @@ describe('Correspondances et suivi', () => {
       status: 'updated',
       arrival: at('09:12'),
     })
+    const plan = { ...request, from: { stop: 'sncb:A' }, to: { stop: 'sncb:MIDI' }, line: 'sncb:rail' }
+    const res = connections(net, plan, 'fr', now)
+    expect(res.journeys[0].arrival).toBe(at('09:12'))
+    expect(res.journeys[0].legs[0].to.platform).toBe('5')
+    expect(res.journeys[0].legs[0].updatedAt).toBe(now)
+    const key = connectionKey(res.journeys[0])
+    expect(journeyChoice({ ...res, journeys: [...res.journeys].reverse() }, key)).toMatchObject({
+      index: 1,
+      changed: false,
+    })
+    expect(journeyChoice({ ...res, journeys: res.journeys.slice(1) }, key)).toMatchObject({
+      index: 0,
+      changed: true,
+    })
+    expect(journeyChoice({ ...res, journeys: [] }, key).journey).toBeUndefined()
     expect(callTime(agency.find('first', plusDay(day, 2))!, 1).status).toBe('cancelled')
     live.gtfs('updates', { header: { timestamp: now - 5 }, entity: [] })
     expect(callTime(run, 1).status).toBe('updated')
     t += 310
     expect(callTime(run, 1).status).toBe('planned')
     expect(callTime(run, 1).platform).toBe('2')
+    const stale = connections(net, plan, 'fr', t)
+    expect(stale.journeys[0].legs[0].updatedAt).toBeUndefined()
+    expect(connectionKey(stale.journeys[0])).toBe(key)
+    expect(stale.journeys[0].arrival).toBe(at('09:10'))
     rt('sncb')
   })
   test('rattache une annulation annoncée par le TEC au seul voyage concerné', () => {
@@ -651,6 +701,16 @@ describe('Correspondances et suivi', () => {
       t,
     )
     const trip = viewTrip(run, 'fr', t)
+    const inbound = connections(
+      net,
+      { ...request, at: t, operator: 'stib', from: { stop: 'stib:0013' }, to: { stop: 'stib:0014' } },
+      'fr',
+      t,
+    ).journeys[0]
+    expect(inbound.departure).toBe(at('09:21'))
+    expect(inbound.legs[0].updatedAt).toBe(t)
+    expect(inbound.legs[0].vehicle?.source).toBe('network')
+    expect(inbound.legs[0].vehicle?.coord).toEqual(trip.vehicle?.coord)
     expect(trip.vehicle?.source).toBe('network')
     expect(trip.calls[1].arrival).toBe(at('09:21'))
     expect(serviceProgress(trip, t)?.source).toBe('network')

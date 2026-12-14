@@ -103,11 +103,26 @@ export function mapboxKeys(env: Env, origin?: string) {
 }
 export function createMapbox(env: Env, origin?: string) {
   const keys = mapboxKeys(env, origin)
-  if (!keys) return
+  if (!keys) {
+    if (origin)
+      console.warn(
+        env.MAPBOX_MAP_ORIGIN !== origin
+          ? 'Mapbox · domaine de carte non configuré'
+          : 'Mapbox · jetons distincts requis',
+      )
+    return
+  }
   try {
     const budget = serverMapBudget(resolve(import.meta.dir, '../.cache/mapbox.sqlite'))
+    if (origin)
+      console.log(
+        budget.available('map')
+          ? 'Mapbox · carte disponible'
+          : 'Mapbox · plafond de chargements atteint',
+      )
     return new MapboxService(keys, budget)
   } catch {
+    if (origin) console.warn('Mapbox · compteur de chargements indisponible')
     return
   }
 }

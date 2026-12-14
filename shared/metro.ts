@@ -12,7 +12,8 @@ import type {
   Trip,
   Update,
 } from './types'
-import { clamp, distance, projectVehicle, track } from './geo'
+import { distance, projectVehicle, track } from './geo'
+import { passageAt, passageWindow } from './passage'
 import { isoDay, plusDay, startOfService, today } from './time'
 
 export const colors: Record<string, string> = {
@@ -121,59 +122,19 @@ function normalizeVisits(trip: Trip, pattern: Pattern, n: Network, start: number
     }
   })
 }
-// Some LETEC services publish consecutive stops within the same minute.
-// Spread these apart only for animation. Timetables retain the published timestamps.
+const serves = (v: Visit) => !v.skipped
 export function passage(visit: Visit, run: Run) {
-  const prev = run.visits[visit.index - 1],
-    next = run.visits[visit.index + 1]
-  if (prev && next && prev.departure === visit.arrival && visit.arrival === visit.departure)
-    return visit.arrival + clamp(Math.floor((next.arrival - visit.departure) / 2), 0, 30)
-  return visit.arrival
+  return passageAt(run.visits, visit.index, serves)
 }
 
-// Interpolate only between served platforms. LETEC usually publishes one
-// timestamp per stop. Split a short dwell around it, within the time budget
-// of each leg. Keep explicit arrival/departure intervals and trip times intact.
 function scheduledPosition(run: Run, offsets: number[], at: number) {
-  let origin: Visit | undefined, target: Visit | undefined
-  for (const visit of run.visits) {
-    if (visit.skipped) continue
-    if (origin && passage(visit, run) > at) {
-      target = visit
-      break
-    }
-    origin = visit
-  }
-  if (!origin) return { offset: offsets[0], current: undefined, next: undefined }
-  const start = offsets[origin.index]
-  if (!target) return { offset: start, current: origin, next: undefined }
-
-  const departure = Math.max(passage(origin, run), origin.departure)
-  const arrival = passage(target, run)
-  const allowance = clamp((arrival - departure) * 0.15, 0, 6)
-  const leave = departure + (origin.index && origin.arrival === origin.departure ? allowance : 0)
-  const reach = arrival - (target.arrival === target.departure ? allowance : 0)
-  const end = offsets[target.index]
-  if (at <= leave) return { offset: start, current: origin, next: target }
-  if (at >= reach) {
-    const next = run.visits.find((v) => v.index > target.index && !v.skipped)
-    return { offset: end, current: target, next }
-  }
-  // Constant acceleration, cruise, then symmetric braking to zero speed.
-  const duration = reach - leave
-  const ramp = Math.min(7, duration / 4)
-  const elapsed = at - leave
-  const remaining = reach - at
-  const travelled =
-    elapsed < ramp
-      ? elapsed ** 2 / (2 * ramp)
-      : remaining < ramp
-        ? duration - ramp - remaining ** 2 / (2 * ramp)
-        : elapsed - ramp / 2
+  const window = passageWindow(run.visits, at, serves)
+  if (!window) return { offset: offsets[0], current: undefined, next: undefined }
+  const { prior, index, t, next } = window
   return {
-    offset: start + ((end - start) * travelled) / (duration - ramp),
-    current: undefined,
-    next: target,
+    offset: offsets[prior] + (offsets[index] - offsets[prior]) * t,
+    current: t === 1 ? run.visits[index] : undefined,
+    next: run.visits[next],
   }
 }
 

@@ -8,12 +8,8 @@ import {
   WebGLRenderer,
   type Mesh,
 } from 'three'
-import {
-  MercatorCoordinate,
-  type Map as GlMap,
-  type CustomLayerInterface,
-  type CustomRenderMethodInput,
-} from 'maplibre-gl'
+import type { Map as GlMap, CustomLayerInterface, CustomRenderMethodInput } from 'maplibre-gl'
+import { cameraTools } from './standard'
 import { Batch } from '../city/batch'
 import { partyWalls } from '../city/architecture'
 import { crossing, townHouse, tree } from '../city/blocks'
@@ -148,7 +144,7 @@ export class CityLayer implements CustomLayerInterface {
 
   onAdd(map: GlMap, gl: WebGL2RenderingContext) {
     this.map = map
-    const home = MercatorCoordinate.fromLngLat(origin)
+    const home = cameraTools(map).MercatorCoordinate.fromLngLat(origin)
     const u = home.meterInMercatorCoordinateUnits()
     this.view.set(u, 0, 0, home.x, 0, 0, u, home.y, 0, u, 0, 0, 0, 0, 0, 1)
     this.renderer = new WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true })
@@ -270,6 +266,9 @@ export class CityLayer implements CustomLayerInterface {
   }
   onRemove() {
     this.disposed = true
+    // National transit reuses this map but not the Charleroi meshes. Drop
+    // their exclusion mask before the next view draws the vector buildings.
+    if (this.tiled && this.map.getLayer('buildings')) this.map.setFilter('buildings', null)
     if (this.frame !== undefined) cancelAnimationFrame(this.frame)
     this.map.off('moveend', this.select)
     document.removeEventListener('visibilitychange', this.select)

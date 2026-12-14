@@ -2,6 +2,7 @@ import type { Batch } from '../city/batch'
 import { offset, place, point, type Frame } from '../city/space'
 import { alloy, disc, enamel, graphite, sides, trim, tube } from './fittings'
 
+import type { Stock } from '../map/fleet'
 const rear = place(0, 0, 180)
 const red = '#ee3929'
 const floor = -1.406
@@ -20,7 +21,7 @@ const box = (
   lit = 1,
 ) => g.box(f, x, y, d, w, h, l, c, lit, true)
 
-function bench(g: Batch, f: Frame, w: number, inner: number) {
+function bench(g: Batch, f: Frame, w: number, inner: number, cloth: string, handrail: string) {
   // One upholstered bench with a rolled lip, curved seat back and a
   // separate metal shell. The nearest rows alternate singles and doubles.
   const profile = [
@@ -38,7 +39,6 @@ function bench(g: Batch, f: Frame, w: number, inner: number) {
     [0.163, -1.005, 0.014, 0.5],
     [-0.245, -0.999, 0.07, 0.44],
   ]
-  const cloth = '#555465'
   const p = (s: number, [d, y, n]: number[]) => point(f, s * (w / 2 - n), y, d)
   const joint = (s: number) => point(f, s * (w / 2 - 0.012), -0.935, 0.17)
   for (let i = 1; i < profile.length; i++) {
@@ -83,15 +83,15 @@ function bench(g: Batch, f: Frame, w: number, inner: number) {
     g,
     [handle(-0.043, -0.28), handle(0.006, -0.226), handle(0.032, -0.147), handle(0.032, 0.768)],
     0.018,
-    red,
+    handrail,
   )
   box(g, f, (x + 0.032) * inner, 0.711, 0.245, 0.086, 0.063, 0.075, alloy)
 }
 
-function gate(g: Batch, s: number, z: number, accessible: boolean) {
+function gate(g: Batch, s: number, z: number, accessible: boolean, handrail: string) {
   const edge = offset(rear, s * 0.516, 0, z)
   const p = (x: number, y: number) => point(edge, s * x, y)
-  tube(g, [p(0, floor), p(0, 0.768)], 0.019, red, 8)
+  tube(g, [p(0, floor), p(0, 0.768)], 0.019, handrail, 8)
   box(g, edge, 0, 0.721, 0, 0.086, 0.051, 0.094, alloy)
   tube(
     g,
@@ -105,7 +105,7 @@ function gate(g: Batch, s: number, z: number, accessible: boolean) {
       p(0.594, floor),
     ],
     0.019,
-    red,
+    handrail,
   )
   for (const x of [0, 0.594]) {
     g.lathe(
@@ -146,7 +146,7 @@ function gate(g: Batch, s: number, z: number, accessible: boolean) {
   disc(g, edge, 0, -0.007, -0.063, 0.026, red, 10)
 }
 
-function door(g: Batch, side: number, z: number, span: number, accessible: boolean) {
+function door(g: Batch, side: number, z: number, span: number, accessible: boolean, handrail: string) {
   const frame = place(-side * 1.204, z, -side * 90)
   const h = span / 2
   // The door glass is open to the same moving scenery as the windscreen.
@@ -175,7 +175,7 @@ function door(g: Batch, side: number, z: number, span: number, accessible: boole
         point(frame, a, 0.185, -0.015),
       ],
       0.015,
-      red,
+      handrail,
     )
   }
   box(g, frame, 0, floor, -0.042, 0.029, 1.76, 0.054, '#25272a')
@@ -195,7 +195,7 @@ function door(g: Batch, side: number, z: number, span: number, accessible: boole
   stripe(0.463, 1.101, floor + 0.012, h - 0.042, '#b5b4b1')
   stripe(1.11, 1.177, floor + 0.014, h - 0.044, '#ffcb36')
   if (accessible) stripe(0.465, 1.093, floor + 0.017, h - 0.046, '#f9c337')
-  for (const sign of sides) gate(g, side, z + sign * (h + 0.034), accessible && sign < 0)
+  for (const sign of sides) gate(g, side, z + sign * (h + 0.034), accessible && sign < 0, handrail)
   const p = (x: number, y: number) => point(frame, x, y, -0.084)
   g.quad(
     p(-h * 0.82, 0.301),
@@ -311,9 +311,13 @@ function partitionDoor(g: Batch) {
   for (const y of [0.56, 0.586, 0.612]) box(g, rear, 0, y, z - 0.07, 0.42, 0.012, 0.02, '#5e6069')
 }
 
-export function passengerCar(g: Batch) {
+export function passengerCar(g: Batch, vehicle?: Stock) {
+  const bus = vehicle?.kind === 'bus'
+  const train = vehicle?.kind === 'train'
+  const cloth = train ? '#345981' : bus ? '#464d6a' : vehicle?.kind === 'tram' ? '#565354' : '#555465'
+  const handrail = vehicle?.trim ?? red
   partitionDoor(g)
-  const end = 19.8
+  const end = bus ? 10.3 : 19.8
   const a = offset(rear, 0, 0, partition),
     b = offset(rear, 0, 0, end)
   for (const s of sides) {
@@ -340,10 +344,10 @@ export function passengerCar(g: Batch) {
     g.beam(a, b, s * 1.002, 0.627, 0.027, 0.063, alloy)
     for (let d = 1.3; d < end; d += 2.882)
       box(g, rear, s * 0.889, 0.637, d, 0.28, 0.078, 0.024, '#aaa59c')
-    door(g, s, 1.54, 1.28, false)
+    door(g, s, 1.54, 1.28, false, handrail)
     box(g, rear, s * 1.194, floor, (partition + 0.9) / 2, 0.089, 2.025, 0.9 - partition, enamel)
     windows(g, s, 2.18, 6.53, 3)
-    door(g, s, 7.23, 1.4, s === 1)
+    door(g, s, 7.23, 1.4, s === 1, handrail)
     windows(g, s, 7.93, 9.76, 1)
     // Doubles on the right, single seats and the wider boarding area opposite.
     for (const [z, dir] of [
@@ -354,11 +358,13 @@ export function passengerCar(g: Batch) {
       [8.65, 1],
     ]) {
       if (z === 6.028 && s === 1) continue
-      const w = s < 0 ? 0.784 : 0.447
+      const w = s < 0 || train ? 0.784 : 0.447
       const x = -s * (1.105 - w * 0.5)
       const f = place(x, z, dir === 1 ? 180 : 0)
-      bench(g, f, w, -s * dir)
+      bench(g, f, w, -s * dir, cloth, handrail)
     }
+    if (vehicle) g.beam(a, b, s * 1.117, 0.492, 0.035, 0.064, handrail, 1, 0.71)
+    if (bus) continue
     // Reduced detail beyond the flexible joint, behind the first car.
     windows(g, s, 10.7, end, 5)
     for (let j = 0; j < 7; j++) {
@@ -370,13 +376,14 @@ export function passengerCar(g: Batch) {
         point(rear, s * 0.458, -0.39, d + 0.226),
         point(rear, s * 0.458, 0.768, d + 0.226),
         0.019,
-        red,
+        handrail,
       )
     }
   }
   g.strip(a, b, -0.624, 0.766, 0.624, 0.766, '#d9d7d2', 1.09, 0.87)
   for (let d = 1.65; d < end; d += 1.46) box(g, rear, 0, 0.754, d, 1.25, 0.017, 0.023, '#bbbcb9')
   for (const d of [1.73, 6.32, 12.76]) {
+    if (d > end) continue
     g.lathe(
       offset(rear, 0, 0, d),
       [
@@ -390,7 +397,7 @@ export function passengerCar(g: Batch) {
       9,
     )
   }
-  bellows(g)
+  if (!bus) bellows(g)
   box(g, rear, 0, floor, end, 2.44, 2.185, 0.146, '#8b8b92')
   box(g, rear, 0, -0.741, end - 0.1, 1.044, 1.064, 0.098, '#597987')
   box(g, rear, 0, -0.787, end - 0.17, 0.073, 1.169, 0.05, graphite)

@@ -17,6 +17,7 @@ type ChoiceProps<T extends Id> = {
   options: Choice<T>[]
   onChange: (value: T) => void
   icon?: LucideIcon
+  trigger?: string
   compact?: boolean
   disabled?: boolean
   search?: string
@@ -178,8 +179,8 @@ export function ChoiceField<T extends Id>(props: ChoiceProps<T>) {
       >
         {Icon && !compact && <Icon aria-hidden size={17} />}
         <span id={valueId}>
-          {current?.label ?? tr('Choisir')}
-          {!compact && current?.detail && ' · ' + current.detail}
+          {props.trigger ?? current?.label ?? tr('Choisir')}
+          {!props.trigger && !compact && current?.detail && ' · ' + current.detail}
         </span>
         <ChevronDown size={16} aria-hidden />
       </button>

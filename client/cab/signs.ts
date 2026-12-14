@@ -63,15 +63,21 @@ export function platformInfo({ run, tt, at }: PlatformTime, index: number) {
   return { current, opposite }
 }
 
-function nameBoard(ctx: Context, line: string, title: string, nameOnly: boolean) {
+export function nameBoard(
+  ctx: Context,
+  line: string,
+  title: string,
+  nameOnly: boolean,
+  livery?: { backgroundColor: string; color: string },
+) {
   ctx.fillStyle = nameOnly ? '#fafcff' : white
   ctx.fillRect(0, 0, 1024, 192)
   if (!nameOnly) {
-    ctx.fillStyle = color(line)
+    ctx.fillStyle = livery?.backgroundColor ?? color(line)
     ctx.fillRect(0, 0, 206, 192)
     ctx.fillStyle = '#273b57'
     ctx.fillRect(206, 181, 818, 11)
-    ctx.fillStyle = line === 'M3' ? '#11223d' : '#fff'
+    ctx.fillStyle = livery?.color ?? (line === 'M3' ? '#11223d' : '#fff')
     ctx.font = '800 95px Inter, sans-serif'
     ctx.textAlign = 'center'
     ctx.fillText(line, 103, 129, 174)

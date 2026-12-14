@@ -179,6 +179,8 @@ class MainActivity : ComponentActivity() {
             }
             "settings" -> appSettings()
             "notifications" -> open(notificationSettings())
+            "permission" -> if (pendingPlan == null && grantCallback == null)
+                requestWelcomePermission(data.optString("permission"))
             "request" -> if (pendingPlan == null && grantCallback == null) requestExtras()
             "wake" -> if (data.optBoolean("enabled")) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -276,6 +278,24 @@ class MainActivity : ComponentActivity() {
         grantCallback = callback
         if (pendingPlan != null) return
         permissions.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+    }
+
+    // The setup screen offers independent choices. No trip, sensor or GPS
+    // session is started by accepting a permission here.
+    private fun requestWelcomePermission(name: String) {
+        when (name) {
+            "locate" -> if (canLocate()) publish(true) else requestLocation { }
+            "notify" -> when {
+                canNotify() -> publish(true)
+                Build.VERSION.SDK_INT >= 33 -> permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                else -> open(notificationSettings())
+            }
+            "motion" -> {
+                if (Build.VERSION.SDK_INT >= 29 && !canDetect()) {
+                    permissions.launch(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION))
+                } else publish(true)
+            }
+        }
     }
 
     fun requestExtras() {

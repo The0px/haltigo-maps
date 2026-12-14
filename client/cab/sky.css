@@ -1,0 +1,7 @@
+.cab,
+.service-stage[data-survey] {
+  background:
+    radial-gradient(ellipse 42% 6% at 20% 27%, #ffffffa1, transparent),
+    radial-gradient(ellipse 38% 5% at 97% 21%, #ffffff85, transparent),
+    linear-gradient(#5694d1, #b6d9ee 33%, #e0e9eb 46%, #cad6d8 63%);
+}

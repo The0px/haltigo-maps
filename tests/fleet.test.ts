@@ -5,6 +5,10 @@ import { movingService, movingAt, displayedCoord, traceOf, type TripResult } fro
 import type { Coord } from '../shared/types'
 import { fleetFor, stock, footprint, type Fleet } from '../client/map/fleet'
 import { solveConsist, locateService } from '../client/map/convoy'
+import { panels } from '../client/map/panels'
+import { gangwayGeometry, curveGangway } from '../client/map/gangway'
+import { maximumBend, proportions, seam } from '../client/map/dimensions'
+import { groupVehicles, type Slot } from '../client/map/spacing'
 import { FleetModels } from '../client/map/fleetModels'
 
 const families = Object.keys(stock) as Fleet[]
@@ -151,4 +155,92 @@ describe('Progression sur une voie', () => {
     expect(locateService(v, 122)?.path).toBeUndefined()
     expect(locateService(v, 141)).toBeUndefined()
   })
+})
+
+test('vitres, portières et bandes colorées occupent chacune une seule surface', () => {
+  const { paint, draw } = panels()
+  paint(0, 10, 0, 4, 'body', 0.6, 1.4)
+  paint(0, 10, 1, 1.3, 'trim')
+  paint(1, 9.5, 1.2, 3.8, 'window')
+  paint(3, 5, 0.1, 3.87, 'door')
+  paint(3.2, 4.9, 1.1, 3.8, 'glass')
+  const seen: number[][] = []
+  let area = 0
+  draw((l, r, b, t, c, lo, hi) => {
+    for (const [x, y, a, z] of seen) expect(r <= x || l >= y || t <= a || b >= z).toBeTrue()
+    if (c === 'body') {
+      expect(lo).toBeCloseTo(0.6 + 0.2 * b)
+      expect(hi).toBeCloseTo(0.6 + 0.2 * t)
+    }
+    area += (r - l) * (t - b)
+    seen.push([l, r, b, t])
+  })
+  expect(area).toBeCloseTo(40)
+})
+
+test('les extrémités des soufflets épousent les deux voitures, même élargies au zoom minimal', () => {
+  for (const low of [false, true]) {
+    const mesh = gangwayGeometry(low)
+    const p = mesh.attributes.position
+    const terms = mesh.morphAttributes.position!
+    const factors: number[] = []
+    for (const name of families) {
+      const v = stock[name]
+      if (v.count < 2 || name === 'bn') continue
+      for (const scale of [0.96, 1.8, 5, 21]) {
+        const w = v.width * proportions(v, scale).width * 0.5
+        const l = seam(v) + 0.068
+        const angle = maximumBend(v, scale)
+        for (const bend of [-angle, 0, angle]) {
+          const half = (bend * Math.PI) / 360
+          expect(seam(v) - w * Math.abs(Math.tan(half))).toBeGreaterThan(0.05)
+          curveGangway(factors, bend, w * 0.93, l)
+          for (let j = 0; j < p.count; j++) {
+            const t = p.getY(j)
+            if (Math.abs(t) < 0.999) continue
+            const x = w * 0.93 * terms.reduce((x, v, i) => x + v.getX(j) * factors[i], p.getX(j))
+            const y = l * terms.reduce((y, v, i) => y + v.getY(j) * factors[i], p.getY(j))
+            const end = x * Math.sin(half) + t * y * Math.cos(half)
+            expect(end).toBeCloseTo(l, 5)
+            expect(t * y).toBeGreaterThan(0)
+          }
+        }
+      }
+    }
+    mesh.dispose()
+  }
+})
+
+test('un zoom lointain ne prélève jamais la courbe du retour dans une autre rue', () => {
+  const line = track([start, corner, end, move(end, 180, 120)])
+  const centre = 92
+  for (const name of families) {
+    const local = { path: line, offset: centre, coord: line.at(centre), heading: 0 }
+    const { cars } = solveConsist(name, local, 35)
+    for (const car of cars) expect(Math.abs(car.heading)).toBeLessThan(0.05)
+  }
+})
+
+test('les véhicules au même point gardent un seul repère et chaque ligne reste accessible', () => {
+  const v = movingService(run, 109)!
+  const slot = (ref: string, x: number, y: number, heading: number): Slot => ({
+    run: { ...v, ref },
+    pose: { ...pose, heading },
+    x,
+    y,
+    scale: 1,
+  })
+  const a = slot('a', 0, 0, 0),
+    b = slot('b', 0, 0, 180),
+    c = slot('c', 4, 0, 0)
+  const first = groupVehicles([b, c, a], new Map())
+  expect(first.groups.map((g) => g.run.ref)).toEqual(['a', 'c'])
+  expect(first.groups[0].others).toEqual([b.run])
+  const after = groupVehicles([{ ...b, x: 2.71 }, a], first.owners)
+  expect(after.groups).toHaveLength(1)
+  expect(after.groups[0].run).toBe(a.run)
+  expect(groupVehicles([{ ...b, x: 3.3 }, a], after.owners).groups).toHaveLength(2)
+  expect(groupVehicles([{ ...b, y: 97 }, a], first.owners).groups).toHaveLength(2)
+  b.run.source = 'gps'
+  expect(groupVehicles([a, b], after.owners).groups[0].run).toBe(b.run)
 })

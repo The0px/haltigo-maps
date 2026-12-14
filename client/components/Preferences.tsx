@@ -1,3 +1,5 @@
+import { cities, cityIds, cityName, regionName, type HomeCity } from '../regions'
+import { QuickGuide } from './Welcome'
 import { operators, type Operator } from '../../shared/transit'
 import { operatorLabel } from '../transit/common'
 import { chooseLanguage, useLanguage } from '../language'
@@ -5,6 +7,7 @@ import { languages, languageNames, locale, type LanguageSetting, tr } from '../.
 import { useEffect, useState } from 'react'
 import {
   Activity,
+  CircleHelp,
   Download,
   CheckCircle2,
   Bell,
@@ -400,6 +403,15 @@ function LanguagePicker() {
 }
 
 const sections = ['Trajets', 'Carte', 'À bord'] as const
+function GuideDialog({ close }: { close: () => void }) {
+  const control = useModal(close)
+  return (
+    <Modal title={tr('Comment ça marche ?')} icon={CircleHelp} control={control}>
+      <QuickGuide />
+    </Modal>
+  )
+}
+
 export function PreferencesModal({
   tt,
   regional = false,
@@ -418,6 +430,7 @@ export function PreferencesModal({
   const [draft, setDraft] = useState(() => ({ ...initial, ...supportedRideSettings(initial) }))
   const [section, setSection] = useState<(typeof sections)[number]>('Trajets')
   const [reset, setReset] = useState(false)
+  const [guide, showGuide] = useState(false)
   const modal = useModal(close)
   const content = useSlide<HTMLDivElement>(sections.indexOf(section))
   function change(patch: Partial<Preferences>) {
@@ -439,7 +452,7 @@ export function PreferencesModal({
             type="button"
             className="soft-btn"
             onClick={() => {
-              setDraft(preferencesFor(tt))
+              setDraft(preferencesFor(tt, { homeCity: initial.homeCity }))
               setReset(true)
             }}
           >
@@ -473,6 +486,26 @@ export function PreferencesModal({
         {section === 'Trajets' && (
           <>
             <LanguagePicker />
+            <div className="preference-block">
+              <h3>{tr('Ville à l’ouverture')}</h3>
+              <ChoiceField<HomeCity>
+                label={tr('Ville à l’ouverture')}
+                icon={MapPin}
+                search={tr('Rechercher une ville')}
+                options={cityIds.map((value) => ({
+                  value,
+                  label: cityName(value),
+                  group: regionName(cities[value].region),
+                }))}
+                value={draft.homeCity ?? 'charleroi'}
+                onChange={(value) => change({ homeCity: value, homeOperator: undefined })}
+              />
+            </div>
+            <button type="button" className="soft-btn guide-help" onClick={() => showGuide(true)}>
+              <CircleHelp size={17} />
+              {tr('Comment ça marche ?')}
+            </button>
+            {guide && <GuideDialog close={() => showGuide(false)} />}
             {isAndroid() ? <AndroidVersion /> : <InstallButton />}
             {regional ? (
               <div className="preference-block">
@@ -559,7 +592,7 @@ export function PreferencesModal({
                 label={tr('Mode souterrain')}
                 icon={Moon}
                 active={draft.tunnelMode}
-                detail={tr('Assombrir la carte quand la rame entre dans un tunnel.')}
+                detail={tr('La carte s’assombrit dans les tunnels.')}
                 toggle={() => change({ tunnelMode: !draft.tunnelMode })}
               />
             )}

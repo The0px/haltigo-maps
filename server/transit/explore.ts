@@ -221,7 +221,7 @@ export function lineView(route: Route, at: number, lang: Language): LineResult {
     .slice(0, 6)
     .map(({ run }) => {
       const { ref, destination, day } = info(run, lang)
-      const { path, schematic } = pathFor(run.pattern)
+      const { path, schematic, gaps } = pathFor(run.pattern)
       return {
         ref,
         destination,
@@ -229,6 +229,7 @@ export function lineView(route: Route, at: number, lang: Language): LineResult {
         stops: run.pattern.nodes.map((_, i) => platformStop(run.pattern, i, lang)),
         path,
         schematic,
+        gaps,
       }
     })
   return { line: lineInfo(route, lang), variants, alerts: [], ...agency.rt?.status(lang, [route]) }

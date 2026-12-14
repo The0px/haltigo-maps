@@ -1,0 +1,41 @@
+import { describe, expect, test } from 'bun:test'
+import { coverageFor, relatedAreas, type Area } from '../client/transit/coverage'
+import { liveWindow, serviceInterval } from '../client/transit/live'
+
+describe('Continuité pendant les gestes de carte', () => {
+  const view: Area = { center: [4.355, 50.846], radius: 820, zoom: 15 }
+  test('un pincement ou une petite translation ne relance pas le chargement', () => {
+    const area = coverageFor(view)
+    expect(area.radius).toBeGreaterThan(view.radius)
+    for (const radius of [1080, 790, 570, 520, 840])
+      expect(coverageFor({ ...view, radius }, area)).toBe(area)
+    expect(coverageFor({ ...view, center: [4.356, 50.846] }, area)).toBe(area)
+    expect(coverageFor({ ...view, radius: 2040 }, area)).not.toBe(area)
+    expect(coverageFor({ ...view, center: [4.445, 50.412] }, area)).not.toBe(area)
+  })
+  test('le plan précédent reste visible uniquement sur une zone, une date et des filtres compatibles', () => {
+    const a = { ...view, operator: 'stib' as const, mode: 'tram' as const, tracks: true }
+    expect(relatedAreas(a, { ...a, radius: 2950 })).toBe(true)
+    expect(relatedAreas(a, { ...a, operator: 'delijn' })).toBe(false)
+    expect(relatedAreas(a, { ...a, mode: 'bus' })).toBe(false)
+    expect(relatedAreas(a, { ...a, at: 1 })).toBe(false)
+    expect(relatedAreas(a, { ...a, line: 'stib:82' })).toBe(false)
+    expect(relatedAreas(a, { ...a, center: [3.71, 51.036] })).toBe(false)
+    expect(relatedAreas(a, undefined)).toBe(false)
+  })
+  test('couverture bornée à quinze kilomètres sans nouvelle requête à chaque zoom éloigné', () => {
+    const far = coverageFor({ ...view, radius: 35000 })
+    expect(far.radius).toBe(15000)
+    expect(coverageFor({ ...view, radius: 15000 }, far)).toBe(far)
+    expect(coverageFor(view, far).radius).toBeLessThan(2000)
+  })
+  test('la fréquence dépend du flux disponible et de la proximité du départ', () => {
+    expect(liveWindow(0, 10000)).toBe(true)
+    expect(liveWindow(11000, 10000)).toBe(true)
+    expect(liveWindow(10000 + 86400, 10000)).toBe(false)
+    expect(serviceInterval('tec', true)).toBe(5000)
+    expect(serviceInterval('tec', false)).toBeGreaterThan(5000)
+    expect(serviceInterval('sncb', true)).toBe(30000)
+    expect(serviceInterval('delijn', true)).toBe(30000)
+  })
+})

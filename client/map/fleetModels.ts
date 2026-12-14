@@ -12,8 +12,10 @@ import {
   type Material,
   type Texture,
 } from 'three'
-import { jointGeometry, setBend, shadowTexture, TramModels } from './tramModel'
-import { carriage, seam, type Section } from './carriage'
+import { shadowTexture, TramModels } from './tramModel'
+import { carriage, type Section } from './carriage'
+import { proportions, seam } from './dimensions'
+import { gangwayGeometry, curveGangway } from './gangway'
 import { bnPose, type UnitPose } from './convoy'
 import { stock, type Fleet, type Stock } from './fleet'
 import type { Coord } from '../../shared/types'
@@ -33,10 +35,11 @@ export class FleetModels {
       side: DoubleSide,
       depthWrite: false,
     })
+    this.shadow.forceSinglePass = true
   }
   private sections = new Map<string, InstancedMesh>()
   private transform = new Matrix4()
-  private joint?: Mesh
+  private joints = new Map<InstancedMesh, Mesh>()
   private bn?: TramModels
   private low = false
   private matrix(x: number, y: number, heading: number, sx: number, sy: number, sz: number, z = 0) {
@@ -73,12 +76,9 @@ export class FleetModels {
       return
     }
     const v: Stock = stock[name]
-    const long = v.kind === 'train' || v.kind === 'metro'
-    // Keep windows legible at neighbourhood zoom without stretching the
-    // wheelbase. Restore real proportions as the camera gets closer.
-    const extra = Math.min(1, Math.max(0, (scale - 1) / (long ? 2 : 4)))
-    const width = scale * (1 + extra * (long ? 1.24 : v.kind === 'tram' ? 0.32 : 0.05))
-    const height = scale * (1 + extra * (long ? 0.86 : v.kind === 'tram' ? 0.2 : 0))
+    const size = proportions(v, scale)
+    const width = scale * size.width
+    const height = scale * size.height
     const shadows = this.layer('shadow', () => new PlaneGeometry(1, 1), capacity * 7, this.shadow)
     for (let i = 0; i < parts.cars.length; i++) {
       const c = parts.cars[i]
@@ -115,25 +115,35 @@ export class FleetModels {
       )
     }
     if (parts.joints.length) {
-      const joins = this.layer('bellows', () => jointGeometry(), capacity * 6)
-      if (!this.joint) {
-        this.joint = new Mesh(joins.geometry, this.paint)
+      const joins = this.layer(
+        'bellows' + Number(this.low),
+        () => gangwayGeometry(this.low),
+        capacity * 6,
+      )
+      let joint = this.joints.get(joins)
+      if (!joint) {
+        joint = new Mesh(joins.geometry, this.paint)
+        this.joints.set(joins, joint)
         joins.count = capacity * 6
-        joins.setMorphAt(0, this.joint)
+        joins.setMorphAt(0, joint)
         joins.count = 0
       }
+      const halfWidth = v.width * width * 0.465
+      const length = (seam(v) + 0.068) * scale
+      const bottom = (v.kind === 'train' ? 0.96 : 0.57) * height
       for (const j of parts.joints) {
-        setBend(this.joint.morphTargetInfluences!, j.bend)
-        joins.setMorphAt(joins.count, this.joint)
+        curveGangway(joint.morphTargetInfluences!, j.bend, halfWidth, length)
+        joins.setMorphAt(joins.count, joint)
         joins.setMatrixAt(
           joins.count++,
           this.matrix(
             x + j.x * scale,
             y + j.y * scale,
             j.heading,
-            (v.width * width) / 3.62,
-            (seam(v) * scale) / 0.99,
-            (v.height * height) / 4.29,
+            halfWidth,
+            length,
+            (v.height - 0.16) * height - bottom,
+            bottom,
           ),
         )
       }
@@ -155,6 +165,7 @@ export class FleetModels {
       mesh.geometry.dispose()
       mesh.dispose()
     }
+    this.joints.clear()
     this.sections.clear()
     this.paint.dispose()
     if (!this.bn) this.shadow.map?.dispose()
