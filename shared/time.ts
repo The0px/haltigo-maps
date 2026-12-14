@@ -1,3 +1,4 @@
+import { tr, locale, dateFormatter, language } from './i18n'
 const zone = 'Europe/Brussels'
 const dateParts = new Intl.DateTimeFormat('sv-SE', {
   timeZone: zone,
@@ -11,13 +12,13 @@ const hours = new Intl.DateTimeFormat('fr-BE', {
   minute: '2-digit',
   hourCycle: 'h23',
 })
-const dayName = new Intl.DateTimeFormat('fr-BE', {
+const dayName = dateFormatter({
   timeZone: zone,
   weekday: 'short',
   day: 'numeric',
   month: 'short',
 })
-const dayFull = new Intl.DateTimeFormat('fr-BE', {
+const dayFull = dateFormatter({
   timeZone: zone,
   weekday: 'long',
   day: 'numeric',
@@ -58,19 +59,20 @@ export function localTime(day: string, time: string) {
 export const arrivalMinute = (time: number) => Math.ceil(time / 60) * 60
 
 export function dayLabel(day: string, now: number, full = false) {
-  if (day === today(now)) return 'Aujourd’hui'
-  if (day === plusDay(today(now))) return 'Demain'
-  const name = (full ? dayFull : dayName).format((startOfService(day) + 43200) * 1000)
-  return name[0].toLocaleUpperCase('fr') + name.slice(1)
+  if (day === today(now)) return tr('Aujourd’hui')
+  if (day === plusDay(today(now))) return tr('Demain')
+  const name = (full ? dayFull : dayName)((startOfService(day) + 43200) * 1000)
+  return name[0].toLocaleUpperCase(locale()) + name.slice(1)
 }
 export const minutes = (seconds: number) => Math.max(0, Math.ceil(seconds / 60))
 export const duration = (seconds: number) => {
   const n = minutes(seconds)
+  const unit = language() === 'de' ? ' Std.' : language() === 'nl' ? ' u' : ' h'
   return n < 60
-    ? n + ' min'
-    : Math.floor(n / 60) + ' h' + (n % 60 ? ' ' + String(n % 60).padStart(2, '0') : '')
+    ? n + ' ' + tr('min')
+    : Math.floor(n / 60) + unit + (n % 60 ? ' ' + String(n % 60).padStart(2, '0') : '')
 }
 export const meters = (distance: number) =>
   distance >= 1000
-    ? (distance / 1000).toLocaleString('fr-BE', { maximumFractionDigits: 1 }) + ' km'
+    ? (distance / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 }) + ' km'
     : Math.round(distance) + ' m'

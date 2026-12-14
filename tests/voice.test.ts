@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { frenchVoice, voicePlayer, type VoiceStatus } from '../client/voice'
+import { guidanceVoice, voicePlayer, type VoiceStatus } from '../client/voice'
 import { previewAnnouncement, previewTime, journeyNotice, rideProgress } from '../shared/tracking'
 import { ride, tt, visit, vehicle } from './network'
 
@@ -7,6 +7,8 @@ const leernes = visit('Leernes'),
   paradis = visit('Paradis')
 const voice = (lang: string, localService = true) =>
   ({ lang, localService, voiceURI: lang, name: lang }) as SpeechSynthesisVoice
+
+const frenchVoice = (voices: SpeechSynthesisVoice[]) => guidanceVoice(voices, 'fr')
 
 function audio() {
   class Utterance {

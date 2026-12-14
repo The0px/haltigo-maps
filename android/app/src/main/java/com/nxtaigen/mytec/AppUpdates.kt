@@ -50,7 +50,9 @@ class AppUpdates(private val app: Application) {
     private var phase = Phase.IDLE
     private var ready: File? = null
     private var progress: Int? = null
-    private var message: String? = null
+    // The last result remains visible when the language changes.
+    private fun localized(key: String): () -> String = { tr(key) }
+    private var message: (() -> String)? = null
     @Volatile private var generation = 0
 
     fun observe(listener: () -> Unit) { listeners.add(listener) }
@@ -62,10 +64,10 @@ class AppUpdates(private val app: Application) {
 
     fun state(): JSONObject = JSONObject()
         .put("phase", phase.name).put("version", available?.version)
-        .put("percent", progress).put("message", message)
+        .put("percent", progress).put("message", message?.invoke())
         .put("permitted", phase == Phase.READY && canInstall())
 
-    private fun emit(next: Phase, text: String? = null, percent: Int? = null) {
+    private fun emit(next: Phase, text: (() -> String)? = null, percent: Int? = null) {
         phase = next
         message = text
         progress = percent
@@ -75,7 +77,7 @@ class AppUpdates(private val app: Application) {
     fun check(force: Boolean) {
         if (phase != Phase.IDLE && phase != Phase.READY) return
         if (BuildConfig.DEBUG) {
-            emit(Phase.IDLE, "Les mises à jour sont réservées à la version officielle de MyTEC.")
+            emit(Phase.IDLE, localized("Les mises à jour sont réservées à la version officielle de Haltigo Maps."))
             return
         }
         val refresh = force || now() - prefs.getLong("checked", 0) !in 0..21600L
@@ -105,9 +107,9 @@ class AppUpdates(private val app: Application) {
                 }
                 val status = when {
                     file != null -> null
-                    hadFile && current == previous -> "Le fichier n’est plus disponible. Télécharge-le à nouveau."
-                    candidate == null -> "Vérification indisponible. Vérifie ta connexion et réessaie."
-                    available == null -> "Tu utilises la dernière version."
+                    hadFile && current == previous -> localized("Le fichier n’est plus disponible. Télécharge-le à nouveau.")
+                    candidate == null -> localized("Vérification indisponible. Vérifie ta connexion et réessaie.")
+                    available == null -> localized("Tu utilises la dernière version.")
                     else -> null
                 }
                 emit(if (file != null) Phase.READY else Phase.IDLE, status)
@@ -141,8 +143,8 @@ class AppUpdates(private val app: Application) {
                 ready = result.getOrNull()
                 when (result.exceptionOrNull()) {
                     null -> emit(Phase.READY)
-                    is IOException -> emit(Phase.IDLE, "Téléchargement interrompu. Vérifie ta connexion et l’espace disponible.")
-                    else -> emit(Phase.IDLE, "Le fichier reçu n’a pas pu être vérifié. Télécharge-le à nouveau.")
+                    is IOException -> emit(Phase.IDLE, localized("Téléchargement interrompu. Vérifie ta connexion et l’espace disponible."))
+                    else -> emit(Phase.IDLE, localized("Le fichier reçu n’a pas pu être vérifié. Télécharge-le à nouveau."))
                 }
             }
         }
@@ -154,7 +156,7 @@ class AppUpdates(private val app: Application) {
         // A tap may race the final rename before the main thread displays VERIFYING.
         // Discard that result on the same queue, before any subsequent retry.
         worker.execute { store.restore(null) }
-        emit(Phase.IDLE, "Téléchargement annulé.")
+        emit(Phase.IDLE, localized("Téléchargement annulé."))
     }
 
     @Suppress("DEPRECATION")
@@ -163,7 +165,7 @@ class AppUpdates(private val app: Application) {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        intent.clipData = ClipData.newRawUri("MyTEC", uri)
+        intent.clipData = ClipData.newRawUri("Haltigo Maps", uri)
         val flags = PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY
         val handler = app.packageManager.queryIntentActivities(intent, flags).firstOrNull {
             it.activityInfo.exported
@@ -183,9 +185,9 @@ class AppUpdates(private val app: Application) {
             main.post {
                 if (!valid) {
                     ready = null
-                    emit(Phase.IDLE, "Le fichier est absent ou invalide. Télécharge-le à nouveau.")
+                    emit(Phase.IDLE, localized("Le fichier est absent ou invalide. Télécharge-le à nouveau."))
                 } else if (request == null) {
-                    emit(Phase.READY, "L’installateur Android est indisponible sur ce téléphone.")
+                    emit(Phase.READY, localized("L’installateur Android est indisponible sur ce téléphone."))
                 } else {
                     emit(Phase.READY)
                     if (TripSession.plan == null && canInstall()) open(request)

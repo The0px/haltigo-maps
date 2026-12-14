@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useState } from 'react'
 import { CalendarClock, ChevronDown, CircleCheck, Clock3, Radio, TriangleAlert } from 'lucide-react'
 import { arrivalMinute, clock, dayLabel, duration, today } from '../../shared/time'
@@ -7,10 +8,11 @@ import { Modal, useModal } from './Modal'
 import { TimeEditor } from './TimeEditor'
 
 export function arrivalMargin(seconds: number) {
-  if (seconds === 0) return 'Aucune marge à l’arrivée'
-  if (Math.abs(seconds) < 60) return 'Moins de 1 min ' + (seconds < 0 ? 'de retard' : 'd’avance')
-  if (seconds < 0) return duration(-seconds) + ' de retard'
-  return duration(Math.floor(seconds / 60) * 60) + ' d’avance'
+  if (seconds === 0) return tr('Aucune marge à l’arrivée')
+  if (Math.abs(seconds) < 60)
+    return tr('Moins de 1 min') + ' ' + (seconds < 0 ? tr('de retard') : tr('d’avance'))
+  if (seconds < 0) return duration(-seconds) + (' ' + tr('de retard'))
+  return duration(Math.floor(seconds / 60) * 60) + (' ' + tr('d’avance'))
 }
 
 export function ArrivalStatus({
@@ -36,16 +38,20 @@ export function ArrivalStatus({
     >
       <Icon size={20} />
       <span>
-        {onboard && <small>Heure limite à destination · {clock(deadline)}</small>}
+        {onboard && (
+          <small>
+            {tr('Heure limite à destination ·')} {clock(deadline)}
+          </small>
+        )}
         {arrival != null && slack != null ? (
           <>
-            {arrived ? 'Arrivée à ' : 'Arrivée prévue à '}
+            {arrived ? tr('Arrivée à') + ' ' : tr('Arrivée prévue à') + ' '}
             <b>{clock(arrived ? arrival : arrivalMinute(arrival))}</b> · {arrivalMargin(slack)}
           </>
         ) : transferAtRisk ? (
-          'Correspondance incertaine. Vérifie ton trajet.'
+          tr('Correspondance incertaine. Vérifie ton trajet.')
         ) : (
-          'Heure d’arrivée à vérifier.'
+          tr('Heure d’arrivée à vérifier.')
         )}
       </span>
     </div>
@@ -62,12 +68,12 @@ export type TimeChoice = {
 
 function TimeModes({ mode, select }: { mode: TimeMode; select: (m: TimeMode) => void }) {
   return (
-    <div className="time-modes" role="group" aria-label="Type d’horaire">
+    <div className="time-modes" role="group" aria-label={tr('Type d’horaire')}>
       <button type="button" aria-pressed={mode === 'depart'} onClick={() => select('depart')}>
-        Partir à
+        {tr('Partir à')}
       </button>
       <button type="button" aria-pressed={mode === 'arrive'} onClick={() => select('arrive')}>
-        Arriver avant
+        {tr('Arriver avant')}
       </button>
     </div>
   )
@@ -77,12 +83,12 @@ export function JourneyTime({ choice }: { choice: TimeChoice }) {
   const { now, departure, arriveBy, open } = choice
   const mode = arriveBy == null ? 'depart' : 'arrive'
   const value = arriveBy ?? departure
-  const label = value == null ? 'Maintenant' : dayLabel(today(value), now) + ' ' + clock(value)
+  const label = value == null ? tr('Maintenant') : dayLabel(today(value), now) + ' ' + clock(value)
   return (
-    <div className="journey-time" role="group" aria-label="Horaire du trajet">
+    <div className="journey-time" role="group" aria-label={tr('Horaire du trajet')}>
       {(['depart', 'arrive'] as const).map((option) => {
         const selected = option === mode
-        const title = option === 'depart' ? 'Départ' : 'Arriver avant'
+        const title = option === 'depart' ? tr('Départ') : tr('Arriver avant')
         return (
           <button
             key={option}
@@ -90,12 +96,12 @@ export function JourneyTime({ choice }: { choice: TimeChoice }) {
             className="time-value"
             onClick={() => open(option)}
             data-selected={selected || undefined}
-            aria-label={selected ? title + ' · ' + label : title + ' · Choisir l’heure'}
+            aria-label={selected ? title + ' · ' + label : title + (' ' + tr('· Choisir l’heure'))}
             aria-haspopup="dialog"
           >
             <span>
               <small>{title}</small>
-              <strong>{selected ? label : 'Choisir l’heure'}</strong>
+              <strong>{selected ? label : tr('Choisir l’heure')}</strong>
             </span>
             {selected ? <ChevronDown size={16} /> : <Clock3 size={16} />}
           </button>
@@ -150,17 +156,17 @@ export function TimeMenu({
   }
   return (
     <Modal
-      title="Date et heure"
+      title={tr('Date et heure')}
       icon={CalendarClock}
       className="time-modal"
       control={modal}
       footer={
         <>
           <button className="soft-btn" type="button" onClick={() => modal.finish(() => select(null))}>
-            <Radio size={17} /> En direct
+            <Radio size={17} /> {tr('En direct')}
           </button>
           <button className="primary" type="button" disabled={!!issue} onClick={apply}>
-            {arriving ? 'Valider l’arrivée' : 'Voir les horaires'}
+            {arriving ? tr('Valider l’arrivée') : tr('Voir les horaires')}
           </button>
         </>
       }
@@ -185,7 +191,7 @@ export function TimeMenu({
         }}
       >
         <TimeEditor
-          label={arriving ? 'Heure d’arrivée' : 'Heure de départ'}
+          label={arriving ? tr('Heure d’arrivée') : tr('Heure de départ')}
           value={time}
           onChange={(value) => {
             setTime(value)
@@ -193,16 +199,16 @@ export function TimeMenu({
           }}
         />
         <button type="submit" hidden>
-          Valider
+          {tr('Valider')}
         </button>
       </form>
       <p className={'time-hint' + (issue ? ' has-error' : '')} role="status">
         {issue || (
           <>
             <b>
-              {dayLabel(day, now, true)} à {complete}
+              {dayLabel(day, now, true)} {tr('à')} {complete}
             </b>
-            {arriving ? ' · Marche finale comprise' : ' · Aperçu des horaires'}
+            {arriving ? ' ' + tr('· Marche finale comprise') : ' ' + tr('· Aperçu des horaires')}
           </>
         )}
       </p>

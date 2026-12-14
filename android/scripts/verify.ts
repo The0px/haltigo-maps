@@ -52,7 +52,7 @@ if (allowed.some((p) => !requested.includes(p)) || requested.some((p) => !allowe
 const files = run('unzip', '-Z1', apk).toString().trim().split('\n')
 if (files.some((f) => /(^|\/)\.env|\.p12$|\.keystore$|password$|\.jks$|\.pem$/i.test(f)))
   throw Error('Unexpected private file')
-for (const name of ['metro.json', 'geometry.json', 'scenery.json', 'foot.json']) {
+for (const name of ['metro.json', 'geometry.json', 'languages.json', 'scenery.json', 'foot.json']) {
   const packed = run('unzip', '-p', apk, 'assets/' + name)
   if (digest(packed) !== digest(await Bun.file('android/app/build/timetable/' + name).bytes()))
     throw Error('Stale or transformed timetable asset')
@@ -65,7 +65,7 @@ for (const [, asset] of html.toString().matchAll(/(?:src|href)="(\/assets\/[^"]+
   if (!files.includes('assets/web' + asset)) throw Error('Missing frontend asset')
 }
 const output = '.cache/android-release'
-const file = 'MyTEC-' + release.version + '.apk'
+const file = 'Haltigo-Maps-' + release.version + '.apk'
 await mkdir(output, { recursive: true })
 await copyFile(apk, join(output, file))
 const hash = digest(await Bun.file(join(output, file)).bytes())

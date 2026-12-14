@@ -1,3 +1,4 @@
+import { tr, localizedMessage } from '../shared/i18n'
 export async function api<T>(
   name: string,
   body?: unknown,
@@ -13,11 +14,15 @@ export async function api<T>(
     signal: signal ?? AbortSignal.timeout(22000),
   }).catch((err) => {
     if (err.name === 'AbortError') throw err
-    throw new Error('Connexion indisponible. Réessaie dans un instant.')
+    throw new Error(tr('Connexion indisponible. Réessaie dans un instant.'))
   })
   if (!response.headers.get('content-type')?.includes('application/json'))
-    throw new Error('Le service est momentanément indisponible.')
+    throw new Error(tr('Le service est momentanément indisponible.'))
   const value = await response.json()
-  if (!response.ok) throw new Error(value.message || 'Service momentanément indisponible.')
+  if (!response.ok)
+    throw new Error(
+      (typeof value.message === 'string' && localizedMessage(value.message)) ||
+        tr('Service momentanément indisponible.'),
+    )
   return value as T
 }

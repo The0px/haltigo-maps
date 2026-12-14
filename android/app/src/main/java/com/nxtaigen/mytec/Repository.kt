@@ -17,13 +17,23 @@ import java.util.zip.GZIPOutputStream
 import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
-const val ORIGIN = "https://mytec.nxtaigen.com"
+const val ORIGIN = "https://haltigo.app"
 
-class MyTec : Application() {
+class HaltigoApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        AppLanguages.sync(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        AppLanguages.sync(this)
+    }
+
     val repository by lazy { Repository(this) }
     val updates by lazy { AppUpdates(this) }
 }
-val Context.repo: Repository get() = (applicationContext as MyTec).repository
+val Context.repo: Repository get() = (applicationContext as HaltigoApp).repository
 val Context.prefs get() = getSharedPreferences("preferences", Context.MODE_PRIVATE)
 
 enum class Connection { LOCAL, CONNECTING, OFFLINE, ONLINE, LIMITED }

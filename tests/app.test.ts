@@ -40,7 +40,7 @@ function startWorker() {
   }
   return { emit, notices, clients, opened }
 }
-describe('MyTEC installable', () => {
+describe('Haltigo Maps installable', () => {
   test('manifeste avec identifiant stable, mode autonome et icônes Android carrées', async () => {
     const page = await Bun.file(resolve(client, 'index.html')).text()
     expect(page).toContain('crossorigin="use-credentials"')
@@ -63,18 +63,18 @@ describe('MyTEC installable', () => {
       expect(data.readUInt32BE(20)).toBe(size)
     }
   })
-  test('le service worker affiche une alerte sans appel réseau et rouvre uniquement MyTEC', async () => {
+  test('le service worker affiche une alerte sans appel réseau et rouvre uniquement Haltigo Maps', async () => {
     const w = startWorker()
     const msg = { title: 'M2 · Fontaine', body: 'Arrivée estimée', url: 'https://other.invalid' }
     await w.emit('push', { data: { json: () => msg } })
     expect(w.notices[0]).toMatchObject({
       title: msg.title,
       body: msg.body,
-      tag: 'mytec-stop',
+      tag: 'haltigo-stop',
       renotify: true,
     })
     await w.emit('push', { data: { json: () => ({ ...msg, test: true }) } })
-    expect(w.notices[1].tag).toBe('mytec-test')
+    expect(w.notices[1].tag).toBe('haltigo-test')
     await w.emit('push', {
       data: {
         json: () => {
@@ -82,7 +82,7 @@ describe('MyTEC installable', () => {
         },
       },
     })
-    expect(w.notices[2].title).toBe('MyTEC')
+    expect(w.notices[2].title).toBe('Haltigo Maps')
     let closed = 0,
       focused = 0
     const notification = { data: msg, close: () => closed++ }

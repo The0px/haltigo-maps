@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import type { Coord, Observation } from './types'
 import { passage, trainFix, type Timetable, type Visit } from './metro'
 import type { Ride } from './journey'
@@ -156,10 +157,10 @@ export function rideProgress(
 }
 
 export type Notice = { key: string; title: string; body: string }
-const arrivalMessage = 'Tu es à destination. Descends ici.'
+const arrivalMessage = () => tr('Tu es à destination. Descends ici.')
 function nextMessage(ride: Ride, next: Visit) {
-  const warning = next.index === ride.to.index ? 'Prépare-toi à descendre. ' : ''
-  return warning + 'Prochain arrêt, ' + next.station.name + '.'
+  const warning = next.index === ride.to.index ? tr('Prépare-toi à descendre.') + ' ' : ''
+  return warning + (tr('Prochain arrêt,') + ' ') + next.station.name + '.'
 }
 
 export function previewTime(ride: Ride, visit: Visit) {
@@ -179,10 +180,10 @@ export function previewAnnouncement(ride: Ride, visit: Visit) {
   )
     return
   const name = visit.station.name + '. '
-  if (visit.index === to.index) return name + arrivalMessage
+  if (visit.index === to.index) return name + arrivalMessage()
   const next = run.visits.find((v) => v.index > visit.index && v.index <= to.index && !v.skipped)
   if (!next) return
-  const intro = visit.index === from.index ? 'Ligne ' + run.line + '. Départ, ' : ''
+  const intro = visit.index === from.index ? tr('Ligne') + ' ' + run.line + (tr('. Départ,') + ' ') : ''
   return intro + name + nextMessage(ride, next)
 }
 
@@ -199,7 +200,7 @@ export function journeyNotice(
     return {
       key: key + ride.to.index,
       title: prefix + ride.to.station.name,
-      body: arrivalMessage,
+      body: arrivalMessage(),
     }
   if (
     next?.index === ride.to.index &&
@@ -209,7 +210,7 @@ export function journeyNotice(
     // Reuse the penultimate stop's key even if a sparse signal skipped the platform itself.
     return {
       key: key + last.index,
-      title: prefix + (current?.station.name ?? 'Arrivée proche'),
+      title: prefix + (current?.station.name ?? tr('Arrivée proche')),
       body: nextMessage(ride, ride.to),
     }
   }

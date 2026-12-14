@@ -12,11 +12,13 @@ services:
     expose:
       - "4173"
     environment:
-      MYTEC_HOST: ${MYTEC_HOST}
+      HALTIGO_HOST: ${HALTIGO_HOST:-haltigo.app}
+      HALTIGO_ALIAS: ${HALTIGO_ALIAS-haltigo.nxtaigen.com}
+      MYTEC_HOST: ${MYTEC_HOST:-}
       BMC_API_KEY: ${BMC_API_KEY}
       MAPBOX_MAP_TOKEN: ${MAPBOX_MAP_TOKEN:-}
       MAPBOX_API_TOKEN: ${MAPBOX_API_TOKEN:-}
-      MAPBOX_MAP_ORIGIN: ${MAPBOX_MAP_ORIGIN:-}
+      MAPBOX_MAP_ORIGIN: ${HALTIGO_MAP_ORIGIN-https://haltigo.app}
       APPLE_MAPS_TEAM_ID: ${APPLE_MAPS_TEAM_ID:-}
       APPLE_MAPS_KEY_ID: ${APPLE_MAPS_KEY_ID:-}
       APPLE_MAPS_KEY_BASE64: ${APPLE_MAPS_KEY_BASE64:-}

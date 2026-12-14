@@ -3,7 +3,9 @@ package com.nxtaigen.mytec
 import java.time.LocalDate
 import org.json.JSONObject
 
-data class Cue(val offset: Double, val text: String)
+data class Cue(val offset: Double, private val fallback: String, private val labels: Map<String, String> = emptyMap()) {
+    val text: String get() = labels[AppLanguages.phrases.language] ?: fallback
+}
 data class Foot(val path: Path, val duration: Int, val cues: List<Cue>) {
     fun remaining(offset: Double) = ((path.total - offset) / maxOf(1.0, path.total) * duration).toLong().coerceAtLeast(0)
 }
@@ -19,7 +21,7 @@ data class Plan(
         }
     }
 
-    val title: String get() = if (rides.isEmpty()) "Trajet à pied" else
+    val title: String get() = if (rides.isEmpty()) tr("Trajet à pied") else
         "${rides.first().first.station.name} → ${rides.last().last.station.name}"
     val journey get() = rides.joinToString(" + ") { it.line }
     val start get() = rides.firstOrNull()?.depart?.minus(before?.duration ?: 0)
@@ -33,7 +35,9 @@ data class Plan(
     companion object {
         const val MAX_MESSAGE = 480000
         private fun foot(json: JSONObject?): Foot? {
-            if (json == null) return null
+            if (json == null) {
+                return null
+            }
             val points = json.getJSONArray("path")
             require(points.length() in 2..6000)
             val path = Path(points.points())
@@ -43,10 +47,14 @@ data class Plan(
             val cues = json.getJSONArray("cues")
             require(cues.length() <= 800)
             val steps = cues.objects().map {
-                val text = it.getString("text").replace(Regex("[\\p{Cc}\\p{Cf}]"), " ").take(150)
+                fun clean(text: String) = text.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ").take(150)
+                val text = clean(it.getString("text"))
+                val labels = it.optJSONObject("labels")?.let { values ->
+                    supportedLanguages.associateWith { key -> clean(values.optString(key, text)) }
+                }.orEmpty()
                 val d = it.getDouble("at")
                 require(d in 0.0..path.total + 4)
-                Cue(d, text)
+                Cue(d, text, labels)
             }
             return Foot(path, duration, steps.sortedBy { it.offset })
         }

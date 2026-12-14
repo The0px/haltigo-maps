@@ -6,6 +6,7 @@ dist/
 .DS_Store
 coverage/
 /MyTEC.command
+/Haltigo-Maps.command
 *.log
 __pycache__/
 .gradle/

@@ -5,7 +5,7 @@ const origin = 'https://mytec.example.org'
 const entry = '/assets/index-abc.js',
   timetable = '/api/network',
   scenery = '/api/scenery?v=7'
-const files = [entry, '/metro.svg', '/assets/localSdk-cde.js']
+const files = [entry, '/haltigo.svg', '/assets/localSdk-cde.js']
 const current = 'mytec-shell-abc',
   previous = 'mytec-shell-old'
 function server() {
@@ -63,7 +63,7 @@ function server() {
   }
   runInNewContext(script, {
     self: {
-      __MYTEC: {
+      __HALTIGO: {
         entry,
         files,
         version: 'abc',
@@ -113,7 +113,7 @@ function server() {
   return { state, requests, caches, fetch, send, warm }
 }
 
-describe('Cache public MyTEC', () => {
+describe('Cache public Haltigo Maps', () => {
   test('après une visite, la page, les modules locaux et les données publiques sont disponibles sans réseau', async () => {
     const s = server()
     await s.send('install')

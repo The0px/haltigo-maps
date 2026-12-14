@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useLayoutEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight, Clock3, X } from 'lucide-react'
 import type { Map as GlMap } from 'maplibre-gl'
@@ -67,7 +68,7 @@ export function CityTour({ map, visit, step, close, open, suspended }: Props) {
       element.setAttribute('role', 'img')
       element.setAttribute(
         'aria-label',
-        entrances ? 'Entrée piétonne ' + (i + 1) : 'Arrêt TEC ' + station.name,
+        entrances ? tr('Entrée piétonne') + ' ' + (i + 1) : tr('Arrêt TEC') + ' ' + station.name,
       )
       const { Marker } = cameraTools(map)
       return new Marker({ element, anchor: 'bottom' }).setLngLat(point).addTo(map)
@@ -91,7 +92,7 @@ export function CityTour({ map, visit, step, close, open, suspended }: Props) {
     <div
       className="city-tour"
       role="region"
-      aria-label="Stations en 3D"
+      aria-label={tr('Stations en 3D')}
       ref={box}
       tabIndex={-1}
       onKeyDown={(e) => {
@@ -100,7 +101,12 @@ export function CityTour({ map, visit, step, close, open, suspended }: Props) {
         move(e.key === 'ArrowRight' ? 1 : -1)
       }}
     >
-      <button type="button" aria-label="Station précédente" disabled={!index} onClick={() => move(-1)}>
+      <button
+        type="button"
+        aria-label={tr('Station précédente')}
+        disabled={!index}
+        onClick={() => move(-1)}
+      >
         <ChevronLeft size={20} />
       </button>
       <button
@@ -108,24 +114,24 @@ export function CityTour({ map, visit, step, close, open, suspended }: Props) {
         className="visit-station"
         aria-live="polite"
         aria-atomic="true"
-        aria-label={'Voir les horaires de ' + station.name}
+        aria-label={tr('Voir les horaires de') + ' ' + station.name}
         onClick={() => open(station)}
       >
         <small>
           <Clock3 size={13} />
-          {visit.line} · Horaires
+          {visit.line} {tr('· Horaires')}
         </small>
         <strong>{station.name}</strong>
       </button>
       <button
         type="button"
-        aria-label="Station suivante"
+        aria-label={tr('Station suivante')}
         disabled={index === stops.length - 1}
         onClick={() => move(1)}
       >
         <ChevronRight size={20} />
       </button>
-      <button type="button" aria-label="Quitter les stations 3D" onClick={close}>
+      <button type="button" aria-label={tr('Quitter les stations 3D')} onClick={close}>
         <X size={18} />
       </button>
     </div>

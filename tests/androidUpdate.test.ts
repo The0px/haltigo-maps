@@ -42,11 +42,11 @@ describe('mise à jour depuis les paramètres Android', () => {
 
   test('l’installation demande une autorisation et attend la fin du suivi', () => {
     const ready = { phase: 'READY', version } as const
-    expect(display(ready)).toContain('Autoriser MyTEC')
+    expect(display(ready)).toContain('Autoriser Haltigo Maps')
     expect(display(ready)).not.toContain('Installer la mise à jour')
     const allowed = display({ ...ready, permitted: true })
     expect(allowed).toContain('Installer la mise à jour')
-    expect(allowed).not.toContain('Autoriser MyTEC')
+    expect(allowed).not.toContain('Autoriser Haltigo Maps')
     expect(allowed).not.toContain('Télécharger la mise à jour')
     for (const permitted of [true, false]) {
       const locked = display({ ...ready, permitted }, true)

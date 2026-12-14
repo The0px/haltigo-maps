@@ -1,3 +1,4 @@
+import { translator, language, type Phrase } from './i18n'
 import type { Line, Station, Walk, WalkSummary } from './types'
 import type { Timetable, Run, Visit } from './metro'
 import { localTime, plusDay, today } from './time'
@@ -229,8 +230,12 @@ export function linePath(tt: Pick<Timetable, 'tracks'>, ride: Ride) {
   return { coords: path.slice(offsets[ride.from.index], offsets[ride.to.index]), line: ride.run.line }
 }
 
-export function stepText(step: { name: string; type: string; modifier?: string }) {
-  const modifiers: Record<string, string> = {
+export function stepText(
+  step: { name: string; type: string; modifier?: string },
+  selected = language(),
+) {
+  const tr = translator(selected)
+  const modifiers: Record<string, Phrase> = {
     'slight left': 'légèrement à gauche',
     'slight right': 'légèrement à droite',
     left: 'à gauche',
@@ -240,12 +245,15 @@ export function stepText(step: { name: string; type: string; modifier?: string }
     straight: 'tout droit',
   }
   const next = step.modifier && modifiers[step.modifier]
-  const road = step.name ? ' sur ' + step.name : ''
-  if (step.type === 'arrive') return 'Tu es arrivé'
-  if (step.type === 'depart') return step.name ? 'Emprunte ' + step.name : 'Commence à marcher'
-  if (step.modifier === 'uturn') return 'Fais demi-tour' + road
-  if (step.type.includes('roundabout')) return 'Au rond-point, continue' + road
+  const name = ['les escaliers', 'de trap', 'die Treppe'].includes(step.name)
+    ? tr('les escaliers')
+    : step.name
+  const road = name ? ' ' + tr('sur {0}', name) : ''
+  if (step.type === 'arrive') return tr('Tu es arrivé')
+  if (step.type === 'depart') return name ? tr('Emprunte') + ' ' + name : tr('Commence à marcher')
+  if (step.modifier === 'uturn') return tr('Fais demi-tour') + road
+  if (step.type.includes('roundabout')) return tr('Au rond-point, continue') + road
   if (step.type === 'new name' || !next || next === 'tout droit')
-    return 'Continue' + (road || ' tout droit')
-  return 'Tourne ' + next + road
+    return tr('Continue') + (road || ' ' + tr('tout droit'))
+  return tr('Tourne {0}', tr(next)) + road
 }

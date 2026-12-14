@@ -13,13 +13,13 @@ test('seul le workflow Android de main peut annoncer un numéro plus récent', a
     const releases = new AndroidRelease(file, async () => publicKey)
     const claims = {
       iss: 'https://token.actions.githubusercontent.com',
-      aud: 'https://mytec.nxtaigen.com/api/android/0.1.2',
+      aud: 'https://haltigo.app/api/android/0.1.2',
       repository_id: '1494289446',
-      repository: 'The0px/mytec',
+      repository: 'The0px/haltigo-maps',
       repository_visibility: 'public',
       ref: 'refs/heads/main',
       event_name: 'push',
-      workflow_ref: 'The0px/mytec/.github/workflows/android.yml@refs/heads/main',
+      workflow_ref: 'The0px/haltigo-maps/.github/workflows/android.yml@refs/heads/main',
     }
     const token = async (change: Record<string, unknown> = {}, key = privateKey) =>
       'Bearer ' +
@@ -53,6 +53,12 @@ test('seul le workflow Android de main peut annoncer un numéro plus récent', a
     ).toBe(false)
     expect(readFileSync(file, 'utf8')).toBe('0.1.2')
     expect(new AndroidRelease(file).current).toEqual({ version: '0.1.2', code: 1002 })
+    expect(releases.forOrigin(true)).toEqual(releases.current)
+    expect(
+      await releases.announce('0.2.0', await token({ aud: claims.aud.replace('0.1.2', '0.2.0') })),
+    ).toBe(true)
+    expect(releases.forOrigin(true)).toEqual({ version: '0.1.7', code: 1007 })
+    expect(releases.forOrigin(false)).toEqual({ version: '0.2.0', code: 2000 })
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }

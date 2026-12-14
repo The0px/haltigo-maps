@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useState } from 'react'
 import {
   ArrowDownToLine,
@@ -29,36 +30,40 @@ import { Modal, useModal } from './Modal'
 import { ChoiceField } from './ChoiceField'
 
 function transferLabel(update: NativeUpdate) {
-  return update.percent == null ? 'Téléchargement…' : 'Téléchargement · ' + update.percent + ' %'
+  return update.percent == null
+    ? tr('Téléchargement…')
+    : tr('Téléchargement ·') + ' ' + update.percent + ' %'
 }
 
 function updateStatus(update: NativeUpdate) {
   if (update.message) return update.message
   switch (update.phase) {
     case 'CHECKING':
-      return 'Vérification des mises à jour…'
+      return tr('Vérification des mises à jour…')
     case 'DOWNLOADING':
       return transferLabel(update)
     case 'VERIFYING':
-      return 'Vérification du fichier et de sa signature…'
+      return tr('Vérification du fichier et de sa signature…')
     case 'READY':
-      return 'La version ' + update.version + ' est prête.'
+      return tr('La version') + ' ' + update.version + (' ' + tr('est prête.'))
     case 'IDLE':
       return update.version
-        ? 'La version ' + update.version + ' est disponible.'
-        : 'Vérifie si une mise à jour est disponible.'
+        ? tr('La version') + ' ' + update.version + (' ' + tr('est disponible.'))
+        : tr('Vérifie si une mise à jour est disponible.')
   }
 }
 
 function updateHint(update: NativeUpdate, tracking = false) {
-  if (update.phase === 'DOWNLOADING') return 'Tu peux fermer ce panneau pendant le téléchargement.'
+  if (update.phase === 'DOWNLOADING') return tr('Tu peux fermer ce panneau pendant le téléchargement.')
   if (update.phase === 'IDLE' && update.version)
-    return 'MyTEC vérifie le fichier et sa signature avant de proposer l’installation.'
+    return tr('Haltigo Maps vérifie le fichier et sa signature avant de proposer l’installation.')
   if (update.phase !== 'READY') return
-  if (tracking) return 'Termine ton suivi avant l’installation pour garder tes alertes de trajet.'
+  if (tracking) return tr('Termine ton suivi avant l’installation pour garder tes alertes de trajet.')
   return update.permitted
-    ? 'Confirme la mise à jour dans Android. Tes réglages seront conservés.'
-    : 'Dans les réglages Android, active « Autoriser depuis cette source » pour MyTEC, puis reviens ici.'
+    ? tr('Confirme la mise à jour dans Android. Tes réglages seront conservés.')
+    : tr(
+        'Dans les réglages Android, active « Autoriser depuis cette source » pour Haltigo Maps, puis reviens ici.',
+      )
 }
 
 export function AndroidUpdatePanel({
@@ -70,7 +75,7 @@ export function AndroidUpdatePanel({
   update?: NativeUpdate
   tracking?: boolean
 }) {
-  if (!update) return <p role="status">Lecture de la version installée…</p>
+  if (!update) return <p role="status">{tr('Lecture de la version installée…')}</p>
   const phase = update.phase
   const downloading = phase === 'DOWNLOADING'
   const verifying = phase === 'VERIFYING'
@@ -82,7 +87,9 @@ export function AndroidUpdatePanel({
 
   return (
     <div className="install-guide android-update">
-      <h3>Version installée · {installed ?? '…'}</h3>
+      <h3>
+        {tr('Version installée ·')} {installed ?? '…'}
+      </h3>
       <p role="status">{status}</p>
       {(downloading || verifying || checking) && (
         <progress aria-label={status} max={100} value={downloading ? update.percent : undefined} />
@@ -91,7 +98,7 @@ export function AndroidUpdatePanel({
       <div className="update-actions">
         {downloading && (
           <button type="button" className="soft-btn" onClick={() => android({ type: 'cancelUpdate' })}>
-            <X size={17} /> Annuler le téléchargement
+            <X size={17} /> {tr('Annuler le téléchargement')}
           </button>
         )}
         {ready && (
@@ -102,12 +109,12 @@ export function AndroidUpdatePanel({
             onClick={() => android({ type: update.permitted ? 'installUpdate' : 'allowUpdates' })}
           >
             {update.permitted ? <CircleCheck size={18} /> : <ShieldCheck size={18} />}
-            {update.permitted ? 'Installer la mise à jour' : 'Autoriser MyTEC'}
+            {update.permitted ? tr('Installer la mise à jour') : tr('Autoriser Haltigo Maps')}
           </button>
         )}
         {phase === 'IDLE' && available && (
           <button type="button" className="primary" onClick={() => android({ type: 'downloadUpdate' })}>
-            <ArrowDownToLine size={17} /> Télécharger la mise à jour
+            <ArrowDownToLine size={17} /> {tr('Télécharger la mise à jour')}
           </button>
         )}
         {(phase === 'IDLE' || ready) && (
@@ -116,7 +123,7 @@ export function AndroidUpdatePanel({
             className={available ? 'soft-btn' : 'primary'}
             onClick={() => android({ type: 'check' })}
           >
-            <RefreshCw size={17} /> Vérifier les mises à jour
+            <RefreshCw size={17} /> {tr('Vérifier les mises à jour')}
           </button>
         )}
       </div>
@@ -136,12 +143,14 @@ export function AndroidVersion() {
         {update?.phase === 'DOWNLOADING'
           ? transferLabel(update)
           : update?.version
-            ? 'MyTEC ' + update.version + (update.phase === 'READY' ? ' · Installer' : ' disponible')
-            : 'MyTEC Android' + (app?.version ? ' · ' + app.version : '')}
+            ? 'Haltigo Maps ' +
+              update.version +
+              (update.phase === 'READY' ? ' ' + tr('· Installer') : ' ' + tr('disponible'))
+            : 'Haltigo Maps Android' + (app?.version ? ' · ' + app.version : '')}
         <ChevronRight size={18} />
       </button>
       {open && (
-        <Modal title="MyTEC Android" control={modal} icon={Smartphone}>
+        <Modal title="Haltigo Maps Android" control={modal} icon={Smartphone}>
           <AndroidUpdatePanel installed={app?.version} update={update} tracking={app?.tracking} />
         </Modal>
       )}
@@ -153,22 +162,23 @@ export function AndroidPermissions() {
   const app = useAndroid()
   return (
     <div className="preference-block">
-      <h3>Suivi écran verrouillé</h3>
-      <p className="hint">{app?.promotion ?? 'Lecture des autorisations Android…'}</p>
+      <h3>{tr('Suivi écran verrouillé')}</h3>
+      <p className="hint">{app?.promotion ?? tr('Lecture des autorisations Android…')}</p>
       <button
         type="button"
         className="soft-btn"
         onClick={() => android({ type: app?.notify ? 'notifications' : 'request' })}
       >
-        <Bell size={17} /> {app?.notify ? 'Réglages des notifications' : 'Autoriser les notifications'}
+        <Bell size={17} />{' '}
+        {app?.notify ? tr('Réglages des notifications') : tr('Autoriser les notifications')}
       </button>
       {app && (!app.motion || !app.locate) && (
         <button className="soft-btn" type="button" onClick={() => android({ type: 'settings' })}>
-          <MapPin size={17} /> Position et activité
+          <MapPin size={17} /> {tr('Position et activité')}
         </button>
       )}
       <p className="hint">
-        Sur un Galaxy, vérifie aussi la Now Bar dans les réglages de l’écran de verrouillage.
+        {tr('Sur un Galaxy, vérifie aussi la Now Bar dans les réglages de l’écran de verrouillage.')}
       </p>
     </div>
   )
@@ -182,15 +192,15 @@ export function AndroidResume() {
       <button
         type="button"
         className="resume-link"
-        onClick={() => window.dispatchEvent(new Event('mytec-trip'))}
+        onClick={() => window.dispatchEvent(new Event('haltigo-trip'))}
       >
         <Navigation size={17} />
-        {app.trip?.title ?? 'Démarrage du suivi…'}
+        {app.trip?.title ?? tr('Démarrage du suivi…')}
       </button>
       <button
         type="button"
         className="icon-btn"
-        aria-label="Arrêter le suivi Android"
+        aria-label={tr('Arrêter le suivi Android')}
         onClick={() => android({ type: 'stop' })}
       >
         <X size={18} />
@@ -231,14 +241,14 @@ export function AndroidTripModal({
         })
       : []
   return (
-    <Modal title="Mon suivi" icon={trip.stage === 'WALK' ? Footprints : TramFront} control={modal}>
+    <Modal title={tr('Mon suivi')} icon={trip.stage === 'WALK' ? Footprints : TramFront} control={modal}>
       <div className="preference-block">
         <h3>{trip.title}</h3>
         <p>{trip.detail}</p>
         {trip.arrival && (
           <p>
-            Arrivée {clock(trip.arrival)}
-            {trip.deadline ? ' · Souhaitée pour ' + clock(trip.deadline) : ''}
+            {tr('Arrivée')} {clock(trip.arrival)}
+            {trip.deadline ? ' ' + tr('· Souhaitée pour') + ' ' + clock(trip.deadline) : ''}
           </p>
         )}
         <p className="hint">
@@ -265,10 +275,10 @@ export function AndroidTripModal({
         {ride && aboard && (
           <>
             <button type="button" className="soft-btn" onClick={() => modal.finish(() => resume(ride))}>
-              <TramFront size={17} /> Reprendre le suivi à bord
+              <TramFront size={17} /> {tr('Reprendre le suivi à bord')}
             </button>
             <ChoiceField<number>
-              label="Indiquer ma station"
+              label={tr('Indiquer ma station')}
               icon={MapPin}
               value={-1}
               options={ride.run.visits
@@ -278,13 +288,13 @@ export function AndroidTripModal({
               onChange={(index) => android({ type: 'correct', key: ride.run.key, index })}
             />
             <button type="button" className="soft-btn" onClick={() => android({ type: 'undo' })}>
-              <Undo2 size={17} /> Je suis encore à quai
+              <Undo2 size={17} /> {tr('Je suis encore à quai')}
             </button>
           </>
         )}
         {departures.length > 0 && (
           <ChoiceField<number>
-            label="Changer de départ"
+            label={tr('Changer de départ')}
             value={-1}
             icon={TramFront}
             options={departures.map((r, i) => ({
@@ -302,7 +312,7 @@ export function AndroidTripModal({
             close()
           }}
         >
-          <X size={17} /> Terminer le suivi
+          <X size={17} /> {tr('Terminer le suivi')}
         </button>
       </div>
     </Modal>

@@ -32,7 +32,7 @@ private val endpoints = setOf("/api/live", "/api/search", "/api/walk", "/api/map
 
 private fun Uri.secureHost() = if (scheme == "https" && userInfo == null && (port == -1 || port == 443))
     host?.lowercase() else null
-private fun Uri.mytec() = secureHost() == ORIGIN.removePrefix("https://")
+private fun Uri.haltigo() = secureHost() == ORIGIN.removePrefix("https://")
 
 // Both documents own their touch gestures. Only the map, never the surrounding
 // interface, scales when the user pinches. Keep the system font scale intact.
@@ -53,12 +53,14 @@ private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not Fou
 class Frontend(private val activity: MainActivity, private val parent: FrameLayout) {
     private var web: WebView? = null
     private var connection: WebConnection? = null
+    @Volatile private var migration: ProfileMigration? = null
     private var plans: WebView? = null
     private var reply: JavaScriptReplyProxy? = null
     private var paused = false
     private val repo = activity.repo
 
     private fun local(request: WebResourceRequest): WebResourceResponse? {
+        migration?.asset(request)?.let { return it }
         val url = request.url
         val path = url.encodedPath ?: return missing()
         if (request.isForMainFrame) {
@@ -68,7 +70,7 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         val host = url.secureHost()
         if (request.method == "GET" && (host == TILES || host == "api.mapbox.com")) return null
         if (request.method == "POST" && host == "events.mapbox.com" && path == "/events/v2") return null
-        if (!url.mytec()) return missing()
+        if (!url.haltigo()) return missing()
         if (path in endpoints) return null
         if (request.method != "GET") return missing()
         if (path == "/api/network") {
@@ -109,8 +111,8 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
             setAcceptThirdPartyCookies(view, false)
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(view, "MyTECNative", setOf(ORIGIN)) { sender, message, origin, main, proxy ->
-                if (!main || !origin.mytec() || sender !== web || sender.url != ENTRY || !sender.isShown ||
+            WebViewCompat.addWebMessageListener(view, "HaltigoNative", setOf(ORIGIN)) { sender, message, origin, main, proxy ->
+                if (!main || !origin.haltigo() || sender !== web || sender.url != ENTRY || !sender.isShown ||
                     message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
                 val raw = message.data ?: return@addWebMessageListener
                 if (raw.length !in 2..Plan.MAX_MESSAGE) return@addWebMessageListener
@@ -120,7 +122,7 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
                     activity.publish(true)
                 } else if (reply != null && !paused) activity.handle(command, raw)
             }
-        } else activity.toast("Actualise Android System WebView pour le suivi écran verrouillé.")
+        } else activity.toast(tr("Actualise Android System WebView pour le suivi écran verrouillé."))
 
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
@@ -146,7 +148,7 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         }
         view.webChromeClient = object : WebChromeClient() {
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
-                if (!origin.toUri().mytec() || !view.isShown || view !== web || view.url != ENTRY) {
+                if (!origin.toUri().haltigo() || !view.isShown || view !== web || view.url != ENTRY) {
                     callback.invoke(origin, false, false)
                     return
                 }
@@ -156,7 +158,12 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
             }
         }
         connection = WebConnection(view)
-        view.loadUrl(ENTRY)
+        val transfer = ProfileMigration(view) {
+            migration = null
+            if (web === view) view.loadUrl(ENTRY)
+        }
+        migration = transfer
+        transfer.start()
     }
 
     // Keep the vendor map in a different renderer document. It has neither
@@ -182,7 +189,7 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
             private fun fail() {
                 if (view === plans) {
                     closePlans()
-                    activity.toast("Le plan d’accès est indisponible. Tes horaires restent accessibles.")
+                    activity.toast(tr("Le plan d’accès est indisponible. Tes horaires restent accessibles."))
                 }
             }
 
@@ -252,6 +259,8 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         reply = null
         closePlans()
         val view = web ?: return
+        migration?.cancel()
+        migration = null
         connection?.close()
         connection = null
         resume()

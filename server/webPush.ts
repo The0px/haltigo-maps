@@ -63,7 +63,7 @@ export function webPushSender(
       const details = generateRequestDetails(target, JSON.stringify(message), {
         TTL: ttl,
         urgency: 'high',
-        topic: message.test ? 'mytec-test' : 'mytec-stop',
+        topic: message.test ? 'haltigo-test' : 'haltigo-stop',
         contentEncoding: 'aes128gcm',
         vapidDetails: { subject: origin, ...keys },
       })

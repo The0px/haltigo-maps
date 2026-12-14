@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { bearing, clamp, distance, mix, turnAngle } from './geo'
 import { pavementRoute, type Sides, type Stretch } from './pavements'
 import { paceAdjustment } from './walking'
@@ -110,7 +111,7 @@ function directions(start: Coord, hops: Hop[], origin: Coord, target: Coord, pac
     const turn = turnAngle(heading, next)
     const angle = Math.abs(turn)
     const prev = steps.at(-1)
-    const name = road.kind === 'steps' && !road.name ? 'les escaliers' : road.name
+    const name = road.kind === 'steps' && !road.name ? tr('les escaliers') : road.name
     if (!prev || prev.name !== name || (angle >= 48 && prev.distance > 3)) {
       const side = turn > 0 ? 'right' : 'left'
       const modifier =

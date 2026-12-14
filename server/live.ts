@@ -66,8 +66,9 @@ function numberValue(value?: Numeric) {
   const num = typeof value === 'object' ? (value.low >>> 0) + value.high * 4294967296 : Number(value)
   return Number.isFinite(num) ? num : undefined
 }
-const translate = (t?: Translation) =>
-  t?.translation?.find((v) => v.language?.startsWith('fr'))?.text || t?.translation?.[0]?.text || ''
+const translated = (value: Translation | undefined, code: string) =>
+  value?.translation?.find((v) => v.language?.toLowerCase().split(/[-_]/)[0] === code)?.text
+const translate = (t?: Translation) => translated(t, 'fr') || t?.translation?.[0]?.text || ''
 const date = (d?: string) => (d ? isoDay(d) : undefined)
 const distinct = (a: string[]) => [...new Set(a)].sort()
 
@@ -201,12 +202,18 @@ export function createDecoder(network: Network) {
           end: numberValue(p.end),
         })),
       }
+      for (const code of ['nl', 'de'] as const) {
+        const title = translated(a.headerText, code)
+        const detail = translated(a.descriptionText, code)
+        if (title || detail) (item.translations ??= {})[code] = { title, detail }
+      }
       const key = JSON.stringify([
         item.lines,
         item.stations,
         item.trips,
         item.title,
         item.detail,
+        item.translations,
         item.periods,
       ])
       items.set(key, item)

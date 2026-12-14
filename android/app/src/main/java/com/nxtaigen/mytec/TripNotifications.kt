@@ -22,20 +22,20 @@ private const val ARRIVAL = "arrival"
 
 fun Context.promotionStatus(): String {
     val manager = getSystemService(NotificationManager::class.java)
-    if (!canNotify() || !manager.areNotificationsEnabled()) return "Les notifications sont désactivées."
+    if (!canNotify() || !manager.areNotificationsEnabled()) return tr("Les notifications sont désactivées.")
     if (manager.getNotificationChannel(TRACKING)?.importance == NotificationManager.IMPORTANCE_NONE)
-        return "Le canal de suivi est désactivé."
-    if (Build.VERSION.SDK_INT < 36) return "Notification de trajet classique · Android 16 requis pour les mises à jour en direct."
+        return tr("Le canal de suivi est désactivé.")
+    if (Build.VERSION.SDK_INT < 36) return tr("Notification de trajet classique · Android 16 requis pour les mises à jour en direct.")
     return runCatching {
-        if (!manager.canPostPromotedNotifications()) return "Mise en avant non autorisée. Ouvre les paramètres de notification."
+        if (!manager.canPostPromotedNotifications()) return tr("Mise en avant non autorisée. Ouvre les paramètres de notification.")
         val active = manager.activeNotifications.firstOrNull { it.id == TRACKING_ID }
         when {
-            active == null -> "Mise en avant autorisée. Vérification pendant le trajet."
+            active == null -> tr("Mise en avant autorisée. Vérification pendant le trajet.")
             active.notification.flags and Notification.FLAG_PROMOTED_ONGOING != 0 ->
-                "Android a mis en avant la notification de ce trajet."
-            else -> "Android affiche actuellement la notification classique."
+                tr("Android a mis en avant la notification de ce trajet.")
+            else -> tr("Android affiche actuellement la notification classique.")
         }
-    }.getOrDefault("Mise en avant gérée par ton téléphone.")
+    }.getOrDefault(tr("Mise en avant gérée par ton téléphone."))
 }
 
 fun Context.notificationSettings(): Intent {
@@ -54,15 +54,17 @@ class TripNotifications(private val context: Context, private val session: Long)
     private val green = Color.rgb(0, 105, 87)
     private var last: List<Any?>? = null
 
-    init {
-        val travel = NotificationChannel(TRACKING, "Suivi du trajet", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "Progression et prochain arrêt pendant le guidage"
+    init { refreshChannels() }
+
+    fun refreshChannels() {
+        val travel = NotificationChannel(TRACKING, tr("Suivi du trajet"), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = tr("Progression et prochain arrêt pendant le guidage")
             setSound(null, null)
             enableVibration(false)
             setShowBadge(false)
         }
-        val every = NotificationChannel(STOPS, "Passage à chaque arrêt", NotificationManager.IMPORTANCE_DEFAULT)
-        val arrive = NotificationChannel(ARRIVAL, "Descente et correspondance", NotificationManager.IMPORTANCE_HIGH)
+        val every = NotificationChannel(STOPS, tr("Passage à chaque arrêt"), NotificationManager.IMPORTANCE_DEFAULT)
+        val arrive = NotificationChannel(ARRIVAL, tr("Descente et correspondance"), NotificationManager.IMPORTANCE_HIGH)
         manager.createNotificationChannels(listOf(travel, every, arrive))
     }
 
@@ -96,7 +98,7 @@ class TripNotifications(private val context: Context, private val session: Long)
         }
         if (frame.action != null) builder.addAction(R.drawable.ic_check, frame.action,
             command(NavigationService.CONFIRM, 50 + frame.stage.ordinal, frame.stage))
-        builder.addAction(R.drawable.ic_stop, "Arrêter", command(NavigationService.STOP, 40, frame.stage))
+        builder.addAction(R.drawable.ic_stop, tr("Arrêter"), command(NavigationService.STOP, 40, frame.stage))
         return builder.build()
     }
 

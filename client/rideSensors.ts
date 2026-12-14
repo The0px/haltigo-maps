@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 
 type Phase = 'moving' | 'quiet' | 'uncertain'
@@ -196,26 +197,26 @@ export function useRideSensors(key: string | undefined, preferred: boolean) {
   }
   const reading = key && active && status === 'active' ? latest.current : undefined
   const detail = !api
-    ? 'Capteurs indisponibles dans ce navigateur.'
+    ? tr('Capteurs indisponibles dans ce navigateur.')
     : !enabled
-      ? 'Utiliser les mouvements du téléphone en cas de perte de signal.'
+      ? tr('Utiliser les mouvements du téléphone en cas de perte de signal.')
       : status === 'asking'
-        ? 'Autorisation en attente…'
+        ? tr('Autorisation en attente…')
         : status === 'denied'
-          ? 'Accès refusé. Vérifie les autorisations du site puis réessaie.'
+          ? tr('Accès refusé. Vérifie les autorisations du site puis réessaie.')
           : needsTap
-            ? 'Touche pour autoriser les capteurs de mouvement.'
+            ? tr('Touche pour autoriser les capteurs de mouvement.')
             : status === 'unavailable'
-              ? 'Aucune mesure reçue. Touche pour réessayer.'
+              ? tr('Aucune mesure reçue. Touche pour réessayer.')
               : status === 'hidden'
-                ? 'Capteurs en pause.'
+                ? tr('Capteurs en pause.')
                 : !reading
-                  ? 'Recherche des capteurs…'
+                  ? tr('Recherche des capteurs…')
                   : reading.phase === 'moving'
-                    ? 'Mouvement détecté · calcul sur ce téléphone.'
+                    ? tr('Mouvement détecté · calcul sur ce téléphone.')
                     : reading.phase === 'quiet'
-                      ? 'Peu de vibrations · calcul sur ce téléphone.'
-                      : 'Capteurs actifs · analyse du mouvement.'
+                      ? tr('Peu de vibrations · calcul sur ce téléphone.')
+                      : tr('Capteurs actifs · analyse du mouvement.')
   const control: SensorControl = {
     active,
     detail,

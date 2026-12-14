@@ -1,6 +1,6 @@
 // Vite injects only the URLs emitted by this build. Development and older
 // browsers without Cache Storage keep the push and recovery handlers.
-const build = self.__MYTEC
+const build = self.__HALTIGO
 const shellPrefix = 'mytec-shell-'
 const shell = shellPrefix + build?.version
 const publicData = 'mytec-network-v1'
@@ -54,14 +54,25 @@ async function read(cache, key) {
   }
 }
 
+function language(preferred) {
+  const choices = [preferred, ...(self.navigator?.languages ?? [])]
+  return (
+    choices
+      .map((tag) => tag?.split?.(/[-_]/)[0]?.toLowerCase())
+      .find((id) => ['fr', 'nl', 'de'].includes(id)) ?? 'fr'
+  )
+}
 function disconnected() {
+  const code = language()
+  const labels = build?.recovery?.[code]
+  const title = labels?.title ?? 'Haltigo Maps hors connexion'
   return new Response(
-    `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>MyTEC hors connexion</title><style>
+    `<!doctype html><html lang="${code}-BE"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>${title}</title><style>
     body{margin:0;display:grid;place-items:center;min-height:100dvh;color:#17191e;font:16px/1.5 system-ui;text-align:center}
     main{max-width:23em;padding:1.5em}h1{font-size:24px;letter-spacing:-.04em}
     a{display:inline-block;background:#ffce28;color:inherit;text-decoration:none;padding:12px 26px;border-radius:16px;font-weight:650}
-    </style><main><h1>MyTEC hors connexion</h1><p>Reconnecte-toi à Internet pour retrouver le direct et les alertes.</p><a href="/">Réessayer</a></main></html>`,
+    </style><main><h1>${title}</h1><p>${labels?.body ?? 'Reconnecte-toi à Internet pour retrouver le direct et les alertes.'}</p><a href="/">${labels?.retry ?? 'Réessayer'}</a></main></html>`,
     {
       status: 503,
       headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
@@ -224,14 +235,18 @@ self.addEventListener('push', (event) => {
     /* use a visible fallback */
   }
   const test = payload?.test === true
+  const code = language(payload?.language)
   event.waitUntil(
-    self.registration.showNotification(payload?.title || 'MyTEC', {
-      body: payload?.body || 'Ouvre MyTEC pour consulter ton trajet.',
+    self.registration.showNotification(payload?.title || 'Haltigo Maps', {
+      body:
+        payload?.body ||
+        build?.recovery?.[code]?.trip ||
+        'Ouvre Haltigo Maps pour consulter ton trajet.',
       icon: '/icon-192.png',
       badge: '/badge.png',
-      tag: test ? 'mytec-test' : 'mytec-stop',
+      tag: test ? 'haltigo-test' : 'haltigo-stop',
       renotify: true,
-      lang: 'fr-BE',
+      lang: code + '-BE',
       vibrate: payload?.arrival ? [300, 150, 300] : [160],
     }),
   )

@@ -73,7 +73,7 @@ describe('Délai du fond de carte', () => {
 
 function stage() {
   const document = Object.assign(new EventTarget(), { hidden: false })
-  const listeners = new Set<() => void>()
+  const listeners = new Map<string, () => void>()
   const frames = new Map<number, FrameRequestCallback>()
   let count = 0
   const scene = {
@@ -86,8 +86,9 @@ function stage() {
     loaded: new Set<string>(),
   }
   const map = {
-    on: (_: string, fn: () => void) => listeners.add(fn),
-    off: (_: string, fn: () => void) => listeners.delete(fn),
+    on: (event: string, fn: () => void) => listeners.set(event, fn),
+    off: (event: string) => listeners.delete(event),
+    loaded: () => scene.tiles,
     getSource: (id: string) => scene.sources.has(id),
     isSourceLoaded: (id: string) => {
       if (!scene.sources.has(id)) throw Error('Missing source')
@@ -110,7 +111,8 @@ function stage() {
       cancelAnimationFrame: (id) => frames.delete(id),
     },
   )
-  const idle = () => listeners.forEach((fn) => fn())
+  const idle = () => listeners.get('idle')?.()
+  const render = () => listeners.get('render')?.()
   const paint = () => {
     const pending = [...frames.values()]
     frames.clear()
@@ -125,7 +127,7 @@ function stage() {
     scene.loaded.add('base').add('rails')
     scene.tiles = scene.overlays = true
   }
-  return { scene, frames, listeners, idle, paint, visibility, ready, stop }
+  return { scene, frames, listeners, idle, render, paint, visibility, ready, stop }
 }
 
 describe('Première image de la carte', () => {
@@ -180,6 +182,24 @@ describe('Première image de la carte', () => {
     idle()
     paint()
     expect(scene.opened).toBe(1)
+  })
+  test('un téléphone peut terminer le rendu local sans émettre idle', () => {
+    const { scene, ready, render, paint, listeners } = stage()
+    ready()
+    scene.overlays = false
+    render()
+    paint()
+    scene.overlays = true
+    scene.tiles = false
+    render()
+    paint()
+    expect(scene.opened).toBe(0)
+    ready()
+    render()
+    expect(scene.opened).toBe(0)
+    paint()
+    expect(scene.opened).toBe(1)
+    expect(listeners.size).toBe(0)
   })
   test('un départ anticipé annule les rappels même avec un rendu en attente', () => {
     const { scene, ready, idle, paint, visibility, stop, frames, listeners } = stage()

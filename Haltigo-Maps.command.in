@@ -5,20 +5,20 @@ export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export PORT=4173
 url="http://127.0.0.1:$PORT/"
 
-mytec_is_running() {
+haltigo_is_running() {
   /usr/bin/curl --noproxy '*' --max-time 2 --silent --fail "$url" |
-    /usr/bin/grep -Fq '<title>MyTEC · Métro de Charleroi</title>'
+    /usr/bin/grep -Fq '<title>Haltigo Maps · Métro de Charleroi</title>'
 }
 
-mytec_open() {
-  if [[ "${MYTEC_NO_OPEN:-}" != 1 ]]; then
+haltigo_open() {
+  if [[ "${HALTIGO_NO_OPEN:-${MYTEC_NO_OPEN:-}}" != 1 ]]; then
     /usr/bin/open -a "Google Chrome" "$url" || /usr/bin/open "$url"
   fi
 }
 
-if mytec_is_running; then
-  print "MyTEC est déjà ouvert sur $url"
-  mytec_open
+if haltigo_is_running; then
+  print "Haltigo Maps est déjà ouvert sur $url"
+  haltigo_open
   exit 0
 fi
 
@@ -31,11 +31,11 @@ if [[ ! -x node_modules/.bin/vite || ! -f node_modules/web-push/package.json ]];
   bun install --frozen-lockfile
 fi
 bun run build
-print "Garde cette fenêtre ouverte pendant le trajet. Utilise Ctrl + C pour arrêter MyTEC."
+print "Garde cette fenêtre ouverte pendant le trajet. Utilise Ctrl + C pour arrêter Haltigo Maps."
 (
   for attempt in {1..40}; do
-    if mytec_is_running; then
-      mytec_open
+    if haltigo_is_running; then
+      haltigo_open
       break
     fi
     sleep 0.25

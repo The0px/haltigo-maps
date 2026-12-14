@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Fix } from '../../shared/tracking'
 import type { Place, Walk, WalkingPace } from '../../shared/types'
@@ -53,7 +54,7 @@ export function useWalkPath(
       })
       .catch((e: unknown) => {
         if (!controller.signal.aborted)
-          setFailure(e instanceof Error ? e.message : 'Chemin indisponible.')
+          setFailure(e instanceof Error ? e.message : tr('Chemin indisponible.'))
       })
     return () => controller.abort()
   }, [origin, plan.target, pace, lastLeg])
@@ -78,16 +79,16 @@ export function useWalkPosition(course: WalkCourse, measured: number | undefined
 }
 
 // In the installed Android app the Back gesture should close guidance
-// before leaving MyTEC. Never put a location or an address in history.
+// before leaving Haltigo Maps. Never put a location or an address in history.
 export function useWalkBack(cancel: () => void) {
   const latest = useRef(cancel)
   useLayoutEffect(() => {
     latest.current = cancel
   }, [cancel])
   useEffect(() => {
-    const key = 'mytec-walk-' + performance.now()
+    const key = 'haltigo-walk-' + performance.now()
     try {
-      window.history.pushState({ mytecWalk: key }, '')
+      window.history.pushState({ haltigoWalk: key }, '')
     } catch {
       return
     }
@@ -95,7 +96,7 @@ export function useWalkBack(cancel: () => void) {
     window.addEventListener('popstate', back)
     return () => {
       window.removeEventListener('popstate', back)
-      if (window.history.state?.mytecWalk === key) window.history.back()
+      if (window.history.state?.haltigoWalk === key) window.history.back()
     }
   }, [])
 }

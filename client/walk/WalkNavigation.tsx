@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useMemo, useRef, useState } from 'react'
 import {
   CircleCheck,
@@ -126,17 +127,20 @@ export function WalkNavigation({
   const retryNeeded = !!gpsError || progress?.source === 'stale' || (offRoute && !!error)
   const gap =
     (walk.endGap ?? 0) > 30 && cue.end
-      ? 'Le chemin finit à ' + meters(walk.endGap!) + ' du point choisi. Vérifie l’accès sur place.'
+      ? tr('Le chemin finit à') +
+        ' ' +
+        meters(walk.endGap!) +
+        (' ' + tr('du point choisi. Vérifie l’accès sur place.'))
       : (walk.startGap ?? 0) > 30 && position < 8 && !done
-        ? 'Le chemin commence à ' + meters(walk.startGap!) + ' du point de départ.'
+        ? tr('Le chemin commence à') + ' ' + meters(walk.startGap!) + (' ' + tr('du point de départ.'))
         : ''
   const timingWarning =
     live && ready && plan.arriveBy != null && eta > plan.arriveBy
-      ? 'Arrivée prévue avec ' + arrivalMargin(plan.arriveBy - eta).toLocaleLowerCase('fr-BE') + '.'
+      ? tr('Arrivée estimée') + ' · ' + arrivalMargin(plan.arriveBy - eta)
       : !live && leg === 'direct' && plan.arriveBy != null && plan.start < now
-        ? 'L’heure de départ pour arriver à temps est dépassée.'
+        ? tr('L’heure de départ pour arriver à temps est dépassée.')
         : live && ready && plan.connection && !connection && !access.loading && !error
-          ? 'Aucun départ accessible pour ce trajet. Consulte les horaires à la station.'
+          ? tr('Aucun départ accessible pour ce trajet. Consulte les horaires à la station.')
           : ''
   const later = walk.steps[cue.index + 2]
   const message =
@@ -144,15 +148,15 @@ export function WalkNavigation({
     (ready && gap) ||
     timingWarning ||
     (failure === 'failed'
-      ? 'Vue 3D indisponible. Guidage sur le plan.'
+      ? tr('Vue 3D indisponible. Guidage sur le plan.')
       : failure
-        ? 'Rétablissement de la vue 3D…'
+        ? tr('Rétablissement de la vue 3D…')
         : '')
   const preview = !live
-  const exitLabel = preview ? 'Fermer l’aperçu à pied' : 'Arrêter la navigation à pied'
+  const exitLabel = preview ? tr('Fermer l’aperçu à pied') : tr('Arrêter la navigation à pied')
   return (
     <Modal
-      title={'Navigation à pied vers ' + to}
+      title={tr('Navigation à pied vers') + ' ' + to}
       icon={Footprints}
       className="walking-view"
       control={control}
@@ -184,12 +188,12 @@ export function WalkNavigation({
             <div className="walking-instruction" role="status">
               {warning ? (
                 <>
-                  <h2>{offRoute ? 'Nouveau chemin' : 'Localisation'}</h2>
+                  <h2>{offRoute ? tr('Nouveau chemin') : tr('Localisation')}</h2>
                   <span>{warning}</span>
                   {retryNeeded && (
                     <button className="walking-retry" onClick={retryAction}>
                       <RotateCcw size={15} />
-                      Réessayer
+                      {tr('Réessayer')}
                     </button>
                   )}
                 </>
@@ -197,20 +201,20 @@ export function WalkNavigation({
                 <>
                   <h2>
                     {(walk.endGap ?? 0) > 30
-                      ? 'Fin du chemin'
+                      ? tr('Fin du chemin')
                       : preview
-                        ? 'Fin de l’aperçu'
-                        : 'À proximité'}
+                        ? tr('Fin de l’aperçu')
+                        : tr('À proximité')}
                   </h2>
                   <span>
                     {to}
-                    {live && leg === 'toStation' && !gap ? ' · Vérifie le quai' : ''}
+                    {live && leg === 'toStation' && !gap ? ' ' + tr('· Vérifie le quai') : ''}
                   </span>
                 </>
               ) : (
                 <>
                   <div>
-                    <h2 aria-live="off">{cue.untilTurn < 4 ? 'Ici' : meters(cue.untilTurn)}</h2>
+                    <h2 aria-live="off">{cue.untilTurn < 4 ? tr('Ici') : meters(cue.untilTurn)}</h2>
                     <strong>{cue.manoeuvre}</strong>
                   </div>
                   {cue.street && <span>{cue.street}</span>}
@@ -242,7 +246,8 @@ export function WalkNavigation({
             cue.next &&
             cue.next.distance < 160 && (
               <div className="walking-after">
-                Puis <DirectionIcon size={17} step={later} /> dans {meters(cue.next.distance)}
+                {tr('Puis')} <DirectionIcon size={17} step={later} /> {tr('dans')}{' '}
+                {meters(cue.next.distance)}
               </div>
             )
           )}
@@ -252,12 +257,12 @@ export function WalkNavigation({
             {preview ? (
               <>
                 <Footprints size={15} />
-                Aperçu
+                {tr('Aperçu')}
               </>
             ) : (
               <>
                 <LocateFixed size={15} />
-                {gps ? 'GPS ± ' + gps.accuracy + ' m' : 'GPS en pause'}
+                {gps ? 'GPS ± ' + gps.accuracy + ' m' : tr('GPS en pause')}
               </>
             )}
           </div>
@@ -267,8 +272,10 @@ export function WalkNavigation({
               <button
                 type="button"
                 aria-pressed={voice.enabled}
-                aria-label={voice.enabled ? 'Couper le guidage vocal' : 'Activer le guidage vocal'}
-                title={voice.enabled ? 'Couper le guidage vocal' : 'Activer le guidage vocal'}
+                aria-label={
+                  voice.enabled ? tr('Couper le guidage vocal') : tr('Activer le guidage vocal')
+                }
+                title={voice.enabled ? tr('Couper le guidage vocal') : tr('Activer le guidage vocal')}
                 onClick={voice.toggle}
               >
                 {voice.enabled ? <Volume2 size={21} /> : <VolumeX size={21} />}
@@ -276,8 +283,8 @@ export function WalkNavigation({
             )}
             {map && !failure && !gapAtStart && (
               <button
-                aria-label="Revenir à la première personne"
-                title="Vue à la première personne"
+                aria-label={tr('Revenir à la première personne')}
+                title={tr('Vue à la première personne')}
                 onClick={() => setDisplay('street')}
               >
                 <ScanEye size={22} />
@@ -285,8 +292,8 @@ export function WalkNavigation({
             )}
             {map && !gapAtStart && (
               <button
-                aria-label={following ? 'Voir tout le parcours' : 'Suivre la marche sur le plan'}
-                title={following ? 'Voir tout le parcours' : 'Suivre la marche sur le plan'}
+                aria-label={following ? tr('Voir tout le parcours') : tr('Suivre la marche sur le plan')}
+                title={following ? tr('Voir tout le parcours') : tr('Suivre la marche sur le plan')}
                 onClick={() => setDisplay(following ? 'overview' : 'follow')}
               >
                 {following ? <Maximize2 size={20} /> : <Navigation size={21} />}
@@ -297,10 +304,10 @@ export function WalkNavigation({
             !map && (
               <button
                 className="walking-expand"
-                aria-label="Agrandir le plan"
+                aria-label={tr('Agrandir le plan')}
                 onClick={() => setDisplay('follow')}
               >
-                <Maximize2 size={16} /> Plan
+                <Maximize2 size={16} /> {tr('Plan')}
               </button>
             )
           ) : map ? (
@@ -308,7 +315,7 @@ export function WalkNavigation({
               className="walking-overview"
               data-follow={following || undefined}
               role="img"
-              aria-label={'Plan du chemin à pied vers ' + to}
+              aria-label={tr('Plan du chemin à pied vers') + ' ' + to}
             >
               <WalkMap
                 course={course}
@@ -324,8 +331,8 @@ export function WalkNavigation({
           ) : (
             <button
               className="walking-inset"
-              aria-label="Agrandir le plan"
-              title="Suivre la marche sur le plan"
+              aria-label={tr('Agrandir le plan')}
+              title={tr('Suivre la marche sur le plan')}
               onClick={() => setDisplay('follow')}
             >
               <WalkMap
@@ -354,13 +361,13 @@ export function WalkNavigation({
               <>
                 {map
                   ? walk.source === 'local'
-                    ? 'MyTEC'
+                    ? 'Haltigo Maps'
                     : walk.source === 'mapbox'
                       ? 'Mapbox'
                       : 'OSRM'
                   : partial
-                    ? 'Décor partiel'
-                    : 'Reconstitution 3D'}{' '}
+                    ? tr('Décor partiel')
+                    : tr('Reconstitution 3D')}{' '}
                 · <CityCredits cab={!map} />
               </>
             )}
@@ -371,12 +378,14 @@ export function WalkNavigation({
             )}
             <div className="walking-summary">
               <div className="walking-metrics">
-                <strong>{!ready ? 'Trajet prévu' : done ? 'Arrivée' : duration(cue.duration)}</strong>
+                <strong>
+                  {!ready ? tr('Trajet prévu') : done ? tr('Arrivée') : duration(cue.duration)}
+                </strong>
                 <span>{meters(ready ? cue.remaining : total)}</span>
                 {ready && (
                   <time
-                    title="Arrivée estimée"
-                    aria-label={'Arrivée estimée à ' + clock(arrivalMinute(eta))}
+                    title={tr('Arrivée estimée')}
+                    aria-label={tr('Arrivée estimée à') + ' ' + clock(arrivalMinute(eta))}
                   >
                     {clock(arrivalMinute(eta))}
                   </time>
@@ -386,10 +395,10 @@ export function WalkNavigation({
                 <button
                   className="walking-start"
                   onClick={start}
-                  aria-label="Démarrer la marche avec le GPS"
+                  aria-label={tr('Démarrer la marche avec le GPS')}
                 >
                   <Navigation size={17} />
-                  Guidage GPS
+                  {tr('Guidage GPS')}
                 </button>
               ) : leg === 'toStation' ? (
                 <button
@@ -399,7 +408,7 @@ export function WalkNavigation({
                     control.cancel()
                   }}
                 >
-                  {done ? 'Départs' : 'Mon trajet'}
+                  {done ? tr('Départs') : tr('Mon trajet')}
                 </button>
               ) : null}
               <div className="walking-goal">
@@ -414,8 +423,8 @@ export function WalkNavigation({
                 {plan.arriveBy != null && (
                   <span>
                     {preview && leg === 'direct'
-                      ? 'Pars à ' + clock(plan.start)
-                      : 'Avant ' + clock(plan.arriveBy)}
+                      ? tr('Pars à') + ' ' + clock(plan.start)
+                      : tr('Avant') + ' ' + clock(plan.arriveBy)}
                   </span>
                 )}
               </div>
@@ -427,10 +436,10 @@ export function WalkNavigation({
                   className="walking-play"
                   aria-label={
                     player.playing
-                      ? 'Mettre en pause'
+                      ? tr('Mettre en pause')
                       : done
-                        ? 'Rejouer le parcours'
-                        : 'Lire l’aperçu à pied'
+                        ? tr('Rejouer le parcours')
+                        : tr('Lire l’aperçu à pied')
                   }
                   onClick={player.play}
                 >
@@ -444,7 +453,7 @@ export function WalkNavigation({
                 </button>
                 <button
                   type="button"
-                  aria-label="Étape précédente"
+                  aria-label={tr('Étape précédente')}
                   disabled={position < 0.1}
                   onClick={() => player.seek(nextStep(course, position, true))}
                 >
@@ -456,13 +465,13 @@ export function WalkNavigation({
                   max={total}
                   value={position}
                   step="any"
-                  aria-label="Position sur le parcours"
-                  aria-valuetext={meters(position) + ' sur ' + meters(total)}
+                  aria-label={tr('Position sur le parcours')}
+                  aria-valuetext={meters(position) + ' ' + tr('sur') + ' ' + meters(total)}
                   onChange={(e) => player.seek(e.currentTarget.valueAsNumber)}
                 />
                 <button
                   type="button"
-                  aria-label="Étape suivante"
+                  aria-label={tr('Étape suivante')}
                   disabled={done}
                   onClick={() => player.seek(nextStep(course, position))}
                 >
@@ -471,7 +480,7 @@ export function WalkNavigation({
                 <button
                   type="button"
                   className="walking-speed"
-                  aria-label={'Vitesse de l’aperçu, fois ' + player.rate}
+                  aria-label={tr('Vitesse de l’aperçu, fois') + ' ' + player.rate}
                   onClick={player.speed}
                 >
                   ×{player.rate}

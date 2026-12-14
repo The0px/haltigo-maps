@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { distance } from '../shared/geo'
 import { connections, type Access, type Journey } from '../shared/journey'
@@ -38,7 +39,7 @@ export function walkingAccess(
     }
   if (same && reading.source !== 'off-route') return previous
 }
-const message = (err: unknown) => (err instanceof Error ? err.message : 'Aucun chemin trouvé.')
+const message = (err: unknown) => (err instanceof Error ? err.message : tr('Aucun chemin trouvé.'))
 export async function access(
   tt: Timetable,
   place: Place,
@@ -53,7 +54,7 @@ export async function access(
   if (!fixed && exact && (!line || exact.lines.includes(line)))
     return [{ station: exact, duration: 0, distance: 0 }]
   const all = fixed ? [fixed] : tt.closest(place.coord, line, mode === 'from')
-  if (!all.length) throw new Error('Aucune station disponible sur cette ligne.')
+  if (!all.length) throw new Error(tr('Aucune station disponible sur cette ligne.'))
   const nearest = distance(place.coord, all[0].coord)
   if (
     distance(place.coord, stationReference(all[0], place.coord)) < 19 &&
@@ -74,7 +75,7 @@ export async function access(
   const candidates = result
     .flatMap((leg, i) => (leg ? [{ station: stops[i], ...leg }] : []))
     .sort((a, b) => a.duration - b.duration)
-  if (!candidates.length) throw new Error('Aucune station accessible à pied depuis ce point.')
+  if (!candidates.length) throw new Error(tr('Aucune station accessible à pied depuis ce point.'))
   return candidates.filter((c) => c.duration <= candidates[0].duration + 1200)
 }
 export async function route(
@@ -157,7 +158,7 @@ export function useRoutes(
       (destination && distance(origin.coord, destination.coord) < 4)
     ) {
       setPair(empty)
-      setError('Ton arrivée et ton départ coïncident. Sélectionne une autre adresse.')
+      setError(tr('Ton arrivée et ton départ coïncident. Sélectionne une autre adresse.'))
       return
     }
     Promise.all([
@@ -245,13 +246,13 @@ export function useRoutes(
         })
       const missing =
         toStation.status === 'rejected' && fromStation.status === 'rejected'
-          ? 'Les deux chemins à pied sont indisponibles'
+          ? tr('Les deux chemins à pied sont indisponibles')
           : toStation.status === 'rejected'
-            ? 'Le chemin à pied vers la station est indisponible'
+            ? tr('Le chemin à pied vers la station est indisponible')
             : fromStation.status === 'rejected'
-              ? 'Le chemin à pied depuis la station est indisponible'
+              ? tr('Le chemin à pied depuis la station est indisponible')
               : ''
-      setDetailError(missing ? missing + '. Les durées de marche sont incluses.' : '')
+      setDetailError(missing ? missing + tr('. Les durées de marche sont incluses.') : '')
     })
     return () => c.abort()
   }, [enabled, key, startWalk, endWalk, version])

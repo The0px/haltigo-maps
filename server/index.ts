@@ -1,3 +1,4 @@
+import { isLanguage } from '../shared/i18n'
 import { gunzipSync } from 'node:zlib'
 import { resolve, sep } from 'node:path'
 import { refresh, cachedNetwork, bundledNetwork } from './import'
@@ -8,7 +9,7 @@ import { createMapbox } from './mapbox'
 import { AppleMaps, appleConfig, plansHeaders } from './appleMaps'
 import { Timetable } from '../shared/metro'
 import { nextTrams } from '../shared/plans'
-import { accessPolicy, acceptsOrigin, RequestBudget } from './access'
+import { accessPolicy, acceptsOrigin, routeOrigin, RequestBudget } from './access'
 import { search, walk, PublicError } from './places'
 import { nowSeconds, today } from '../shared/time'
 import type { Network } from '../shared/types'
@@ -58,7 +59,7 @@ export async function serve(port: number, dev = false) {
   const access = accessPolicy(Bun.env, dev)
   const budget = new RequestBudget()
   const mapbox = createMapbox(Bun.env, access.publicOrigin)
-  const plans = new AppleMaps(appleConfig(Bun.env, access.publicOrigin))
+  const plans = new AppleMaps(appleConfig(Bun.env, access.publicOrigin, access.legacyOrigin))
   const android = new AndroidRelease(resolve(import.meta.dir, '../.cache/android-version'))
   let state = await loadNetwork()
   let checking = false,
@@ -93,7 +94,7 @@ export async function serve(port: number, dev = false) {
   try {
     const alerts = new PushService(
       resolve(import.meta.dir, '../.cache/push.sqlite'),
-      access.publicOrigin ?? 'https://mytec.nxtaigen.com',
+      access.publicOrigin ?? 'https://haltigo.app',
       async () => {
         const snapshot = state
         return new Timetable(snapshot.network, await snapshot.live(), nowSeconds())
@@ -121,13 +122,22 @@ export async function serve(port: number, dev = false) {
         server.requestIP(req)?.address === '127.0.0.1'
       )
         return new Response(null, { status: 204, headers: baseHeaders })
-      if (!access.allows(url)) return respond({ message: 'Accès refusé.' }, 403)
+      const route = routeOrigin(access, url, req.method)
+      if (!route) return respond({ message: 'Accès refusé.' }, 403)
+      if (route.redirect)
+        return new Response(null, { status: 308, headers: { ...baseHeaders, Location: route.redirect } })
       try {
         if (path.startsWith('/api/')) {
-          if (!acceptsOrigin(req, access.publicOrigin ?? url.origin, dev))
+          if (!acceptsOrigin(req, route.origin, dev))
             return respond({ message: 'Origine non autorisée' }, 403)
-          if (path === '/api/android' && req.method === 'GET') return respond(android.current)
-          if (access.publicOrigin && req.method === 'POST' && path.startsWith('/api/android/')) {
+          if (path === '/api/android' && req.method === 'GET')
+            return respond(android.forOrigin(route.legacy))
+          if (
+            access.publicOrigin &&
+            !route.legacy &&
+            req.method === 'POST' &&
+            path.startsWith('/api/android/')
+          ) {
             const accepted = await android.announce(
               path.slice('/api/android/'.length),
               req.headers.get('authorization'),
@@ -189,7 +199,7 @@ export async function serve(port: number, dev = false) {
               return respond({ passages: nextTrams(tt, station, nowSeconds(), data.line) })
             }
             if (path === '/api/plans') return respond(await plans.handle(data, state.network.stations))
-            const sameSite = !access.publicOrigin || req.headers.get('origin') === access.publicOrigin
+            const sameSite = !access.publicOrigin || req.headers.get('origin') === route.origin
             if (path === '/api/mapbox') return respond(sameSite ? (mapbox?.open() ?? {}) : {})
             const provider = data.mapbox === true && sameSite ? mapbox : undefined
             if (path === '/api/search') {
@@ -199,7 +209,13 @@ export async function serve(port: number, dev = false) {
                 data.query.length > 175
               )
                 throw new PublicError('Précise ton adresse.')
-              return respond(await search(data.query.trim(), provider))
+              return respond(
+                await search(
+                  data.query.trim(),
+                  provider,
+                  isLanguage(data.language) ? data.language : 'fr',
+                ),
+              )
             }
             if (path === '/api/walk') return respond(await walk(data, provider))
           }
@@ -213,7 +229,7 @@ export async function serve(port: number, dev = false) {
         return new Response(Bun.file(file), {
           headers: {
             ...baseHeaders,
-            ...(path === '/manifest.webmanifest' ? { 'Content-Type': 'application/manifest+json' } : {}),
+            ...(path.endsWith('.webmanifest') ? { 'Content-Type': 'application/manifest+json' } : {}),
             'Cache-Control': path.startsWith('/assets/')
               ? 'private, max-age=31536000, immutable'
               : 'private, no-cache',
@@ -231,5 +247,5 @@ export async function serve(port: number, dev = false) {
 }
 if (import.meta.main) {
   const app = await serve(Number(Bun.env.PORT || 4173))
-  console.log('MyTEC · ' + app.url)
+  console.log('Haltigo Maps · ' + app.url)
 }

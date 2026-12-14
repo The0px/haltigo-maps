@@ -21,7 +21,7 @@ import org.json.JSONObject
 class MainActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var screen: Frontend
-    private val updates by lazy { (application as MyTec).updates }
+    private val updates by lazy { (application as HaltigoApp).updates }
     private var grantCallback: ((Boolean) -> Unit)? = null
     private var pendingPlan: Plan? = null
     private var readyPlan: Plan? = null
@@ -74,11 +74,11 @@ class MainActivity : ComponentActivity() {
 
     fun showRetry() {
         if (isFinishing || isDestroyed) return
-        AlertDialog.Builder(this).setIcon(R.drawable.app_icon).setTitle("Carte indisponible")
-            .setMessage("Rouvre la carte ou actualise Android System WebView. Le suivi en cours reste actif.")
-            .setPositiveButton("Réessayer") { _, _ ->
+        AlertDialog.Builder(this).setIcon(R.drawable.app_icon).setTitle(tr("Carte indisponible"))
+            .setMessage(tr("Rouvre la carte ou actualise Android System WebView. Le suivi en cours reste actif."))
+            .setPositiveButton(tr("Réessayer")) { _, _ ->
                 runCatching { screen.open() }.onFailure { showRetry() }
-            }.setNegativeButton("Fermer") { _, _ -> finish() }.setCancelable(false).show()
+            }.setNegativeButton(tr("Fermer")) { _, _ -> finish() }.setCancelable(false).show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -96,8 +96,15 @@ class MainActivity : ComponentActivity() {
         updates.check(false)
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        AppLanguages.sync(this)
+        publish(true)
+    }
+
     override fun onPostResume() {
         super.onPostResume()
+        AppLanguages.sync(this)
         screen.resume()
         handler.post {
             if (!isDestroyed) {
@@ -138,6 +145,7 @@ class MainActivity : ComponentActivity() {
         }
         val state = JSONObject().put("type", "state")
             .put("version", BuildConfig.VERSION_NAME)
+            .put("language", AppLanguages.preference).put("systemLanguage", AppLanguages.system)
             .put("update", updates.state()).put("locate", canLocate())
             .put("motion", canDetect()).put("notify", canNotify()).put("promotion", promotionStatus())
             .put("tracking", TripSession.plan != null)
@@ -149,6 +157,10 @@ class MainActivity : ComponentActivity() {
         if (isDestroyed || isFinishing || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         val service = TripSession.active
         when (data.optString("type")) {
+            "language" -> {
+                AppLanguages.choose(this, data.optString("setting"))
+                publish(true)
+            }
             "exit" -> moveTaskToBack(true)
             "plans" -> {
                 val id = data.optString("station")
@@ -186,7 +198,7 @@ class MainActivity : ComponentActivity() {
                 val plan = table?.let { runCatching { Plan.fromWeb(raw, it) }.getOrNull() }
                 if (plan == null) {
                     repo.refresh()
-                    toast("Horaires en cours d’actualisation. Réessaie dans un instant.")
+                    toast(tr("Horaires en cours d’actualisation. Réessaie dans un instant."))
                     return
                 }
                 val aboard = data.optBoolean("aboard") && plan.rides.isNotEmpty()
@@ -199,14 +211,14 @@ class MainActivity : ComponentActivity() {
                     } else if (ride != null && service.changeDeparture(ride)) {
                         if (aboard) service.correct(ride.from)
                     } else {
-                        toast("Un trajet est déjà en cours. Termine-le avant d’en démarrer un autre.")
+                        toast(tr("Un trajet est déjà en cours. Termine-le avant d’en démarrer un autre."))
                         screen.send(JSONObject().put("type", "showTrip"))
                     }
                     return
                 }
                 if (pendingPlan != null || readyPlan != null || TripSession.waiting != null) return
                 if (!plan.canStart(now()) || plan.rides.any { repo.live.timing(it, now()).disrupted }) {
-                    toast("Lance le suivi dans l’heure avant le départ et vérifie que le tram circule.")
+                    toast(tr("Lance le suivi dans l’heure avant le départ et vérifie que le tram circule."))
                     return
                 }
                 applyOptions(data)
@@ -226,14 +238,14 @@ class MainActivity : ComponentActivity() {
 
     fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     fun open(intent: Intent) {
-        runCatching { startActivity(intent) }.onFailure { toast("Cette option n’est pas disponible sur ce téléphone.") }
+        runCatching { startActivity(intent) }.onFailure { toast(tr("Cette option n’est pas disponible sur ce téléphone.")) }
     }
     fun appSettings() = open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
 
     private fun explainLocation() {
-        AlertDialog.Builder(this).setTitle("Autoriser la localisation")
-            .setMessage("Le suivi actif utilise la position pendant le trajet. Tu peux toujours consulter les horaires sans autorisation.")
-            .setPositiveButton("Réglages") { _, _ -> appSettings() }.setNegativeButton("Plus tard", null).show()
+        AlertDialog.Builder(this).setTitle(tr("Autoriser la localisation"))
+            .setMessage(tr("Le suivi actif utilise la position pendant le trajet. Tu peux toujours consulter les horaires sans autorisation."))
+            .setPositiveButton(tr("Réglages")) { _, _ -> appSettings() }.setNegativeButton(tr("Plus tard"), null).show()
     }
 
     fun requestLocation(callback: (Boolean) -> Unit) {
@@ -261,10 +273,10 @@ class MainActivity : ComponentActivity() {
 
     private fun begin(plan: Plan, aboard: Boolean) {
         if (!getSystemService(LocationManager::class.java).isLocationEnabled) {
-            AlertDialog.Builder(this).setTitle("Localisation désactivée")
-                .setMessage("Active la localisation du téléphone puis redémarre le suivi.")
-                .setPositiveButton("Ouvrir les réglages") { _, _ -> open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
-                .setNegativeButton("Annuler", null).show()
+            AlertDialog.Builder(this).setTitle(tr("Localisation désactivée"))
+                .setMessage(tr("Active la localisation du téléphone puis redémarre le suivi."))
+                .setPositiveButton(tr("Ouvrir les réglages")) { _, _ -> open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                .setNegativeButton(tr("Annuler"), null).show()
             return
         }
         pendingBoarding = aboard
@@ -292,10 +304,10 @@ class MainActivity : ComponentActivity() {
         readyPlan = null
         if (!canLocate()) { explainLocation(); return }
         if (TripSession.plan != null) return
-        if (!canNotify()) toast("Notifications désactivées. Tu peux suivre le trajet dans l’application.")
+        if (!canNotify()) toast(tr("Notifications désactivées. Tu peux suivre le trajet dans l’application."))
         runCatching {
             TripSession.start(this, plan, pendingBoarding)
-        }.onFailure { toast("Démarrage impossible. Vérifie la localisation et le départ.") }
+        }.onFailure { toast(tr("Démarrage impossible. Vérifie la localisation et le départ.")) }
     }
 
 }

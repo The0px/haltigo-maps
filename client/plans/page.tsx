@@ -1,3 +1,5 @@
+import { startLanguage, useLanguage } from '../language'
+import { tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MapPinned, TramFront, X } from 'lucide-react'
@@ -10,6 +12,8 @@ import { openMap, type PlansMap } from './mapkit'
 import '../fonts.css'
 import './page.css'
 
+const stopLanguage = startLanguage()
+if (import.meta.hot) import.meta.hot.dispose(stopLanguage)
 const unbind = bindGestures()
 if (import.meta.hot) import.meta.hot.dispose(unbind)
 const search = new URLSearchParams(location.search)
@@ -58,17 +62,17 @@ function Board() {
   }, [])
   const now = nowSeconds()
   return (
-    <section className="board" aria-label="Prochains passages">
+    <section className="board" aria-label={tr('Prochains passages')}>
       <h2>
         <TramFront size={17} />
-        Prochains passages {line}
+        {tr('Prochains passages')} {line}
       </h2>
       {offline ? (
-        <p>Horaires indisponibles pour le moment.</p>
+        <p>{tr('Horaires indisponibles pour le moment.')}</p>
       ) : !rows ? (
-        <p>Chargement des horaires…</p>
+        <p>{tr('Chargement des horaires…')}</p>
       ) : rows.length === 0 ? (
-        <p>Aucun départ annoncé.</p>
+        <p>{tr('Aucun départ annoncé.')}</p>
       ) : (
         rows.map((r, i) => (
           <div className="passage" key={i}>
@@ -79,7 +83,11 @@ function Board() {
               <strong>{r.destination}</strong>
               <small>
                 {today(r.departure) !== today(now) && dayLabel(today(r.departure), now) + ' · '}
-                {r.cancelled ? 'Supprimé' : r.updated ? 'Horaire actualisé' : 'Horaire prévu'}
+                {r.cancelled
+                  ? tr('Supprimé')
+                  : r.updated
+                    ? tr('Horaire actualisé')
+                    : tr('Horaire prévu')}
               </small>
             </span>
             <time className={r.cancelled ? 'cancelled' : ''}>{clock(r.departure)}</time>
@@ -110,12 +118,12 @@ function Access({ map, index, select }: { map: PlansMap; index: number; select: 
     }
   }, [index])
   const multiple = map.entries.length > 1
-  const hint = map.entries.length ? 'Entrée piétonne' : 'Point d’arrêt TEC'
+  const hint = map.entries.length ? tr('Entrée piétonne') : tr('Point d’arrêt TEC')
   return (
-    <section className="entrance" aria-label="Accès au tram">
+    <section className="entrance" aria-label={tr('Accès au tram')}>
       <h2>
         <MapPinned size={18} />
-        {multiple ? 'Entrées piétonnes' : hint}
+        {multiple ? tr('Entrées piétonnes') : hint}
       </h2>
       {multiple && (
         <div className="choices">
@@ -129,25 +137,26 @@ function Access({ map, index, select }: { map: PlansMap; index: number; select: 
                 select(i)
               }}
             >
-              Entrée {i + 1}
+              {tr('Entrée')} {i + 1}
             </button>
           ))}
         </div>
       )}
       <p aria-live="polite">
         {street === undefined
-          ? 'Localisation de la rue…'
+          ? tr('Localisation de la rue…')
           : street
-            ? 'Rue proche · ' + street
+            ? tr('Rue proche ·') + ' ' + street
             : map.entries.length
-              ? 'Entrée indiquée sur le plan.'
-              : 'Emplacement indicatif de l’arrêt.'}
+              ? tr('Entrée indiquée sur le plan.')
+              : tr('Emplacement indicatif de l’arrêt.')}
       </p>
     </section>
   )
 }
 
 function Page() {
+  useLanguage()
   const view = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<PlansMap>()
   const [problem, setProblem] = useState(false)
@@ -178,28 +187,28 @@ function Page() {
       {!framed && (
         <header>
           <MapPinned size={21} />
-          <strong>{map ? 'Accès · ' + map.station.name : 'Accès au tram'}</strong>
-          <a href="/" aria-label="Retour à MyTEC">
+          <strong>{map ? tr('Accès ·') + ' ' + map.station.name : tr('Accès au tram')}</strong>
+          <a href="/" aria-label={tr('Retour à Haltigo Maps')}>
             <X size={23} />
           </a>
         </header>
       )}
       <main>
-        <section className="plan" aria-label="Accès à la station sur Apple Plans">
+        <section className="plan" aria-label={tr('Accès à la station sur Apple Plans')}>
           <div className="apple-view" data-map-surface="" ref={view} />
           {!map && (
             <div className="status" role="status">
               <MapPinned size={31} />
               {problem ? (
                 <>
-                  <strong>Apple Plans est indisponible</strong>
-                  <span>Tu peux consulter les horaires ci-dessous.</span>
+                  <strong>{tr('Apple Plans est indisponible')}</strong>
+                  <span>{tr('Tu peux consulter les horaires ci-dessous.')}</span>
                   <button type="button" onClick={() => location.reload()}>
-                    Réessayer
+                    {tr('Réessayer')}
                   </button>
                 </>
               ) : (
-                <strong>Ouverture du plan d’accès…</strong>
+                <strong>{tr('Ouverture du plan d’accès…')}</strong>
               )}
             </div>
           )}

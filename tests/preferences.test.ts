@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { margins, preferencesFor } from '../client/preferences'
 import { station, tt } from './network'
 
-describe('Paramètres de MyTEC', () => {
+describe('Paramètres de Haltigo Maps', () => {
   const defaults = preferencesFor(tt)
   test('l’accueil initial conserve les réglages historiques sans activer les alertes', () => {
     expect(defaults).toEqual({

@@ -71,6 +71,7 @@ export interface Update {
 }
 export interface Alert {
   id: string
+  translations?: Partial<Record<'nl' | 'de', { title?: string; detail?: string }>>
   title: string
   detail: string
   link?: string

@@ -1,3 +1,4 @@
+import type { Language } from '../shared/i18n'
 import type { Coord, Place, PlaceKind, Walk, WalkSummary } from '../shared/types'
 import { distance, inBelgium } from '../shared/geo'
 import { addressQuery, placeLabels, searchCenter } from '../shared/address'
@@ -16,7 +17,7 @@ export class PublicError extends Error {
   }
 }
 
-const agent = 'MyTEC-Charleroi/1.0 (personal pedestrian trip planner, Belgium)'
+const agent = 'HaltigoMaps/1.0 (personal pedestrian trip planner, Belgium)'
 type Geometry = { coordinates: Coord }
 interface AddressPart {
   name?: string
@@ -113,10 +114,10 @@ export function photonPlace({ properties: p, geometry }: PhotonFeature): Place[]
     { name, detail: detail || placeLabels[kind], coord: geometry.coordinates, source: 'photon', kind },
   ]
 }
-export async function search(query: string, provider?: MapboxService) {
+export async function search(query: string, provider?: MapboxService, language: Language = 'fr') {
   if (provider) {
     try {
-      const matches = await provider.find(query)
+      const matches = await provider.find(query, language)
       if (matches.length) {
         const combined = destinations(query, matches)
         if (combined.some((p) => !p.approximate)) return combined

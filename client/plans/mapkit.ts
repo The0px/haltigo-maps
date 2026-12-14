@@ -1,3 +1,4 @@
+import { locale, tr } from '../../shared/i18n'
 import { load } from '@apple/mapkit-loader'
 import type { AppleSession } from '../../shared/plans'
 import { stationEntrances } from '../../shared/stationAccess'
@@ -15,7 +16,7 @@ export async function openMap(
     return api<AppleSession>('plans', { station: stationId }, signal)
   }
   const { station, token } = await session()
-  const kit = await load({ version: '6', language: 'fr-BE' })
+  const kit = await load({ version: '6', language: locale() })
   signal.throwIfAborted()
   kit.addEventListener('error', fail, { signal })
   let first = true
@@ -23,7 +24,7 @@ export async function openMap(
     kit.addEventListener('configuration-change', () => resolve(), { once: true, signal })
   })
   kit.init({
-    language: 'fr-BE',
+    language: locale(),
     authorizationCallback(done) {
       if (first) {
         first = false
@@ -34,7 +35,7 @@ export async function openMap(
           .catch(fail)
     },
   })
-  if (!kit.load) throw Error('MapKit JS indisponible')
+  if (!kit.load) throw Error(tr('MapKit JS indisponible'))
   await Promise.all([kit.load(['map', 'annotations']), ready])
   signal.throwIfAborted()
   function point([lon, lat]: Coord) {
@@ -71,7 +72,7 @@ export async function openMap(
   const markers = entries.map(
     (coord, i) =>
       new kit.Annotation(point(coord), () => labels[i], {
-        title: entries.length === 1 ? 'Entrée' : 'Entrée ' + (i + 1),
+        title: entries.length === 1 ? tr('Entrée') : tr('Entrée') + ' ' + (i + 1),
         calloutEnabled: false,
         animates: false,
         displayPriority: kit.AnnotationDisplayPriority.Required,

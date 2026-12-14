@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, ListFilter, Search, SearchX, X, type LucideIcon } from 'lucide-react'
 import { normalize } from '../../shared/geo'
@@ -98,7 +99,7 @@ function ChoiceMenu<T extends Id>({
             <button
               type="button"
               className="icon-btn"
-              aria-label="Effacer la recherche"
+              aria-label={tr('Effacer la recherche')}
               onClick={() => {
                 setQuery('')
                 setHighlight(value)
@@ -150,7 +151,7 @@ function ChoiceMenu<T extends Id>({
         {!active && (
           <div className="empty" role="status">
             <SearchX size={23} />
-            Aucun résultat pour cette recherche.
+            {tr('Aucun résultat pour cette recherche.')}
           </div>
         )}
       </div>
@@ -177,7 +178,7 @@ export function ChoiceField<T extends Id>(props: ChoiceProps<T>) {
       >
         {Icon && !compact && <Icon aria-hidden size={17} />}
         <span id={valueId}>
-          {current?.label ?? 'Choisir'}
+          {current?.label ?? tr('Choisir')}
           {!compact && current?.detail && ' · ' + current.detail}
         </span>
         <ChevronDown size={16} aria-hidden />

@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 const surface = 'https://geoportail.wallonie.be/catalogue/5a4c28fe-d30c-493e-861e-a80ebc703b64.html'
 const relief =
   'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM'
@@ -14,7 +15,7 @@ export function MapCredits() {
       </a>
       {' · '}
       <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noreferrer">
-        Améliorer la carte
+        {tr('Améliorer la carte')}
       </a>
     </>
   )
@@ -46,15 +47,14 @@ export function CitySources() {
   return (
     <>
       <p>
-        Quand Mapbox Standard est disponible, la carte et la marche partagent sa vue 3D. Le plan local et
-        la cabine utilisent les bâtiments de MyTEC. Le tracé des voies, les tunnels, les viaducs et les
-        contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des façades
-        et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les
-        horaires en aperçu.
+        {tr(
+          'Quand Mapbox Standard est disponible, la carte et la marche partagent sa vue 3D. Le plan local et la cabine utilisent les bâtiments de Haltigo Maps. Le tracé des voies, les tunnels, les viaducs et les contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les horaires en aperçu.',
+        )}
       </p>
       <p>
-        MyTEC estime les hauteurs et les pentes des toits à partir des données du Service public de
-        Wallonie. Les corniches et les pieds de façade du{' '}
+        {tr(
+          'Haltigo Maps estime les hauteurs et les pentes des toits à partir des données du Service public de Wallonie. Les corniches et les pieds de façade du',
+        )}{' '}
         <a
           href="https://geoportail.wallonie.be/catalogue/b795de68-726c-4bdf-a62a-a42686aa5b6f.html"
           target="_blank"
@@ -62,40 +62,40 @@ export function CitySources() {
         >
           PICC
         </a>{' '}
-        sont croisés avec les modèles numériques de{' '}
+        {tr('sont croisés avec les modèles numériques de')}{' '}
         <a href={surface} target="_blank" rel="noreferrer">
-          surface
+          {tr('surface')}
         </a>{' '}
-        et de{' '}
+        {tr('et de')}{' '}
         <a
           href="https://geoportail.wallonie.be/catalogue/a004e570-99d6-4fe5-b83d-49b774409278.html"
           target="_blank"
           rel="noreferrer"
         >
-          terrain
+          {tr('terrain')}
         </a>{' '}
-        2021–2022, adaptés sous licence{' '}
+        {tr('2021–2022, adaptés sous licence')}{' '}
         <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" target="_blank" rel="noreferrer">
           CC BY 4.0
         </a>
-        . Là où les données manquent, les volumes sont approximatifs.
+        {tr('. Là où les données manquent, les volumes sont approximatifs.')}
       </p>
       <p>
-        À pied, MyTEC privilégie les chemins et passages piétons cartographiés. Pour le calcul local, les
-        bords de voirie du PICC aident à estimer la position du trottoir. Si elle reste inconnue, le
-        tracé peut suivre l’axe de la rue. Fie-toi aux aménagements sur place pour traverser.
+        {tr(
+          'À pied, Haltigo Maps privilégie les chemins et passages piétons cartographiés. Pour le calcul local, les bords de voirie du PICC aident à estimer la position du trottoir. Si elle reste inconnue, le tracé peut suivre l’axe de la rue. Fie-toi aux aménagements sur place pour traverser.',
+        )}
       </p>
       <p>
-        MyTEC utilise les outils libres Earcut et Maki de Mapbox pour les surfaces 3D et les pictogrammes
-        des stations. Pour la recherche locale, MyTEC associe les rues et lieux publics d’OpenStreetMap
-        aux abréviations de Mapbox et à un classement adapté de Carmen.
+        {tr(
+          'Haltigo Maps utilise les outils libres Earcut et Maki de Mapbox pour les surfaces 3D et les pictogrammes des stations. Pour la recherche locale, Haltigo Maps associe les rues et lieux publics d’OpenStreetMap aux abréviations de Mapbox et à un classement adapté de Carmen.',
+        )}
       </p>
       <p>
-        Le relief à l’horizon de la cabine provient du modèle{' '}
+        {tr('Le relief à l’horizon de la cabine provient du modèle')}{' '}
         <a href={relief} target="_blank" rel="noreferrer">
           Copernicus DEM
         </a>{' '}
-        simplifié.{' '}
+        {tr('simplifié.')}{' '}
         <span lang="en">
           Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH
           2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.

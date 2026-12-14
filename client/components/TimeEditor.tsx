@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useId, useRef } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { phoneLayout } from '../mobile'
@@ -19,14 +20,14 @@ export function TimeEditor({ label, value, onChange }: TimeProps) {
     setPart(i, padTime((Number(parts[i]) + by + limit) % limit))
   }
   function part(i: number) {
-    const name = i ? 'Minutes' : 'Heures'
+    const name = i ? tr('Minutes') : tr('Heures')
     const max = i ? 59 : 23
     const text = parts[i]
     return (
       <div className="time-part">
         <button
           type="button"
-          aria-label={'Augmenter les ' + name.toLowerCase()}
+          aria-label={i ? tr('Augmenter les minutes') : tr('Augmenter les heures')}
           onClick={() => shift(i, 1)}
         >
           <ChevronUp size={18} />
@@ -94,7 +95,7 @@ export function TimeEditor({ label, value, onChange }: TimeProps) {
         />
         <button
           type="button"
-          aria-label={'Diminuer les ' + name.toLowerCase()}
+          aria-label={i ? tr('Diminuer les minutes') : tr('Diminuer les heures')}
           onClick={() => shift(i, -1)}
         >
           <ChevronDown size={18} />
@@ -106,7 +107,7 @@ export function TimeEditor({ label, value, onChange }: TimeProps) {
     <div className="time-editor" role="group" aria-labelledby={title}>
       <div>
         <h3 id={title}>{label}</h3>
-        <small>Heure de Bruxelles</small>
+        <small>{tr('Heure de Bruxelles')}</small>
       </div>
       <div className="time-digits">
         {part(0)}

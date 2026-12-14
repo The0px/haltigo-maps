@@ -1,3 +1,4 @@
+import { isLanguage, translator, type Language } from '../shared/i18n'
 import type { Database } from 'bun:sqlite'
 import { privateDatabase } from './storage'
 import { generateVAPIDKeys, type PushSubscription, type VapidKeys } from 'web-push'
@@ -19,12 +20,14 @@ import { deviceId, parseSubscription, webPushSender, type Sender } from './webPu
 type Pending = { message: PushMessage; after: number; until: number; attempts: number; done: boolean }
 type Job = {
   id: string
+  language?: Language
   subscription: PushSubscription
   expires: number
   pending?: Pending
 } & ({ kind: 'test' } | { kind: 'ride'; info: WatchInfo; cursor: Cursor })
 
 type Command = {
+  language?: unknown
   action?: string
   id?: string
   ride?: RideRef
@@ -34,10 +37,14 @@ type Command = {
 }
 type Row = { payload: string }
 const invalid = () => new PublicError('Demande de notification invalide.')
-const testMessage: PushMessage = {
-  title: 'MyTEC · Test réussi',
-  body: 'Les alertes sont bien arrivées sur cet appareil. Bon trajet !',
-  test: true,
+function testMessage(language: Language): PushMessage {
+  const tr = translator(language)
+  return {
+    title: tr('Haltigo Maps · Test réussi'),
+    body: tr('Les alertes sont bien arrivées sur cet appareil. Bon trajet !'),
+    language,
+    test: true,
+  }
 }
 
 export class PushService {
@@ -110,7 +117,16 @@ export class PushService {
   }
 
   async handle(input: unknown) {
-    const { action, id, subscription, mode, ride: ref, index } = (input ?? {}) as Command
+    const {
+      action,
+      id,
+      subscription,
+      mode,
+      ride: ref,
+      index,
+      language: requested,
+    } = (input ?? {}) as Command
+    const language = isLanguage(requested) ? requested : 'fr'
     if (action === 'test') {
       const after = this.clock() + testDelay
       this.add({
@@ -118,7 +134,7 @@ export class PushService {
         kind: 'test',
         subscription: parseSubscription(subscription),
         expires: after + 45,
-        pending: { message: testMessage, after, until: after + 45, done: true, attempts: 0 },
+        pending: { message: testMessage(language), after, until: after + 45, done: true, attempts: 0 },
       })
       return { after }
     }
@@ -173,13 +189,22 @@ export class PushService {
       )
         throw invalid()
       old.info.mode = mode
+      old.language = language
       old.subscription = target
       this.save(old)
       return { active: old.info }
     }
     const expires = Math.min(now + 3 * 3600, ride.to.arrival + 1800)
     const info = { ride: rideId, mode, expires } satisfies WatchInfo
-    this.add({ kind: 'ride', id, info, subscription: target, expires, cursor: startCursor(ride) })
+    this.add({
+      kind: 'ride',
+      language,
+      id,
+      info,
+      subscription: target,
+      expires,
+      cursor: startCursor(ride),
+    })
     return { active: info }
   }
 
@@ -236,11 +261,19 @@ export class PushService {
           const ride = resolveRide(tt, job.info.ride)
           if (!ride) return this.remove(id)
           if (!job.pending?.done) {
-            const step = decideStop(tt, ride, trains.get(ride.run.key), job.info.mode, job.cursor, now)
+            const step = decideStop(
+              tt,
+              ride,
+              trains.get(ride.run.key),
+              job.info.mode,
+              job.cursor,
+              now,
+              job.language,
+            )
             if (step.done && !step.message) return this.remove(id)
             if (step.message)
               job.pending = {
-                message: step.message,
+                message: { ...step.message, language: job.language ?? 'fr' },
                 done: !!step.done,
                 after: now,
                 until: now + 40,

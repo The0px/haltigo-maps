@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { Timetable } from '../shared/metro'
 import type { Live, LiveReply, Network, Polling } from '../shared/types'
@@ -97,7 +98,7 @@ export function useNetwork(now: number) {
         if (published > stamp && published > wanted) window.setTimeout(load, 0)
         setError('')
       } catch {
-        if (!controller.signal.aborted && !stamp) setError('Impossible de charger les horaires.')
+        if (!controller.signal.aborted && !stamp) setError(tr('Impossible de charger les horaires.'))
       } finally {
         loading = false
       }

@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useEffect, useRef } from 'react'
 import { MapPin, LocateFixed, Radio, TramFront, TriangleAlert, Eye, Volume2 } from 'lucide-react'
 import { requiresPreview, type Ride } from '../../shared/journey'
@@ -70,7 +71,7 @@ export function StopList({
           <i />
           <span>{v.station.name}</span>
           {v.skipped ? (
-            <small>Non desservi</small>
+            <small>{tr('Non desservi')}</small>
           ) : (
             <b>
               {v.updated && <Radio size={13} className="live-wave" />}
@@ -86,21 +87,23 @@ export function RunTitle({ run }: { run: Run }) {
   return (
     <div className="run-title">
       <Badge line={run.line} />
-      <h3>Vers {headsign(run.pattern)}</h3>
+      <h3>
+        {tr('Vers')} {headsign(run.pattern)}
+      </h3>
     </div>
   )
 }
 export function VoiceTrial({ start, line }: { start: () => void; line?: string }) {
-  const suffix = line ? ' du ' + line : ''
+  const label = line ? tr('Tester le guide vocal du {0}', line) : tr('Tester le guide vocal')
   return (
     <button
       className="soft-btn guide-button"
       type="button"
       onClick={start}
-      aria-label={'Tester le guide vocal' + suffix}
-      title={'Tester le guide vocal' + suffix}
+      aria-label={label}
+      title={label}
     >
-      <Volume2 size={18} /> Essai vocal{suffix}
+      <Volume2 size={18} /> {line ? tr('Essai vocal du {0}', line) : tr('Essai vocal')}
     </button>
   )
 }
@@ -145,12 +148,12 @@ export function RunPanel({
   return (
     <>
       <Header
-        title="Détail du métro"
+        title={tr('Détail du métro')}
         onMap={train ? () => focus() : undefined}
         onBack={back}
         actions={
           train && (
-            <button className="icon-btn" onClick={() => focus()} aria-label="Centrer sur le métro">
+            <button className="icon-btn" onClick={() => focus()} aria-label={tr('Centrer sur le métro')}>
               <LocateFixed size={20} />
             </button>
           )
@@ -159,12 +162,12 @@ export function RunPanel({
       <RunTitle run={run} />
       <div className="run-description">
         {dayLabel(run.date, now, true)} · {clock(run.first)} – {clock(run.last)}
-        {platform && ' · Quai ' + platform}
+        {platform && ' ' + tr('· Quai') + ' ' + platform}
       </div>
       {cancelled ? (
         <div className="note warning">
           <TriangleAlert size={18} />
-          {run.cancelled ? 'Course supprimée' : 'Arrêt non desservi'}
+          {run.cancelled ? tr('Course supprimée') : tr('Arrêt non desservi')}
         </div>
       ) : train ? (
         <div className="note full-width train-note">
@@ -172,39 +175,50 @@ export function RunPanel({
           <span>
             <b>
               {obs
-                ? 'Signal TEC · il y a ' + Math.max(0, now - obs.time) + ' s'
+                ? tr('Signal TEC · il y a {0} s', Math.max(0, now - obs.time))
                 : preview
-                  ? 'Aperçu selon les horaires'
-                  : 'Position estimée'}
+                  ? tr('Aperçu selon les horaires')
+                  : tr('Position estimée')}
             </b>
             {train.inconsistent ? (
-              <small>Position et arrêt TEC incohérents</small>
+              <small>{tr('Position et arrêt TEC incohérents')}</small>
             ) : estimatedStop ? (
-              <small>Arrêt estimé · {estimatedStop.station.name}</small>
+              <small>
+                {tr('Arrêt estimé ·')} {estimatedStop.station.name}
+              </small>
             ) : train.current ? (
               <small>
-                {obs ? 'Dernier relevé à ' : 'À '}
+                {obs ? tr('Dernier relevé à') + ' ' : tr('À') + ' '}
                 {train.current.station.name}
               </small>
             ) : (
-              next && <small>Prochain arrêt · {next.station.name}</small>
+              next && (
+                <small>
+                  {tr('Prochain arrêt ·')} {next.station.name}
+                </small>
+              )
             )}
           </span>
         </div>
       ) : (
         <p className="note">
           {ended
-            ? 'Cette course est terminée.'
-            : 'Départ de ' + from.station.name + ' à ' + clock(from.departure) + '.'}
+            ? tr('Cette course est terminée.')
+            : tr('Départ de') +
+              ' ' +
+              from.station.name +
+              (' ' + tr('à') + ' ') +
+              clock(from.departure) +
+              '.'}
         </p>
       )}
       {!cancelled && (
         <div className="pick-stop">
-          <small>Descendre à</small>
+          <small>{tr('Descendre à')}</small>
           <ChoiceField
-            label="Station de descente"
+            label={tr('Station de descente')}
             icon={MapPin}
-            search="Rechercher un arrêt"
+            search={tr('Rechercher un arrêt')}
             value={to.index}
             onChange={(index) => chooseRide({ ...ride, to: run.visits[index] })}
             options={run.visits
@@ -234,7 +248,7 @@ export function RunPanel({
             {!simulated && (
               <button className="soft-btn open-cab" type="button" onClick={cabin}>
                 <Eye size={18} />
-                {train ? 'Vue cabine' : 'Aperçu en cabine'}
+                {train ? tr('Vue cabine') : tr('Aperçu en cabine')}
               </button>
             )}
             <VoiceTrial start={testVoice} />
@@ -242,7 +256,7 @@ export function RunPanel({
           {!simulated && <AndroidJourney rides={[ride]} />}
           <button className="primary" onClick={simulated ? cabin : () => board(ride)}>
             {simulated ? <Eye size={18} /> : <TramFront size={18} />}
-            {simulated ? 'Aperçu en cabine' : 'Suivre à bord'}
+            {simulated ? tr('Aperçu en cabine') : tr('Suivre à bord')}
           </button>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { language } from '../../shared/i18n'
 import { useSyncExternalStore } from 'react'
 import type { Map as LibreMap } from 'maplibre-gl'
 import type { Map as BoxMap } from 'mapbox-gl'
@@ -136,7 +137,7 @@ export function startStandard(
     // framebuffer cost on a high-DPI phone or a slow WebView.
     antialias: !provider.slowStart && window.devicePixelRatio < 1.5,
     projection: 'mercator',
-    language: 'fr',
+    language: language(),
     maxPitch: 85,
     maxZoom: 24,
     renderWorldCopies: false,

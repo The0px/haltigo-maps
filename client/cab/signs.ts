@@ -1,3 +1,4 @@
+import { tr, locale } from '../../shared/i18n'
 import {
   BufferGeometry,
   CanvasTexture,
@@ -79,7 +80,7 @@ function nameBoard(ctx: Context, line: string, title: string, nameOnly: boolean)
   ctx.fillStyle = nameOnly ? '#252735' : '#1b293e'
   ctx.font = nameOnly ? '500 122px Inter, sans-serif' : '680 87px Inter, sans-serif'
   ctx.fillText(
-    title.toLocaleUpperCase('fr-BE'),
+    title.toLocaleUpperCase(locale()),
     nameOnly ? 512 : 614,
     nameOnly ? 138 : 129,
     nameOnly ? 922 : 765,
@@ -108,7 +109,7 @@ function direction(ctx: Context, lines: ReturnType<typeof platformLines>) {
     ctx.fillStyle = white
     ctx.textAlign = 'left'
     ctx.font = '550 62px Inter, sans-serif'
-    ctx.fillText(destination.toLocaleUpperCase('fr-BE'), 146, y + 21, 795)
+    ctx.fillText(destination.toLocaleUpperCase(locale()), 146, y + 21, 795)
   }
 }
 function departures(ctx: Context, rows: DepartureRow[], preview: boolean) {
@@ -117,9 +118,9 @@ function departures(ctx: Context, rows: DepartureRow[], preview: boolean) {
   ctx.textAlign = 'left'
   ctx.fillStyle = '#d3d9d4'
   ctx.font = '600 31px Inter, sans-serif'
-  ctx.fillText('LIGNE', 24, 52)
-  ctx.fillText('DESTINATION', 162, 52)
-  ctx.fillText(preview ? 'APERÇU' : 'DÉPART', 824, 52)
+  ctx.fillText(tr('LIGNE'), 24, 52)
+  ctx.fillText(tr('DESTINATION'), 162, 52)
+  ctx.fillText(preview ? tr('APERÇU') : tr('DÉPART'), 824, 52)
   ctx.fillStyle = '#fbffe7'
   ctx.font = 'bold 69px monospace'
   if (!rows.length) ctx.fillText('—', 26, 167)
@@ -129,7 +130,7 @@ function departures(ctx: Context, rows: DepartureRow[], preview: boolean) {
     const label = destination
       .replace(/^Gosselies Faubourg de Bruxelles$/, 'Gosselies Fbg')
       .replace(/^Gilly Soleilmont$/, 'Soleilmont')
-    ctx.fillText(label.toLocaleUpperCase('fr-BE'), 162, y, 614)
+    ctx.fillText(label.toLocaleUpperCase(locale()), 162, y, 614)
     ctx.fillText(time, 812, y, 184)
   })
   ctx.fillStyle = '#111f3444'

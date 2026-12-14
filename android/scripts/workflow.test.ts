@@ -21,7 +21,7 @@ test('the public release workflow never runs on incoming pull requests or forks'
   expect(workflow.permissions).toEqual({})
   for (const job of Object.values(workflow.jobs)) {
     const clauses = job.if.split(' && ')
-    expect(clauses).toContain("github.repository == 'The0px/mytec'")
+    expect(clauses).toContain("github.repository == 'The0px/haltigo-maps'")
     expect(clauses).toContain("github.repository_id == '1494289446'")
     expect(clauses).toContain("github.ref == 'refs/heads/main'")
     expect(clauses).toContain('github.event.repository.private == false')

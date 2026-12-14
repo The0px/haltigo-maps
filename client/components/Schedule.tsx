@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { MapAction } from '../mobile'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -44,12 +45,12 @@ export function Stations({
   return (
     <>
       <Header
-        title={onlySaved ? 'Mes favoris' : 'Stations'}
+        title={onlySaved ? tr('Mes favoris') : tr('Stations')}
         onBack={back}
         actions={
           <button
             className="icon-btn"
-            aria-label="Uniquement mes favoris"
+            aria-label={tr('Uniquement mes favoris')}
             aria-pressed={onlySaved}
             onClick={() => setOnlySaved(!onlySaved)}
           >
@@ -60,8 +61,8 @@ export function Stations({
       <div className="filter-field">
         <Search size={17} />
         <input
-          aria-label="Rechercher une station"
-          placeholder="Station ou commune"
+          aria-label={tr('Rechercher une station')}
+          placeholder={tr('Station ou commune')}
           value={query}
           onChange={(e) => setQuery(e.currentTarget.value)}
         />
@@ -89,10 +90,10 @@ export function Stations({
         {!stations.length && (
           <div className="empty">
             <Star />
-            <h3>{onlySaved ? 'Aucun favori ici' : 'Aucune station trouvée'}</h3>
+            <h3>{onlySaved ? tr('Aucun favori ici') : tr('Aucune station trouvée')}</h3>
             {onlySaved && (
               <>
-                <p>Utilise l’étoile d’une station pour la retrouver ici.</p>
+                <p>{tr('Utilise l’étoile d’une station pour la retrouver ici.')}</p>
                 <button
                   className="soft-btn"
                   onClick={() => {
@@ -101,7 +102,7 @@ export function Stations({
                     setQuery('')
                   }}
                 >
-                  Voir toutes les stations
+                  {tr('Voir toutes les stations')}
                 </button>
               </>
             )}
@@ -169,7 +170,7 @@ export function Schedule({
   useEffect(() => setFilters(false), [station.id])
   return (
     <>
-      <Header title="Tous les horaires" onBack={onBack} actions={star} onMap={onFocus} />
+      <Header title={tr('Tous les horaires')} onBack={onBack} actions={star} onMap={onFocus} />
       <div className="schedule-station">
         <div>
           <StationPicker station={station} onClick={onChoose} />
@@ -183,8 +184,8 @@ export function Schedule({
         ) : (
           <button
             className="icon-btn"
-            title="Centrer sur la station"
-            aria-label="Centrer sur la station"
+            title={tr('Centrer sur la station')}
+            aria-label={tr('Centrer sur la station')}
             onClick={onFocus}
           >
             <LocateFixed size={19} />
@@ -195,33 +196,36 @@ export function Schedule({
         <div className="quick-picks">
           <button onClick={onFrom}>
             <MapPinned size={16} />
-            Partir d’ici
+            {tr('Partir d’ici')}
           </button>
           <button onClick={onTo}>
-            <ArrowRight size={16} />Y aller
+            <ArrowRight size={16} />
+            {tr('Y aller')}
           </button>
           {mobileMap && (
             <button
               aria-expanded={filters}
               aria-controls="schedule-filters"
               onClick={() => setFilters(!filters)}
-              aria-label="Filtres des horaires"
+              aria-label={tr('Filtres des horaires')}
             >
-              <SlidersHorizontal size={17} /> Filtres
+              <SlidersHorizontal size={17} /> {tr('Filtres')}
             </button>
           )}
         </div>
         {mobileMap && !filters && (line || direction) && (
           <div className="active-filters">
             {line && <Badge line={line} />}
-            <span>{direction ? 'Vers ' + directions.get(direction) : 'Toutes les directions'}</span>
+            <span>
+              {direction ? tr('Vers') + ' ' + directions.get(direction) : tr('Toutes les directions')}
+            </span>
           </div>
         )}
         <div id="schedule-filters" className="schedule-filters" hidden={!!mobileMap && !filters}>
           <Lines value={line} lines={station.lines} onChange={onLine} />
           <div className="date-direction">
             <DateField
-              label="Jour des horaires"
+              label={tr('Jour des horaires')}
               day={day}
               min={tt.days[0]}
               max={tt.days.at(-1)!}
@@ -233,11 +237,11 @@ export function Schedule({
               }}
             />
             <ChoiceField
-              label="Direction"
+              label={tr('Direction')}
               value={direction}
               onChange={setDirection}
               options={[
-                { value: '', label: 'Tous les sens' },
+                { value: '', label: tr('Tous les sens') },
                 ...[...directions].map(([value, label]) => ({ value, label })),
               ]}
             />
@@ -246,10 +250,11 @@ export function Schedule({
       </div>
       <div className="sub-heading">
         <strong>
-          {dayLabel(day, now, true)} · {filtered.length} départ{filtered.length !== 1 ? 's' : ''}
+          {dayLabel(day, now, true)} · {filtered.length}{' '}
+          {tr(filtered.length === 1 ? 'départ' : 'départs')}
         </strong>
         {day === today(at) && (
-          <button onClick={() => setAll(!all)}>{all ? 'À venir' : 'Journée entière'}</button>
+          <button onClick={() => setAll(!all)}>{all ? tr('À venir') : tr('Journée entière')}</button>
         )}
       </div>
       <div className="content-scroll" ref={container}>
@@ -266,7 +271,7 @@ export function Schedule({
         {!filtered.length && (
           <div className="empty">
             <TramFront size={27} />
-            <h3>Aucun départ à afficher</h3>
+            <h3>{tr('Aucun départ à afficher')}</h3>
             {next && (
               <button
                 className="soft-btn"
@@ -275,7 +280,7 @@ export function Schedule({
                   setAll(true)
                 }}
               >
-                Prochain passage · {dayLabel(next.run.date, now)} {clock(next.visit.departure)}
+                {tr('Prochain passage ·')} {dayLabel(next.run.date, now)} {clock(next.visit.departure)}
                 <ChevronRight size={16} />
               </button>
             )}
@@ -283,7 +288,7 @@ export function Schedule({
         )}
         {filtered.some((d) => d.run.cancelled) && (
           <p className="hint">
-            <CircleAlert size={14} /> Les courses supprimées sont exclues des itinéraires.
+            <CircleAlert size={14} /> {tr('Les courses supprimées sont exclues des itinéraires.')}
           </p>
         )}
       </div>

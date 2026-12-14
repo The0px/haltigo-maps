@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { androidVersion } from '../shared/androidVersion'
 
 const issuer = 'https://token.actions.githubusercontent.com'
-const repository = 'The0px/mytec'
+const repository = 'The0px/haltigo-maps'
 const main = 'refs/heads/main'
 const keys = createRemoteJWKSet(new URL(issuer + '/.well-known/jwks'), { timeoutDuration: 5000 })
 
@@ -28,13 +28,20 @@ export class AndroidRelease {
     return this.latest
   }
 
+  // MyTEC 0.1.7 only accepts a direct GitHub asset redirect. It cannot
+  // follow a renamed repository, so never offer it an unusable download.
+  forOrigin(legacy: boolean) {
+    const last = androidVersion('0.1.7')
+    return legacy && this.latest.code > last.code ? last : this.latest
+  }
+
   async announce(version: string, authorization: string | null) {
     const bearer = authorization?.match(/^Bearer ([A-Za-z0-9._-]{100,8192})$/)?.[1]
     if (!bearer) return false
     let release
     try {
       release = androidVersion(version)
-      const audience = 'https://mytec.nxtaigen.com/api/android/' + version
+      const audience = 'https://haltigo.app/api/android/' + version
       const { payload } = await jwtVerify(bearer, this.key, {
         issuer,
         audience,

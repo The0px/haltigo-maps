@@ -1,3 +1,4 @@
+import { tr, language } from '../../shared/i18n'
 import { createPortal } from 'react-dom'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -150,6 +151,13 @@ export function MetroMap(props: Props) {
   // Use a new identity so even a batched loss + restore reapplies the current trip.
   const [surface, setSurface] = useState<{ map: GlMap } | null>()
   const map = surface?.map
+  const mapLanguage = language()
+  useEffect(() => {
+    if (!map) return
+    const standard = standardOf(map)
+    if (standard && standard.map.getLanguage() !== mapLanguage) standard.map.setLanguage(mapLanguage)
+    map.getCanvas().setAttribute('aria-label', tr('Carte interactive des métros de Charleroi'))
+  }, [map, mapLanguage])
   const clearTunnel = useRef<(() => void) | undefined>(undefined)
   const [error, setError] = useState(false)
   const [bearing, setBearing] = useState(settings.threeD ? -18 : 0)
@@ -345,8 +353,8 @@ export function MetroMap(props: Props) {
       }),
       minZoom: 9,
       locale: {
-        'Map.Title': 'Métro de Charleroi',
-        'Map.Description': 'Sélectionne une station ou une rame pour voir ses horaires.',
+        'Map.Title': tr('Métro de Charleroi'),
+        'Map.Description': tr('Sélectionne une station ou une rame pour voir ses horaires.'),
       },
     }
     let m: GlMap
@@ -630,7 +638,11 @@ export function MetroMap(props: Props) {
       data-tunnel={props.tunnel ? '' : undefined}
       data-visit={visit ? '' : undefined}
     >
-      <div ref={holder} className="map-host" aria-label="Carte interactive des métros de Charleroi" />
+      <div
+        ref={holder}
+        className="map-host"
+        aria-label={tr('Carte interactive des métros de Charleroi')}
+      />
       {/* A pinch can start on a label and end on the canvas. MapLibre must receive both touches. */}
       {map &&
         createPortal(
@@ -655,7 +667,7 @@ export function MetroMap(props: Props) {
                 <button
                   className="station-stop"
                   type="button"
-                  aria-label={'Station ' + s.name}
+                  aria-label={tr('Station') + ' ' + s.name}
                   onClick={() => props.onStation(s)}
                 >
                   <span className="dot" />
@@ -676,7 +688,12 @@ export function MetroMap(props: Props) {
                   className="vehicle-target"
                   type="button"
                   onClick={() => props.onTrain(t)}
-                  aria-label={`${t.line} vers ${t.run ? headsign(t.run.pattern) : (t.next?.station.name ?? 'Charleroi')} · ${t.observation ? 'Position TEC' : 'Position estimée'}`}
+                  aria-label={tr(
+                    '{0} vers {1} · {2}',
+                    t.line,
+                    t.run ? headsign(t.run.pattern) : (t.next?.station.name ?? 'Charleroi'),
+                    t.observation ? tr('Position TEC') : tr('Position estimée'),
+                  )}
                 >
                   {error && <TramFront size={22} className="substitute" />}
                   <span className="car-target" aria-hidden="true" />
@@ -710,22 +727,22 @@ export function MetroMap(props: Props) {
         )}
       {props.pinMode && (
         <div className="pick-banner">
-          <button className="icon-btn" onClick={() => props.onPick()} aria-label="Annuler">
+          <button className="icon-btn" onClick={() => props.onPick()} aria-label={tr('Annuler')}>
             <X />
           </button>
-          <strong>{picked ? 'Utiliser ce point ?' : 'Choisis un point sur la carte'}</strong>
+          <strong>{picked ? tr('Utiliser ce point ?') : tr('Choisis un point sur la carte')}</strong>
           {picked && (
             <button
               className="icon-btn brand-bg"
               onClick={() =>
                 props.onPick({
-                  name: 'Point sur la carte',
+                  name: tr('Point sur la carte'),
                   coord: picked,
                   source: 'pin',
                   detail: picked[1].toFixed(5) + ', ' + picked[0].toFixed(5),
                 })
               }
-              aria-label="Valider ce point"
+              aria-label={tr('Valider ce point')}
             >
               <Check />
             </button>
@@ -734,12 +751,12 @@ export function MetroMap(props: Props) {
       )}
       {surface === null ? (
         <p className="map-error" role="status">
-          Rétablissement de la carte…
+          {tr('Rétablissement de la carte…')}
         </p>
       ) : (
         (!baseReady || error) && (
           <p className="map-error">
-            {error ? 'Vue 3D indisponible sur ce navigateur.' : 'Fond de carte indisponible.'}
+            {error ? tr('Vue 3D indisponible sur ce navigateur.') : tr('Fond de carte indisponible.')}
           </p>
         )
       )}
@@ -756,12 +773,12 @@ export function MetroMap(props: Props) {
           suspended={toolsOpen || props.suspended}
         />
       )}
-      <div className="map-tools" aria-label="Outils cartographiques" ref={toolBox}>
+      <div className="map-tools" aria-label={tr('Outils cartographiques')} ref={toolBox}>
         {screen !== 'desktop' && (
           <button
             className="isolate tools-toggle"
             type="button"
-            aria-label="Options de la carte"
+            aria-label={tr('Options de la carte')}
             aria-expanded={toolsOpen}
             aria-controls="map-options"
             onClick={() => setToolsOpen(!toolsOpen)}
@@ -777,17 +794,17 @@ export function MetroMap(props: Props) {
         >
           <button
             className="isolate"
-            aria-label="Recentrer sur Charleroi"
-            title="Recentrer sur Charleroi"
+            aria-label={tr('Recentrer sur Charleroi')}
+            title={tr('Recentrer sur Charleroi')}
             onClick={goHome}
           >
             <Compass size={23} style={{ transform: `rotate(${-45 - bearing}deg)` }} />
-            {screen !== 'desktop' && 'Recentrer'}
+            {screen !== 'desktop' && tr('Recentrer')}
           </button>
           <button
             className="isolate dim"
-            aria-label={threeD ? 'Afficher la carte en 2D' : 'Afficher la carte en 3D'}
-            title={threeD ? 'Passer en 2D' : 'Passer en 3D'}
+            aria-label={threeD ? tr('Afficher la carte en 2D') : tr('Afficher la carte en 3D')}
+            title={threeD ? tr('Passer en 2D') : tr('Passer en 3D')}
             onClick={() => {
               setVisit(undefined)
               if (threeD !== settings.threeD) map?.easeTo({ ...mapView(!threeD), duration: motion })
@@ -795,26 +812,26 @@ export function MetroMap(props: Props) {
             }}
           >
             <Box size={18} />
-            {screen !== 'desktop' && 'Passer en '}
+            {screen !== 'desktop' && tr('Passer en') + ' '}
             {threeD ? '2D' : '3D'}
           </button>
           {city.current && !onboard && !props.pinMode && (
             <button
               type="button"
               className="isolate visit-city"
-              aria-label="Stations 3D"
-              title="Stations 3D"
+              aria-label={tr('Stations 3D')}
+              title={tr('Stations 3D')}
               aria-pressed={!!visit}
               onClick={() => (visit ? leaveTour() : showPlace())}
             >
               <Building2 size={19} />
-              {screen !== 'desktop' && 'Stations 3D'}
+              {screen !== 'desktop' && tr('Stations 3D')}
             </button>
           )}
           <button
             className="isolate"
-            title="Voir tout le réseau"
-            aria-label="Voir tout le réseau"
+            title={tr('Voir tout le réseau')}
+            aria-label={tr('Voir tout le réseau')}
             onClick={() => {
               setVisit(undefined)
               pan()
@@ -822,12 +839,12 @@ export function MetroMap(props: Props) {
             }}
           >
             <Maximize2 size={19} />
-            {screen !== 'desktop' && 'Tout le réseau'}
+            {screen !== 'desktop' && tr('Tout le réseau')}
           </button>
         </div>
         <div className="zoom isolate">
           <button
-            aria-label="Zoom avant"
+            aria-label={tr('Zoom avant')}
             onClick={() => {
               pan()
               map?.zoomIn({ duration: motion / 2 })
@@ -836,7 +853,7 @@ export function MetroMap(props: Props) {
             <Plus />
           </button>
           <button
-            aria-label="Zoom arrière"
+            aria-label={tr('Zoom arrière')}
             onClick={() => {
               pan()
               map?.zoomOut({ duration: motion / 2 })
@@ -848,8 +865,8 @@ export function MetroMap(props: Props) {
         <button
           className={'isolate gps-btn' + (props.follow ? ' following' : '')}
           onClick={props.onLocate}
-          aria-label="Me localiser"
-          title="Me localiser"
+          aria-label={tr('Me localiser')}
+          title={tr('Me localiser')}
         >
           {props.follow ? <LocateFixed /> : <Crosshair />}
         </button>
@@ -859,7 +876,7 @@ export function MetroMap(props: Props) {
           <MapCredits />
         ) : local?.style ? (
           <>
-            <span>Plan local</span> · <CityCredits />
+            <span>{tr('Plan local')}</span> · <CityCredits />
           </>
         ) : (
           <>

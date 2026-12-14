@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n'
 import type { Timetable } from '../shared/metro'
 import type { WalkingPace } from '../shared/types'
 import { isWalkingPace, paceAdjustment } from '../shared/walking'
@@ -29,15 +30,26 @@ export type Preferences = MapSettings &
     walkCompass: boolean
   }
 export const margins = [0, 60, 120, 180, 300]
-const paceLabels = { relaxed: 'Tranquille', normal: 'Normale', brisk: 'Rapide' }
-export const paceOptions = (Object.keys(paceAdjustment) as WalkingPace[]).map((value) => {
-  const delta = paceAdjustment[value]
-  return {
-    value,
-    label: paceLabels[value],
-    detail: delta ? (delta > 0 ? '+' : '−') + Math.abs(delta) + ' % de temps' : undefined,
-  }
-})
+const paceLabels = {
+  get relaxed() {
+    return tr('Tranquille')
+  },
+  get normal() {
+    return tr('Normale')
+  },
+  get brisk() {
+    return tr('Rapide')
+  },
+}
+export const paceOptions = () =>
+  (Object.keys(paceAdjustment) as WalkingPace[]).map((value) => {
+    const delta = paceAdjustment[value]
+    return {
+      value,
+      label: paceLabels[value],
+      detail: delta ? (delta > 0 ? '+' : '−') + Math.abs(delta) + (' ' + tr('% de temps')) : undefined,
+    }
+  })
 
 export function preferencesFor(tt: Timetable, raw: unknown = {}): Preferences {
   const values = (raw && typeof raw === 'object' ? raw : {}) as Partial<Preferences>

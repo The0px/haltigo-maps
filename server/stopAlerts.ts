@@ -1,3 +1,4 @@
+import { translator, type Language } from '../shared/i18n'
 import { clamp } from '../shared/geo'
 import type { Ride } from '../shared/journey'
 import { passage, type Timetable, type Train, type Visit } from '../shared/metro'
@@ -22,27 +23,29 @@ function stopMessage(
   stop: Visit,
   next: Visit | undefined,
   source: 'tec' | 'passed' | 'estimated',
+  language: Language,
 ): PushMessage {
+  const tr = translator(language)
   const title = ride.run.line + ' · ' + stop.station.name
   const estimated = source === 'estimated'
   const passed = source === 'passed'
   if (!next)
     return {
-      title: estimated ? title + ' · Arrivée estimée' : title,
+      title: estimated ? title + (' ' + tr('· Arrivée estimée')) : title,
       body: estimated
-        ? 'Vérifie le nom de la station avant de descendre.'
+        ? tr('Vérifie le nom de la station avant de descendre.')
         : passed
-          ? 'La rame a dépassé ta station de descente. Vérifie ta position.'
-          : 'La rame est à ta destination. Descends ici.',
+          ? tr('La rame a dépassé ta station de descente. Vérifie ta position.')
+          : tr('La rame est à ta destination. Descends ici.'),
       arrival: true,
     }
   const reminder = next.index === ride.to.index
   const detail = reminder
-    ? 'Prépare-toi à descendre à ' + next.station.name + '.'
-    : 'Prochain arrêt, ' + next.station.name + '.'
+    ? tr('Prépare-toi à descendre à') + ' ' + next.station.name + '.'
+    : tr('Prochain arrêt,') + ' ' + next.station.name + '.'
   return {
-    title: estimated ? title + ' · Estimé' : title,
-    body: (passed ? 'Arrêt dépassé. ' : '') + detail,
+    title: estimated ? title + (' ' + tr('· Estimé')) : title,
+    body: (passed ? tr('Arrêt dépassé.') + ' ' : '') + detail,
     arrival: reminder,
   }
 }
@@ -54,7 +57,9 @@ export function decideStop(
   mode: AlertMode,
   previous: Cursor,
   now: number,
+  language: Language = 'fr',
 ): Decision {
+  const tr = translator(language)
   const cursor: Cursor = { last: previous.last, delay: previous.delay }
   const { from, to, run } = ride
   if (run.cancelled || from.skipped || to.skipped)
@@ -62,8 +67,9 @@ export function decideStop(
       ...cursor,
       done: true,
       message: {
-        title: run.line + (run.cancelled ? ' · Course supprimée' : ' · Arrêt non desservi'),
-        body: 'Vérifie ton trajet dans MyTEC. Les alertes de cette course s’arrêtent ici.',
+        title:
+          run.line + (run.cancelled ? ' ' + tr('· Course supprimée') : ' ' + tr('· Arrêt non desservi')),
+        body: tr('Vérifie ton trajet dans Haltigo Maps. Les alertes de cette course s’arrêtent ici.'),
       },
     }
   const stops = run.visits.slice(from.index, to.index + 1).filter((s) => !s.skipped)
@@ -113,11 +119,13 @@ export function decideStop(
   if (reached.index === from.index) {
     if (next === to)
       result.message = {
-        title: run.line + (source === 'estimated' ? ' · Arrivée estimée' : ' · Arrivée proche'),
-        body: 'Prépare-toi à descendre à ' + to.station.name + '.',
+        title:
+          run.line +
+          (source === 'estimated' ? ' ' + tr('· Arrivée estimée') : ' ' + tr('· Arrivée proche')),
+        body: tr('Prépare-toi à descendre à') + ' ' + to.station.name + '.',
         arrival: true,
       }
   } else if (mode === 'all' || !next || next === to)
-    result.message = stopMessage(ride, reached, next, source)
+    result.message = stopMessage(ride, reached, next, source, language)
   return result
 }

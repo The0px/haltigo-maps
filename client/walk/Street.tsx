@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
@@ -130,11 +131,13 @@ export function Street({
       <canvas
         ref={canvas}
         tabIndex={0}
-        aria-label="Vue à hauteur des yeux. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour recentrer."
+        aria-label={tr(
+          'Vue à hauteur des yeux. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour recentrer.',
+        )}
       />
       {loading && (
         <span className="walking-loading" role="status">
-          Ouverture du parcours…
+          {tr('Ouverture du parcours…')}
         </span>
       )}
       <div
@@ -145,13 +148,13 @@ export function Street({
         data-end={step?.type === 'arrive' || undefined}
         data-silent={!ready || undefined}
       >
-        <span>Entrée</span>
+        <span>{tr('Entrée')}</span>
         <DirectionIcon step={step} size={29} />
       </div>
       {turned && (
         <button className="walking-center" onClick={() => view.current?.look.center()}>
           <LocateFixed size={18} />
-          Recentrer
+          {tr('Recentrer')}
         </button>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { mapLimits, mapDay, mapWindow, withinMapBudget, type MapUse } from '../../shared/mapBudget'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
@@ -5,7 +6,7 @@ export function deviceUse(service: MapUse, store: Store, now = Date.now(), spend
   const key = 'mytec-budget-' + service
   const timestamps: unknown = JSON.parse(store.getItem(key) ?? '[]')
   if (!Array.isArray(timestamps) || !timestamps.every((n) => Number.isSafeInteger(n) && n >= 0))
-    throw new Error('Compteur indisponible')
+    throw new Error(tr('Compteur indisponible'))
   const recent = timestamps.filter((t) => t > now - mapWindow)
   const count = { day: recent.filter((t) => t > now - mapDay).length, rolling: recent.length }
   const allowed = withinMapBudget(service, 'device', count)
@@ -44,13 +45,14 @@ export function remainingToday() {
     }
     return (
       remaining('map') +
-      ' cartes · ' +
+      (' ' + tr('cartes ·') + ' ') +
       remaining('directions') +
-      ' trajets à pied · ' +
+      (' ' + tr('trajets à pied ·') + ' ') +
       remaining('search') +
-      ' recherches'
+      ' ' +
+      tr('recherches')
     )
   } catch {
-    return 'Compteur indisponible. Plan local activé.'
+    return tr('Compteur indisponible. Plan local activé.')
   }
 }

@@ -1,3 +1,5 @@
+import { receiveNativeLanguage } from './language'
+import { languages, type Language, type LanguageSetting } from '../shared/i18n'
 import { useSyncExternalStore } from 'react'
 import { stepText, type Ride } from '../shared/journey'
 import type { Timetable } from '../shared/metro'
@@ -12,7 +14,7 @@ type NativeChannel = {
 }
 declare global {
   interface Window {
-    MyTECNative?: NativeChannel
+    HaltigoNative?: NativeChannel
   }
 }
 export type NativeTrip = {
@@ -45,6 +47,8 @@ export type NativeUpdate = {
 
 type NativeState = {
   type: 'state'
+  language?: LanguageSetting
+  systemLanguage?: Language
   version: string
   update: NativeUpdate
   locate: boolean
@@ -70,6 +74,7 @@ type Command =
         | 'stop'
         | 'undo'
     }
+  | { type: 'language'; setting: LanguageSetting }
   | { type: 'plans'; station: string; line?: string }
   | { type: 'wake'; enabled: boolean }
   | { type: 'preferences'; voice?: boolean; sensors?: boolean; stops?: boolean }
@@ -79,9 +84,9 @@ type Command =
 export function isAndroid() {
   return (
     typeof window !== 'undefined' &&
-    window.location?.origin === 'https://mytec.nxtaigen.com' &&
+    window.location?.origin === 'https://haltigo.app' &&
     window.location.pathname === '/android' &&
-    typeof window.MyTECNative?.postMessage === 'function'
+    typeof window.HaltigoNative?.postMessage === 'function'
   )
 }
 
@@ -104,7 +109,7 @@ export function useAndroid() {
 function transmit(payload: string) {
   if (!isAndroid() || payload.length > 480000) return false
   try {
-    window.MyTECNative!.postMessage(payload)
+    window.HaltigoNative!.postMessage(payload)
     return true
   } catch {
     return false
@@ -123,7 +128,7 @@ function back() {
 
 export function connectAndroid() {
   if (!isAndroid()) return
-  window.MyTECNative!.onmessage = (event) => {
+  window.HaltigoNative!.onmessage = (event) => {
     let message: NativeState | { type: 'back' | 'showTrip' }
     try {
       message = JSON.parse(event.data)
@@ -131,8 +136,9 @@ export function connectAndroid() {
       return
     }
     if (message?.type === 'back') back()
-    if (message?.type === 'showTrip') window.dispatchEvent(new Event('mytec-trip'))
+    if (message?.type === 'showTrip') window.dispatchEvent(new Event('haltigo-trip'))
     if (message?.type !== 'state') return
+    receiveNativeLanguage(message.language, message.systemLanguage)
     state = message
     for (const listener of listeners) listener()
   }
@@ -147,7 +153,12 @@ function foot(walk?: Walk) {
   return {
     path: walk.path,
     duration: Math.max(1, Math.round(walk.duration)),
-    cues: walk.steps.map((step, i) => ({ at: offsets[i], text: stepText(step) })),
+    cues: walk.steps.map((step, i) => ({
+      at: offsets[i],
+      text: stepText(step),
+      // A language change while walking must also reach the locked-screen service.
+      labels: Object.fromEntries(languages.map((code) => [code, stepText(step, code)])),
+    })),
   }
 }
 
@@ -156,7 +167,7 @@ export function androidJourney(
   { rides = [], before, after, deadline }: AndroidRequest,
   options?: { aboard?: boolean; voice?: boolean; sensors?: boolean; stops?: boolean },
 ) {
-  return JSON.stringify({
+  const plan = {
     type: 'journey.v1',
     ...options,
     rides: rides.map(({ run, from, to }) => ({
@@ -171,7 +182,13 @@ export function androidJourney(
     before: foot(before),
     after: foot(after),
     deadline,
-  })
+  }
+  const payload = JSON.stringify(plan)
+  // Very long walks can approach the native bridge limit. Preserve the route
+  // and current-language cues instead of rejecting an otherwise valid trip.
+  return payload.length <= 480000
+    ? payload
+    : JSON.stringify(plan, (key, value) => (key === 'labels' ? undefined : value))
 }
 
 export function trackAndroid(request: AndroidRequest, settings: Preferences, aboard = false) {

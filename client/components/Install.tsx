@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useState } from 'react'
 import { CheckCircle2, ChevronRight, Download, Smartphone } from 'lucide-react'
 import { useInstall, showInstallPrompt } from '../install'
@@ -11,7 +12,7 @@ function InstallGuide({ close }: { close: () => void }) {
   const ready = state === 'installed' || accepted
   return (
     <Modal
-      title={ready ? 'MyTEC installé' : 'Installer MyTEC'}
+      title={ready ? tr('Haltigo Maps installé') : tr('Installer Haltigo Maps')}
       icon={Smartphone}
       control={modal}
       footer={
@@ -24,53 +25,65 @@ function InstallGuide({ close }: { close: () => void }) {
             }}
           >
             <Download size={18} />
-            Installer
+            {tr('Installer')}
           </button>
         ) : (
           <button type="button" className="primary" onClick={modal.cancel}>
-            Compris
+            {tr('Compris')}
           </button>
         )
       }
     >
       <div className="install-guide">
         <img src="/icon-192.png" alt="" width="68" height="68" />
-        <h3>{ready ? 'Retrouve MyTEC sur ton écran d’accueil' : 'Tes trams à portée de main'}</h3>
+        <h3>
+          {ready
+            ? tr('Retrouve Haltigo Maps sur ton écran d’accueil')
+            : tr('Tes trams à portée de main')}
+        </h3>
         {!ready &&
           (state === 'available' ? (
             <p>
-              Ouvre MyTEC depuis l’écran d’accueil, dans sa propre fenêtre. Confirme l’installation dans
-              ton navigateur.
+              {tr(
+                'Ouvre Haltigo Maps depuis l’écran d’accueil, dans sa propre fenêtre. Confirme l’installation dans ton navigateur.',
+              )}
             </p>
           ) : ios ? (
             <ol>
               <li>
-                Dans Safari, touche <b>Partager</b>.
+                {tr('Dans Safari, touche')} <b>{tr('Partager')}</b>.
               </li>
               <li>
-                Choisis <b>Sur l’écran d’accueil</b>.
+                {tr('Choisis')} <b>{tr('Sur l’écran d’accueil')}</b>.
               </li>
               <li>
-                Active <b>Ouvrir comme app web</b>, puis touche <b>Ajouter</b>.
+                {tr('Active')} <b>{tr('Ouvrir comme app web')}</b>
+                {tr(', puis touche')} <b>{tr('Ajouter')}</b>.
               </li>
             </ol>
           ) : (
             <ol>
               <li>
-                Ouvre MyTEC dans <b>Chrome</b>, puis touche le menu <b>⋮</b>.
+                {tr('Ouvre Haltigo Maps dans')} <b>Chrome</b>
+                {tr(', puis touche le menu')} <b>⋮</b>.
               </li>
               <li>
-                Choisis <b>Installer et créer un raccourci</b> ou <b>Ajouter à l’écran d’accueil</b>.
+                {tr('Choisis')} <b>{tr('Installer et créer un raccourci')}</b> {tr('ou')}{' '}
+                <b>{tr('Ajouter à l’écran d’accueil')}</b>.
               </li>
               <li>
-                Confirme avec <b>Installer</b>. Si MyTEC est déjà installé, ouvre son icône.
+                {tr('Confirme avec')} <b>{tr('Installer')}</b>
+                {tr('. Si Haltigo Maps est déjà installé, ouvre son icône.')}
               </li>
             </ol>
           ))}
         <p>
-          Dans <b>Paramètres → À bord</b>, active les notifications et fais un essai écran verrouillé.
+          {tr('Dans')} <b>{tr('Paramètres → À bord')}</b>
+          {tr(', active les notifications et fais un essai écran verrouillé.')}
         </p>
-        <p className="hint">Une connexion Internet est nécessaire pour le direct et les alertes.</p>
+        <p className="hint">
+          {tr('Une connexion Internet est nécessaire pour le direct et les alertes.')}
+        </p>
       </div>
     </Modal>
   )
@@ -89,7 +102,7 @@ export function InstallButton() {
         aria-haspopup="dialog"
       >
         <img src="/icon-192.png" width="32" height="32" alt="" />
-        {ready ? 'MyTEC installé' : 'Installer MyTEC'}
+        {ready ? tr('Haltigo Maps installé') : tr('Installer Haltigo Maps')}
         {ready ? <CheckCircle2 size={18} /> : <ChevronRight size={18} />}
       </button>
       {open && <InstallGuide close={() => setOpen(false)} />}

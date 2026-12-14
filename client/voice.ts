@@ -1,3 +1,4 @@
+import { language, locale, tr, type Language } from '../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 
 import { announcementPlayer, clipsFor } from './announcements'
@@ -12,28 +13,37 @@ type Host = {
 export function voiceAvailable() {
   return (
     typeof window !== 'undefined' &&
-    (!!window.AudioContext || (!!window.speechSynthesis && !!window.SpeechSynthesisUtterance))
+    ((language() === 'fr' && !!window.AudioContext) ||
+      (!!window.speechSynthesis && !!window.SpeechSynthesisUtterance))
   )
 }
 
-export function frenchVoice(voices: SpeechSynthesisVoice[]) {
+export function guidanceVoice(voices: SpeechSynthesisVoice[], selected: Language) {
   const score = (v: SpeechSynthesisVoice) => {
     const lang = v.lang.replace('_', '-').toLowerCase()
-    return (v.localService ? 4 : 0) + (lang === 'fr-be' ? 3 : lang === 'fr-fr' ? 2 : 1)
+    return (
+      (v.localService ? 4 : 0) +
+      (lang === selected + '-be' ? 3 : lang === selected + '-' + selected ? 2 : 1)
+    )
   }
-  return voices.filter((v) => /^fr($|[-_])/i.test(v.lang)).sort((a, b) => score(b) - score(a))[0]
+  return voices
+    .filter((v) => v.lang.toLowerCase().split(/[-_]/)[0] === selected)
+    .sort((a, b) => score(b) - score(a))[0]
 }
 
 function voiceError(error: string) {
   if (error === 'silent')
-    return 'La voix s’est arrêtée trop tôt. Vérifie la sortie audio et les voix françaises de ton appareil.'
-  if (error === 'not-allowed') return 'Lecture bloquée. Touche le bouton vocal pour réessayer.'
-  if (error === 'canceled' || error === 'interrupted') return 'Lecture interrompue. Relance l’annonce.'
+    return tr(
+      'La voix s’est arrêtée trop tôt. Vérifie la sortie audio et les voix françaises de ton appareil.',
+    )
+  if (error === 'not-allowed') return tr('Lecture bloquée. Touche le bouton vocal pour réessayer.')
+  if (error === 'canceled' || error === 'interrupted')
+    return tr('Lecture interrompue. Relance l’annonce.')
   if (error === 'network')
-    return 'Voix indisponible hors connexion. Télécharge une voix française sur ton appareil.'
+    return tr('Voix indisponible hors connexion. Télécharge une voix française sur ton appareil.')
   if (error === 'audio-busy' || error === 'audio-hardware')
-    return 'Sortie audio indisponible. Vérifie tes écouteurs ou le haut-parleur.'
-  return 'Lecture impossible. Vérifie la synthèse vocale et les voix françaises de ton appareil.'
+    return tr('Sortie audio indisponible. Vérifie tes écouteurs ou le haut-parleur.')
+  return tr('Lecture impossible. Vérifie la synthèse vocale et les voix françaises de ton appareil.')
 }
 
 export type VoiceStatus = { speaking: boolean; error?: string; finished?: boolean; voice?: string }
@@ -57,13 +67,16 @@ export function voicePlayer(host: Host, update: (s: VoiceStatus) => void) {
     stop(true)
     if (!text) return
     if (host.document.hidden)
-      return update({ speaking: false, error: 'Garde MyTEC au premier plan pour écouter les annonces.' })
-    const clips = recorded && clipsFor(text)
+      return update({
+        speaking: false,
+        error: tr('Garde Haltigo Maps au premier plan pour écouter les annonces.'),
+      })
+    const clips = language() === 'fr' && recorded && clipsFor(text)
     if (recorded && clips) {
-      update({ speaking: true, voice: 'MyTEC' })
+      update({ speaking: true, voice: 'Haltigo Maps' })
       recorded.play(
         clips,
-        () => update({ speaking: false, finished: true, voice: 'MyTEC' }),
+        () => update({ speaking: false, finished: true, voice: 'Haltigo Maps' }),
         () => systemVoice(text),
       )
     } else systemVoice(text)
@@ -72,7 +85,7 @@ export function voicePlayer(host: Host, update: (s: VoiceStatus) => void) {
     if (!synth || !host.SpeechSynthesisUtterance)
       return update({
         speaking: false,
-        error: 'Annonce indisponible. Vérifie ta connexion et réessaie.',
+        error: tr('Annonce indisponible. Vérifie ta connexion et réessaie.'),
       })
     const utterance = new host.SpeechSynthesisUtterance(text)
     current = utterance
@@ -94,9 +107,9 @@ export function voicePlayer(host: Host, update: (s: VoiceStatus) => void) {
     }
     try {
       const voices = synth.getVoices().filter((v) => !previous || v.voiceURI !== previous.voiceURI)
-      voice = frenchVoice(voices)
+      voice = guidanceVoice(voices, language())
       if (voice) utterance.voice = voice
-      utterance.lang = voice?.lang ?? 'fr-FR'
+      utterance.lang = voice?.lang ?? locale()
       let start = performance.now()
       utterance.onend = () => {
         // Some engines report success immediately for a missing system voice.
@@ -128,7 +141,7 @@ export function voicePlayer(host: Host, update: (s: VoiceStatus) => void) {
   host.document.addEventListener('visibilitychange', visibility)
   return {
     speak,
-    preload: () => recorded?.preload(),
+    preload: () => language() === 'fr' && recorded?.preload(),
     stop,
     dispose() {
       host.document.removeEventListener('visibilitychange', visibility)
@@ -141,18 +154,19 @@ export function voicePlayer(host: Host, update: (s: VoiceStatus) => void) {
 export function useVoice(preload = false) {
   const [status, setStatus] = useState<VoiceStatus>({ speaking: false })
   const ref = useRef<ReturnType<typeof voicePlayer> | undefined>(undefined)
+  const selected = language()
   useEffect(() => {
     if (preload && voiceAvailable()) {
       ref.current ??= voicePlayer(window, setStatus)
       ref.current.preload()
     }
-  }, [preload])
+  }, [preload, selected])
   useEffect(
     () => () => {
       ref.current?.dispose()
       ref.current = undefined
     },
-    [],
+    [selected],
   )
   return {
     ...status,
@@ -161,7 +175,7 @@ export function useVoice(preload = false) {
       if (!voiceAvailable())
         return setStatus({
           speaking: false,
-          error: 'La synthèse vocale est indisponible dans ce navigateur.',
+          error: tr('La synthèse vocale est indisponible dans ce navigateur.'),
         })
       ref.current ??= voicePlayer(window, setStatus)
       ref.current.speak(text)

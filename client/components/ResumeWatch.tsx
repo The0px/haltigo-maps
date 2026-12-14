@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useEffect, useState } from 'react'
 import { BellRing, X } from 'lucide-react'
 import { savedWatch, stopWatch, type SavedWatch } from '../push'
@@ -25,7 +26,7 @@ export function ResumeWatch({
           setError(false)
         }
       } catch {
-        // Keep the last known state until the phone can reach MyTEC again.
+        // Keep the last known state until the phone can reach Haltigo Maps again.
       }
     }
     void check()
@@ -42,7 +43,7 @@ export function ResumeWatch({
   if (error)
     return (
       <p className="hint" role="status">
-        Arrêt des alertes en attente de connexion.
+        {tr('Arrêt des alertes en attente de connexion.')}
       </p>
     )
   if (!watch) return null
@@ -56,12 +57,14 @@ export function ResumeWatch({
         onClick={() => ride && resume(ride, watch)}
       >
         <BellRing size={18} />
-        {ride ? 'Reprendre · ' + ride.run.line + ' vers ' + ride.to.station.name : 'Alertes en cours'}
+        {ride
+          ? tr('Reprendre ·') + ' ' + ride.run.line + ' ' + tr('vers') + ' ' + ride.to.station.name
+          : tr('Alertes en cours')}
       </button>
       <button
         type="button"
         className="icon-btn"
-        aria-label="Arrêter les alertes en cours"
+        aria-label={tr('Arrêter les alertes en cours')}
         onClick={async () => {
           setWatch(undefined)
           if (!(await stopWatch(watch.id))) setError(true)

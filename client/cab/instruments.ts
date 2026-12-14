@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import {
   CanvasTexture,
   Color,
@@ -141,7 +142,7 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
     ctx.fillText(label, 168, 65, w * 0.46 - 91)
     ctx.textAlign = 'right'
     ctx.font = '700 47px Inter, sans-serif'
-    ctx.fillStyle = range === 'En station' ? '#a1fbd3' : '#e4f6ff'
+    ctx.fillStyle = range === tr('En station') ? '#a1fbd3' : '#e4f6ff'
     ctx.fillText(range, w - 23, 65, w * 0.54 - 118)
     ctx.textAlign = 'left'
     const size = clampSize(w)
@@ -155,7 +156,7 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
     ctx.font = '650 54px Inter, sans-serif'
     ctx.fillText(line, 30, 70)
     ctx.font = '550 47px Inter, sans-serif'
-    ctx.fillText(range === 'En station' ? 'En station' : 'Prochain arrêt', 153, 69)
+    ctx.fillText(range === tr('En station') ? tr('En station') : tr('Prochain arrêt'), 153, 69)
     ctx.fillStyle = '#ffcf7e'
     ctx.font = '700 96px Inter, sans-serif'
     ctx.fillText(station, 27, 178, canvas.width - 54)

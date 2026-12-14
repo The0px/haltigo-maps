@@ -15,7 +15,7 @@ class UpdateTest {
     private val update = Update(1007, "0.1.7")
     private val bytes = ByteArray(150_000) { (it % 219).toByte() }
     private val hash = MessageDigest.getInstance("SHA-256").digest(bytes).hexDigest()
-    private val checksum = "$hash  MyTEC-0.1.7.apk\n"
+    private val checksum = "$hash  Haltigo-Maps-0.1.7.apk\n"
 
     private fun store(
         metadata: String = checksum,
@@ -33,8 +33,8 @@ class UpdateTest {
     private fun ApkStore.fetch() = download(update, { _, _ -> }, {})
 
     @Test fun onlyCanonicalIncreasingReleaseNumbersBuildAssetPaths() {
-        assertEquals("https://github.com/The0px/mytec/releases/download/android-v0.1.7/MyTEC-0.1.7.apk", update.url)
-        assertEquals("MyTEC-1.4.10.apk", Update(1004010, "1.4.10").name)
+        assertEquals("https://github.com/The0px/haltigo-maps/releases/download/android-v0.1.7/Haltigo-Maps-0.1.7.apk", update.url)
+        assertEquals("Haltigo-Maps-1.4.10.apk", Update(1004010, "1.4.10").name)
         assertEquals(2100000000, Update(2100000000, "2100.0.0").code)
         for (invalid in listOf("0.1.7/../../other", "0.1.7#extra", "0.01.7", "0.1.07", "0.1.7\n", "0.1.8", "0.0.1007", "9999.1.0"))
             assertThrows(IllegalArgumentException::class.java) { Update(1007, invalid) }

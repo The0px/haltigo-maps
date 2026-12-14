@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Compass, Navigation2, RotateCcw, Smartphone } from 'lucide-react'
 import { turnAngle } from '../../shared/geo'
@@ -84,12 +85,12 @@ export function CompassButton({ compass }: { compass: Control }) {
   if (!compass.visible) return null
   const retry = status === 'unavailable' || status === 'denied'
   const label = pressed
-    ? 'Désactiver la boussole'
+    ? tr('Désactiver la boussole')
     : retry
-      ? 'Réessayer la boussole'
+      ? tr('Réessayer la boussole')
       : status === 'unsupported'
-        ? 'Fermer le message de la boussole'
-        : 'Activer la boussole'
+        ? tr('Fermer le message de la boussole')
+        : tr('Activer la boussole')
   return (
     <button
       type="button"
@@ -123,19 +124,41 @@ export function CompassButton({ compass }: { compass: Control }) {
 }
 
 const hints: Record<Alignment, string> = {
-  ahead: 'devant toi',
-  left: 'à gauche',
-  right: 'à droite',
-  behind: 'derrière toi',
+  get ahead() {
+    return tr('devant toi')
+  },
+  get left() {
+    return tr('à gauche')
+  },
+  get right() {
+    return tr('à droite')
+  },
+  get behind() {
+    return tr('derrière toi')
+  },
 }
 const labels = {
-  waiting: 'Recherche du nord…',
-  weak: 'Cap incertain · Vue sur le trajet',
-  unavailable: 'Aucun cap reçu · Vue sur le trajet',
-  unsupported: 'Boussole indisponible sur cet appareil',
-  denied: 'Accès refusé · Vue sur le trajet',
-  asking: 'Autorisation en attente…',
-  permission: 'Autoriser la boussole',
+  get waiting() {
+    return tr('Recherche du nord…')
+  },
+  get weak() {
+    return tr('Cap incertain · Vue sur le trajet')
+  },
+  get unavailable() {
+    return tr('Aucun cap reçu · Vue sur le trajet')
+  },
+  get unsupported() {
+    return tr('Boussole indisponible sur cet appareil')
+  },
+  get denied() {
+    return tr('Accès refusé · Vue sur le trajet')
+  },
+  get asking() {
+    return tr('Autorisation en attente…')
+  },
+  get permission() {
+    return tr('Autoriser la boussole')
+  },
 }
 
 export function CompassGuide({
@@ -172,9 +195,9 @@ export function CompassGuide({
           </span>
         )}
         <span role="status">
-          {free ? 'Vue libre' : (entrance ? 'Entrée ' : 'Chemin ') + hints[hint]}
+          {free ? tr('Vue libre') : (entrance ? tr('Entrée') + ' ' : tr('Chemin') + ' ') + hints[hint]}
         </span>
-        <span className="walking-sensor">Boussole</span>
+        <span className="walking-sensor">{tr('Boussole')}</span>
       </div>
     )
   if (!(status in labels)) return null

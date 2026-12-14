@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useContext, type ReactNode } from 'react'
 import { MapAction } from '../mobile'
 import {
@@ -31,17 +32,17 @@ export function Lines({
   onChange: (l?: Line) => void
 }) {
   return (
-    <div className="lines" role="group" aria-label="Choisir la ligne">
+    <div className="lines" role="group" aria-label={tr('Choisir la ligne')}>
       <button className="all-lines" aria-pressed={!value} onClick={() => onChange()}>
-        Toutes
+        {tr('Toutes')}
       </button>
       {lines.map((l) => (
         <button
           key={l}
           className={'line-button ' + l}
           aria-pressed={value === l}
-          aria-label={'Ligne ' + l}
-          title={'Uniquement la ligne ' + l}
+          aria-label={tr('Ligne') + ' ' + l}
+          title={tr('Uniquement la ligne') + ' ' + l}
           style={{ '--route': color(l) } as React.CSSProperties}
           onClick={() => onChange(l)}
         >
@@ -65,15 +66,20 @@ export function Header({
   const map = useContext(MapAction)
   return (
     <header className="page-head">
-      <button className="icon-btn" onClick={onBack} aria-label="Retour">
+      <button className="icon-btn" onClick={onBack} aria-label={tr('Retour')}>
         <ArrowLeft size={21} />
       </button>
       <h2 tabIndex={-1}>{title}</h2>
       {(!map || !onMap) && actions}
       {map && (
-        <button className="map-button" type="button" onClick={onMap ?? map} aria-label="Voir la carte">
+        <button
+          className="map-button"
+          type="button"
+          onClick={onMap ?? map}
+          aria-label={tr('Voir la carte')}
+        >
           <MapIcon size={18} />
-          <span>Carte</span>
+          <span>{tr('Carte')}</span>
         </button>
       )}
     </header>
@@ -84,7 +90,7 @@ export function Favorite({ active, onClick }: { active: boolean; onClick: () => 
     <button
       className="icon-btn star"
       onClick={onClick}
-      aria-label={active ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+      aria-label={active ? tr('Retirer des favoris') : tr('Ajouter aux favoris')}
       aria-pressed={active}
     >
       <Star size={20} fill={active ? '#ffcd24' : 'none'} />
@@ -93,7 +99,7 @@ export function Favorite({ active, onClick }: { active: boolean; onClick: () => 
 }
 export function Close({ onClick }: { onClick: () => void }) {
   return (
-    <button className="icon-btn" aria-label="Fermer" onClick={onClick}>
+    <button className="icon-btn" aria-label={tr('Fermer')} onClick={onClick}>
       <X size={20} />
     </button>
   )
@@ -103,7 +109,7 @@ export function StationPicker({ station, onClick }: { station: Station; onClick:
     <button
       className="station-select"
       onClick={onClick}
-      aria-label={'Changer de station, ' + station.name}
+      aria-label={tr('Changer de station,') + ' ' + station.name}
     >
       <h2>{station.name}</h2>
       <ChevronDown size={17} strokeWidth={2.5} />
@@ -143,23 +149,23 @@ export function DepartureRow({
         <span>
           {cancelled ? (
             v.skipped ? (
-              'Arrêt non desservi'
+              tr('Arrêt non desservi')
             ) : (
-              'Supprimé'
+              tr('Supprimé')
             )
           ) : delayed ? (
             <span className={difference > 0 ? 'late' : 'early'}>
               {difference > 0 ? '+' : ''}
-              {difference} min · prévu à {clock(v.scheduled)}
+              {difference} {tr('min · prévu à')} {clock(v.scheduled)}
             </span>
           ) : isNextDay ? (
             dayLabel(today(v.departure), now)
           ) : following ? (
-            'Puis ' + clock(following.visit.departure)
+            tr('Puis') + ' ' + clock(following.visit.departure)
           ) : v.updated ? (
-            'Horaire actualisé'
+            tr('Horaire actualisé')
           ) : full ? null : (
-            'Horaire prévu'
+            tr('Horaire prévu')
           )}
         </span>
       </div>
@@ -168,7 +174,7 @@ export function DepartureRow({
           {v.updated && !cancelled && <Radio className="live-wave" size={14} />}
           {countdown && !cancelled ? (
             <>
-              {when === 0 ? 'Imminent' : when} {when > 0 && <small>min</small>}
+              {when === 0 ? tr('Imminent') : when} {when > 0 && <small>{tr('min')}</small>}
             </>
           ) : (
             clock(v.departure)
@@ -201,7 +207,7 @@ export function TimeChip({
         <>
           <Clock3 size={18} />
           <span>
-            <b>Aperçu</b>
+            <b>{tr('Aperçu')}</b>
             <em>·</em>
             {dayLabel(today(at), now)} {clock(at)}
           </span>
@@ -210,7 +216,7 @@ export function TimeChip({
         <>
           <span className={'signal ' + (connected ? 'online' : '')} />
           <span>
-            <b>{offline ? 'Hors ligne' : connected ? 'En direct' : 'Sans direct'}</b>
+            <b>{offline ? tr('Hors ligne') : connected ? tr('En direct') : tr('Sans direct')}</b>
             <em>·</em>
             {clock(at)}
           </span>
@@ -219,7 +225,7 @@ export function TimeChip({
     </>
   )
   return onClick ? (
-    <button className="time-chip" onClick={onClick} aria-label="Modifier la date et l’heure">
+    <button className="time-chip" onClick={onClick} aria-label={tr('Modifier la date et l’heure')}>
       {contents}
       <ChevronDown size={16} />
     </button>

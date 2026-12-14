@@ -1,3 +1,5 @@
+import { placeLabels } from '../../shared/address'
+import { tr, locale, localizedMessage } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpDown,
@@ -35,6 +37,13 @@ import { Badge, Lines } from './Common'
 import { JourneyTime, type TimeChoice } from './JourneyTime'
 export type Field = 'origin' | 'destination'
 export type Fields = Partial<Record<Field, Place>>
+export function placeDetail(place: Place) {
+  if (!place.kind || place.station) return place.detail
+  const parts = place.detail.split(' · ')
+  if (parts[0] === 'Numéro non localisé') parts[0] = tr('Numéro non localisé')
+  else if (parts[0] === placeLabels[place.kind]) parts[0] = localizedMessage(parts[0])
+  return parts.map((part) => part.replace(/^Près de /, tr('Près de') + ' ')).join(' · ')
+}
 export const stationPlace = (s: Station): Place => ({
   name: s.name,
   detail: s.city,
@@ -57,7 +66,7 @@ export function stationOptions(stations: Station[], query: string, favorites: st
       const fields = ' ' + normalize(s.name + ' ' + s.city + ' ' + s.lines.join(' '))
       return terms.every((t) => fields.includes(/^[a-z]{1,2}$/.test(t) ? ' ' + t : t))
     })
-    .sort((a, b) => priority(b) - priority(a) || a.name.localeCompare(b.name, 'fr'))
+    .sort((a, b) => priority(b) - priority(a) || a.name.localeCompare(b.name, locale()))
 }
 const placeIcons = {
   mall: ShoppingBag,
@@ -158,7 +167,7 @@ export function Planner({
     const origin = kind === 'origin',
       open = active === kind
     const place = fields[kind]
-    const label = origin ? 'Adresse de départ' : 'Adresse ou station d’arrivée'
+    const label = origin ? tr('Adresse de départ') : tr('Adresse ou station d’arrivée')
     return (
       <div className={'place-input' + (open ? ' focused' : '')}>
         {origin ? (
@@ -179,7 +188,7 @@ export function Planner({
           aria-controls={open ? 'suggestions' : undefined}
           aria-expanded={open}
           aria-activedescendant={open && choice >= 0 ? 'option-' + choice : undefined}
-          placeholder={origin ? 'Adresse de départ' : 'Où vas-tu ?'}
+          placeholder={origin ? tr('Adresse de départ') : tr('Où vas-tu ?')}
           value={open ? query : (place?.name ?? '')}
           maxLength={170}
           onKeyDown={(e) => {
@@ -221,11 +230,11 @@ export function Planner({
             aria-label={
               open
                 ? query
-                  ? 'Effacer la recherche'
-                  : 'Fermer la recherche'
+                  ? tr('Effacer la recherche')
+                  : tr('Fermer la recherche')
                 : origin
-                  ? 'Effacer le départ'
-                  : 'Effacer l’arrivée'
+                  ? tr('Effacer le départ')
+                  : tr('Effacer l’arrivée')
             }
             onClick={() => {
               if (open && query) {
@@ -241,8 +250,8 @@ export function Planner({
           </button>
         ) : origin ? (
           <button
-            aria-label="Utiliser ma position comme départ"
-            title="Ma position"
+            aria-label={tr('Utiliser ma position comme départ')}
+            title={tr('Ma position')}
             className="clear-input gps-quick"
             onClick={() => onGps(kind)}
           >
@@ -262,8 +271,8 @@ export function Planner({
         </div>
         <button
           className="swap"
-          title="Inverser le trajet"
-          aria-label="Inverser le trajet"
+          title={tr('Inverser le trajet')}
+          aria-label={tr('Inverser le trajet')}
           onClick={() => {
             activate()
             onFields({ origin: fields.destination, destination: fields.origin })
@@ -276,24 +285,24 @@ export function Planner({
             className="suggestions"
             id="suggestions"
             role="listbox"
-            aria-label="Résultats de recherche"
+            aria-label={tr('Résultats de recherche')}
           >
             {!searching && (
               <div className="quick-picks">
                 <button onClick={() => onGps(active)}>
                   <Navigation size={16} />
-                  {requesting ? 'Localisation…' : 'Ma position'}
+                  {requesting ? tr('Localisation…') : tr('Ma position')}
                 </button>
                 <button onClick={() => onPick(active)}>
                   <MapPinned size={17} />
-                  Sur la carte
+                  {tr('Sur la carte')}
                 </button>
               </div>
             )}
             {!searching && (
               <div className="suggest-label">
-                {recent.length ? 'Récents et stations' : 'Stations populaires'}
-                {recent.length > 0 && <button onClick={onClear}>Effacer</button>}
+                {recent.length ? tr('Récents et stations') : tr('Stations populaires')}
+                {recent.length > 0 && <button onClick={onClear}>{tr('Effacer')}</button>}
               </div>
             )}
             {results.map((p, i) => {
@@ -321,7 +330,7 @@ export function Planner({
                   </span>
                   <span className="result-copy">
                     <strong>{p.name}</strong>
-                    <small>{p.detail.replace(/\b(\d{4}) /g, '$1\u00a0')}</small>
+                    <small>{placeDetail(p).replace(/\b(\d{4}) /g, '$1\u00a0')}</small>
                   </span>
                   {station ? (
                     <div className="mini-badges">
@@ -339,26 +348,26 @@ export function Planner({
               <p className="search-status" role="status">
                 <Search size={14} />{' '}
                 {/\b\d{1,3}[a-z]?\b/i.test(query)
-                  ? 'Vérification du numéro…'
-                  : 'Recherche d’adresses et de lieux…'}
+                  ? tr('Vérification du numéro…')
+                  : tr('Recherche d’adresses et de lieux…')}
               </p>
             )}
             {!busy && searching && !results.length && !error && (
               <p className="search-status">
                 {query.trim().length < 3
-                  ? 'Continue à écrire pour élargir la recherche.'
-                  : 'Aucun lieu trouvé. Essaie avec la commune.'}
+                  ? tr('Continue à écrire pour élargir la recherche.')
+                  : tr('Aucun lieu trouvé. Essaie avec la commune.')}
               </p>
             )}
             {error && !local.length && (
               <p className="search-status" role="status">
-                {matches.length ? 'Suggestions locales uniquement.' : error}
+                {matches.length ? tr('Suggestions locales uniquement.') : error}
               </p>
             )}
             {searching && (
               <button className="from-map" onClick={() => onPick(active)}>
                 <MapPinned size={16} />
-                Choisir un point sur la carte
+                {tr('Choisir un point sur la carte')}
               </button>
             )}
           </div>
@@ -366,7 +375,7 @@ export function Planner({
       </div>
       {!active && <JourneyTime choice={timing} />}
       <div className="line-picker">
-        <span>Ligne</span>
+        <span>{tr('Ligne')}</span>
         <Lines value={line} onChange={onLine} lines={tt.lines} />
       </div>
       <div className="plan-button">
@@ -387,12 +396,12 @@ export function Planner({
           {fields.origin && !fields.destination && timing.arriveBy == null ? (
             <>
               <MapPin size={18} />
-              Trouver ma station
+              {tr('Trouver ma station')}
             </>
           ) : (
             <>
               <CornerUpRight size={19} strokeWidth={2.5} />
-              Calculer l’itinéraire
+              {tr('Calculer l’itinéraire')}
             </>
           )}
         </button>
@@ -402,7 +411,7 @@ export function Planner({
       </div>
       {fields.origin && !fields.destination && !active && timing.arriveBy == null && (
         <small className="helper">
-          <Check size={14} /> Arrivée facultative pour rejoindre une station
+          <Check size={14} /> {tr('Arrivée facultative pour rejoindre une station')}
         </small>
       )}
     </div>
@@ -442,10 +451,11 @@ function DirectWalk({
       )
       if (controller.signal.aborted) return
       if (result.distance < 1 || result.path.length < 2)
-        setError('Les deux points rejoignent le même chemin. Choisis une autre adresse.')
+        setError(tr('Les deux points rejoignent le même chemin. Choisis une autre adresse.'))
       else open(result)
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Chemin indisponible.')
+      if (!controller.signal.aborted)
+        setError(e instanceof Error ? e.message : tr('Chemin indisponible.'))
     } finally {
       if (!controller.signal.aborted) setBusy(false)
     }
@@ -454,7 +464,7 @@ function DirectWalk({
     <>
       <button className="walk-direct" type="button" disabled={busy} onClick={start}>
         <Footprints size={18} />
-        {busy ? 'Calcul…' : 'Tout à pied'}
+        {busy ? tr('Calcul…') : tr('Tout à pied')}
       </button>
       {error && (
         <span className="walk-direct-error" role="status">

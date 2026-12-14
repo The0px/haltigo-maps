@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { LocateFixed } from 'lucide-react'
 import type { Coord } from '../../shared/types'
@@ -125,8 +126,10 @@ export function MapboxStreet(props: Props) {
         role="img"
         aria-label={
           mode === 'street'
-            ? 'Marche en 3D avec Mapbox. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour recentrer.'
-            : 'Plan du parcours à pied avec Mapbox'
+            ? tr(
+                'Marche en 3D avec Mapbox. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour recentrer.',
+              )
+            : tr('Plan du parcours à pied avec Mapbox')
         }
       />
       <div
@@ -137,18 +140,18 @@ export function MapboxStreet(props: Props) {
         data-end={mode === 'overview' || step?.type === 'arrive' || undefined}
         data-silent={!ready || undefined}
       >
-        <span>Entrée</span>
+        <span>{tr('Entrée')}</span>
         <DirectionIcon step={mode === 'overview' ? undefined : step} size={29} />
       </div>
       <div ref={puck} hidden className="walking-puck" aria-hidden />
       {turned && mode === 'street' && (
         <button className="walking-center" onClick={() => controls.current?.center()}>
-          <LocateFixed size={17} /> Recentrer
+          <LocateFixed size={17} /> {tr('Recentrer')}
         </button>
       )}
       {loading && (
         <span className="walking-loading" role="status">
-          Chargement de la carte…
+          {tr('Chargement de la carte…')}
         </span>
       )}
     </div>

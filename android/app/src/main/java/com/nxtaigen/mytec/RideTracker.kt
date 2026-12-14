@@ -2,10 +2,12 @@ package com.nxtaigen.mytec
 
 import kotlin.math.*
 
-enum class Source(val label: String, val estimated: Boolean = false) {
-    PHONE("Position du téléphone"), TEC("Rame localisée par le TEC"), USER("Station indiquée"),
-    SENSOR("Estimation avec les capteurs", true), CLOCK("Estimation horaire", true),
-    WAIT("En attente de localisation"), STALE("Dernière position connue", true)
+enum class Source(private val text: () -> String, val estimated: Boolean = false) {
+    PHONE({ tr("Position du téléphone") }), TEC({ tr("Rame localisée par le TEC") }), USER({ tr("Station indiquée") }),
+    SENSOR({ tr("Estimation avec les capteurs") }, true), CLOCK({ tr("Estimation horaire") }, true),
+    WAIT({ tr("En attente de localisation") }), STALE({ tr("Dernière position connue") }, true);
+
+    val label: String get() = text()
 }
 
 data class Tracking(

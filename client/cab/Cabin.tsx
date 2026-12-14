@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Armchair, ScanEye } from 'lucide-react'
 import type { Timetable } from '../../shared/metro'
@@ -32,25 +33,25 @@ type Props = {
 function readout({ ride: { run }, source, reading: { station, distance, estimatedStop } }: Props) {
   const label =
     source === 'hybrid'
-      ? 'Capteurs · estimé'
+      ? tr('Capteurs · estimé')
       : estimatedStop
-        ? 'Estimation'
+        ? tr('Estimation')
         : source === 'preview'
-          ? 'Aperçu'
+          ? tr('Aperçu')
           : source === 'tec'
-            ? 'Tram TEC'
+            ? tr('Tram TEC')
             : source === 'gps'
               ? 'GPS'
               : source === 'timetable'
-                ? 'Estimation'
+                ? tr('Estimation')
                 : source === 'waiting'
-                  ? 'En attente'
-                  : 'Signal incertain'
+                  ? tr('En attente')
+                  : tr('Signal incertain')
   return {
     line: run.line,
     station: station.name,
     label,
-    range: distance == null ? '—' : distance === 0 ? 'En station' : meters(distance),
+    range: distance == null ? '—' : distance === 0 ? tr('En station') : meters(distance),
   }
 }
 
@@ -127,22 +128,24 @@ export default function Cabin(props: Props) {
     <section
       className="cab"
       data-tunnel={props.underground ? '' : undefined}
-      aria-label="Vue depuis la cabine du tram"
+      aria-label={tr('Vue depuis la cabine du tram')}
     >
       <canvas
         ref={ref}
         tabIndex={0}
-        aria-label="Vue 3D. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour regarder devant, Fin pour voir les sièges."
-        title="Fais glisser pour regarder autour de toi"
+        aria-label={tr(
+          'Vue 3D. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour regarder devant, Fin pour voir les sièges.',
+        )}
+        title={tr('Fais glisser pour regarder autour de toi')}
       />
       {unavailable ? (
         <div className="cab-error" role="status">
           <strong>
             {unavailable === 'restoring'
-              ? 'Rétablissement de la cabine…'
-              : 'Vue 3D indisponible sur cet appareil'}
+              ? tr('Rétablissement de la cabine…')
+              : tr('Vue 3D indisponible sur cet appareil')}
           </strong>
-          <span>Utilise « Carte » pour revenir au plan.</span>
+          <span>{tr('Utilise « Carte » pour revenir au plan.')}</span>
         </div>
       ) : (
         <>
@@ -159,15 +162,15 @@ export default function Cabin(props: Props) {
           <button
             type="button"
             className={'look-button' + (turned ? ' forward' : '')}
-            aria-label={turned ? 'Regarder devant' : 'Voir l’intérieur du tram'}
-            title={turned ? 'Regarder devant' : 'Voir l’intérieur du tram'}
+            aria-label={turned ? tr('Regarder devant') : tr('Voir l’intérieur du tram')}
+            title={turned ? tr('Regarder devant') : tr('Voir l’intérieur du tram')}
             onClick={() => (turned ? look.current?.center() : look.current?.rear())}
           >
             {turned ? <ScanEye size={18} /> : <Armchair size={18} />}{' '}
-            <span>{turned ? 'Regarder devant' : 'Intérieur'}</span>
+            <span>{turned ? tr('Regarder devant') : tr('Intérieur')}</span>
           </button>
           <div className="cab-credit">
-            {sceneryFailed ? 'Décor partiel' : 'Reconstitution 3D'} · <CityCredits cab />
+            {sceneryFailed ? tr('Décor partiel') : tr('Reconstitution 3D')} · <CityCredits cab />
           </div>
         </>
       )}

@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "MyTEC · Métro de Charleroi",
-  "short_name": "MyTEC",
+  "name": "Haltigo Maps",
+  "short_name": "Haltigo Maps",
   "description": "Itinéraires, horaires et suivi des trams de Charleroi arrêt par arrêt.",
   "lang": "fr-BE",
   "scope": "/",

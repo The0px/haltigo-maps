@@ -1,3 +1,4 @@
+import { tr, locale } from '../../shared/i18n'
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { dayLabel, plusDay, today } from '../../shared/time'
@@ -28,7 +29,7 @@ export function Calendar({
   const focused = useRef<HTMLButtonElement>(null)
   const moving = useRef(false)
   const active = clampDay(cursor, min, max)
-  const month = useMemo(() => calendarMonth(active), [active.slice(0, 7)])
+  const month = useMemo(() => calendarMonth(active), [active.slice(0, 7), locale()])
   const grid = useSlide<HTMLDivElement>(month.start)
   const current = today(now)
   useLayoutEffect(() => setCursor(day), [day])
@@ -55,7 +56,7 @@ export function Calendar({
           <button
             type="button"
             className="icon-btn"
-            aria-label="Mois précédent"
+            aria-label={tr('Mois précédent')}
             disabled={month.start <= min}
             onClick={() => setCursor(clampDay(shiftMonth(active, -1), min, max))}
           >
@@ -64,7 +65,7 @@ export function Calendar({
           <button
             type="button"
             className="icon-btn"
-            aria-label="Mois suivant"
+            aria-label={tr('Mois suivant')}
             disabled={month.end >= max}
             onClick={() => setCursor(clampDay(shiftMonth(active, 1), min, max))}
           >
@@ -73,7 +74,7 @@ export function Calendar({
         </div>
         <div className="calendar-grid" role="grid" aria-label={month.title} ref={grid}>
           <div className="calendar-row day-names" role="row">
-            {['Lu', 'Ma', 'Me', 'Je', 'Ve', 'Sa', 'Di'].map((name) => (
+            {[tr('Lu'), tr('Ma'), tr('Me'), tr('Je'), tr('Ve'), tr('Sa'), tr('Di')].map((name) => (
               <span key={name} role="columnheader">
                 {name}
               </span>
@@ -146,7 +147,7 @@ export function Calendar({
               setExpanded(!expanded)
             }}
           >
-            {shortcuts.includes(day) ? 'Autre date' : shortDate(day)}
+            {shortcuts.includes(day) ? tr('Autre date') : shortDate(day)}
             <ChevronDown size={15} />
           </button>
         )}

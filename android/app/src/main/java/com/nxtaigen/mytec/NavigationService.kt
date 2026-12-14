@@ -89,7 +89,7 @@ class NavigationService : Service() {
                 if (Build.VERSION.SDK_INT >= 29) startForeground(TRACKING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
                 else startForeground(TRACKING_ID, notification)
             } catch (_: RuntimeException) {
-                Toast.makeText(this, "Ouvre MyTEC et autorise la localisation pour démarrer.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, tr("Ouvre Haltigo Maps et autorise la localisation pour démarrer."), Toast.LENGTH_LONG).show()
                 finishJourney()
                 return START_NOT_STICKY
             }
@@ -110,19 +110,19 @@ class NavigationService : Service() {
     }
 
     fun diagnostics(): String {
-        if (!::sensors.isInitialized) return "Démarrage…"
+        if (!::sensors.isInitialized) return tr("Démarrage…")
         val at = now()
         val fix = sensors.fix
-        val gps = if (fix?.usable(at) == true) "Position ± ${fix.accuracy.toInt()} m" else "Position en attente"
+        val gps = if (fix?.usable(at) == true) tr("Position ± {0} m", fix.accuracy.toInt()) else tr("Position en attente")
         val activity = when {
-            !canDetect() -> "activité non autorisée"
-            sensors.movement.stepping(at) -> "marche détectée"
-            sensors.movement.inVehicle(at) -> "véhicule détecté"
-            sensors.activityReady -> "activité en écoute"
-            else -> "activité indisponible"
+            !canDetect() -> tr("activité non autorisée")
+            sensors.movement.stepping(at) -> tr("marche détectée")
+            sensors.movement.inVehicle(at) -> tr("véhicule détecté")
+            sensors.activityReady -> tr("activité en écoute")
+            else -> tr("activité indisponible")
         }
-        return listOfNotNull(gps, activity, if (sensors.accelerometer) "accéléromètre" else null,
-            if (sensors.steps) "pas" else null).joinToString(" · ")
+        return listOfNotNull(gps, activity, if (sensors.accelerometer) tr("accéléromètre") else null,
+            if (sensors.steps) tr("pas") else null).joinToString(" · ")
     }
 
     private fun update() {
@@ -147,16 +147,17 @@ class NavigationService : Service() {
 
     private fun prepareVoice() {
         if (!prefs.getBoolean("voice", false) || voice != null) return
+        val selected = AppLanguages.phrases.language
         voice = TextToSpeech(applicationContext) { status ->
             handler.post {
-                if (closed || status != TextToSpeech.SUCCESS) return@post
+                if (closed || selected != AppLanguages.phrases.language || status != TextToSpeech.SUCCESS) return@post
                 val engine = voice ?: return@post
                 val local = engine.voices.orEmpty().filter {
-                    it.locale.language == "fr" && !it.isNetworkConnectionRequired &&
+                    it.locale.language == selected && !it.isNetworkConnectionRequired &&
                         TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
                 }.maxByOrNull { it.quality + if (it.locale.country == "BE") 1000 else 0 }
                 ready = local != null && engine.setVoice(local) == TextToSpeech.SUCCESS
-                if (!ready) Toast.makeText(this, "Installe une voix française hors connexion dans Android.", Toast.LENGTH_LONG).show()
+                if (!ready) Toast.makeText(this, tr("Installe une voix française hors connexion dans Android."), Toast.LENGTH_LONG).show()
                 pendingSpeech?.let { if (ready) speak(it) }
                 pendingSpeech = null
             }
@@ -167,6 +168,18 @@ class NavigationService : Service() {
         if (!prefs.getBoolean("voice", false)) return
         if (!ready) pendingSpeech = text
         else voice?.speak(text, TextToSpeech.QUEUE_ADD, null, "journey-${spoken++}")
+    }
+
+    fun onLanguageChanged() {
+        if (closed || !::notifications.isInitialized) return
+        notifications.refreshChannels()
+        voice?.stop()
+        voice?.shutdown()
+        voice = null
+        pendingSpeech = null
+        ready = false
+        prepareVoice()
+        update()
     }
 
     fun onPreferencesChanged() {

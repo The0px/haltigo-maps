@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useState } from 'react'
 import { MapPinned } from 'lucide-react'
 import { plansPath } from '../../shared/plans'
@@ -18,23 +19,23 @@ export function PlansButton({ station, line }: { station: Station; line?: string
       <button
         type="button"
         className="plans-link"
-        aria-label="Plan d’accès au tram"
-        title="Accès à la station sur Apple Plans"
+        aria-label={tr('Plan d’accès au tram')}
+        title={tr('Accès à la station sur Apple Plans')}
         aria-haspopup="dialog"
         onClick={view}
       >
         <MapPinned size={15} aria-hidden />
-        Plan d’accès
+        {tr('Plan d’accès')}
       </button>
       {open && (
         <Modal
-          title={'Accès · ' + station.name}
+          title={tr('Accès ·') + ' ' + station.name}
           icon={MapPinned}
           control={control}
           className="plans-modal"
         >
           <iframe
-            title={'Accès à ' + station.name + ' sur Apple Plans'}
+            title={tr('Accès à') + ' ' + station.name + (' ' + tr('sur Apple Plans'))}
             src={plansPath(station.id, line)}
             tabIndex={0}
             allow="geolocation 'none'; camera 'none'; microphone 'none'"

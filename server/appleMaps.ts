@@ -20,10 +20,13 @@ type Result = {
 export function appleConfig(
   env: Record<string, string | undefined>,
   publicOrigin?: string,
+  legacyOrigin?: string,
 ): Config | undefined {
   const { APPLE_MAPS_TEAM_ID: team, APPLE_MAPS_KEY_ID: id, APPLE_MAPS_KEY_BASE64: encoded } = env
   if (!team || !id || ![id, team].every((v) => /^[A-Z0-9]{10}$/.test(v))) return
-  const origin = publicOrigin ? new URL(publicOrigin).hostname : '127.0.0.1,localhost'
+  const origin = publicOrigin
+    ? [publicOrigin, legacyOrigin].flatMap((url) => (url ? [new URL(url).hostname] : [])).join(',')
+    : '127.0.0.1,localhost'
   // Dokploy holds the single-line DER body. Local development can read the original .p8 file.
   if (encoded && /^[A-Za-z0-9+/]{120,510}={0,2}$/.test(encoded))
     return {

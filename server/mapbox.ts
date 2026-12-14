@@ -1,3 +1,4 @@
+import type { Language } from '../shared/i18n'
 import { resolve } from 'node:path'
 import { inBelgium, normalize } from '../shared/geo'
 import { placeLabels, searchCenter, addressQuery } from '../shared/address'
@@ -148,7 +149,7 @@ export class MapboxService {
       return
     }
   }
-  async find(query: string) {
+  async find(query: string, language: Language = 'fr') {
     // One forward request after typing pauses. This is the per-request
     // autocomplete endpoint. Never cache or persist Search Box results.
     const q = addressQuery(query).expanded
@@ -159,7 +160,7 @@ export class MapboxService {
       {
         q,
         country: 'BE',
-        language: 'fr',
+        language,
         proximity: searchCenter.join(','),
         limit: '8',
         types: 'address,street,poi,place,locality,neighborhood',

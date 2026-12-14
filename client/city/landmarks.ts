@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import type { Batch } from './batch'
 import { blocksPath, offset, place, point, type Clearance, type Frame, type Vec } from './space'
 import { providence, piges } from './viaduct'
@@ -814,7 +815,9 @@ export const landmarks: Landmark[] = [
     replaces: [27, 10],
   },
   {
-    name: 'Entrée de Palais',
+    get name() {
+      return tr('Entrée de Palais')
+    },
     station: 'tec:s-charleroipalaism',
     at: palaisAccess,
     draw: palaisEntrance,
@@ -824,7 +827,9 @@ export const landmarks: Landmark[] = [
     replaces: [7.1, 10.8],
   },
   {
-    name: 'Entrées de Waterloo',
+    get name() {
+      return tr('Entrées de Waterloo')
+    },
     station: 'tec:s-charleroiwaterloom',
     at: place(376.94, -556.08, 37.4),
     draw: waterlooEntrances,

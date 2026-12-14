@@ -1,11 +1,11 @@
 {
-  "name": "mytec-charleroi",
+  "name": "haltigo-maps",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "launcher": "install -m 755 MyTEC.command.in MyTEC.command",
-    "postinstall": "if [ \"$(uname -s)\" = Darwin ] && [ ! -e MyTEC.command ]; then bun run launcher; fi",
+    "launcher": "install -m 755 Haltigo-Maps.command.in Haltigo-Maps.command",
+    "postinstall": "if [ \"$(uname -s)\" = Darwin ] && [ ! -e Haltigo-Maps.command ]; then bun run launcher; fi",
     "dev": "bun --watch server/dev.ts",
     "start": "bun run build && bun server/index.ts",
     "check": "bun run typecheck && bun test && bun run build",

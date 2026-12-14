@@ -82,6 +82,33 @@ function setup(path = ':memory:') {
   }
 }
 describe('Alertes même écran verrouillé', () => {
+  test('deux téléphones suivent la même course dans des langues distinctes sans croiser leurs alertes', async () => {
+    const nl = setup(),
+      de = setup()
+    await Promise.all([
+      nl.server.handle({ ...nl.start, language: 'nl' }),
+      de.server.handle({ ...de.start, language: 'de' }),
+    ])
+    for (const s of [nl, de]) s.at(leernes.arrival, leernes)
+    await Promise.all([nl.server.tick(), de.server.tick()])
+    expect(nl.messages.at(-1)).toMatchObject({
+      language: 'nl',
+      title: 'M2 · Leernes',
+      body: 'Volgende halte, Paradis.',
+    })
+    expect(de.messages.at(-1)).toMatchObject({
+      language: 'de',
+      title: 'M2 · Leernes',
+      body: 'Nächste Haltestelle, Paradis.',
+    })
+    await nl.server.handle({ ...nl.start, language: 'de' })
+    nl.at(fontaine.arrival, fontaine)
+    await nl.server.tick()
+    expect(nl.messages.at(-1)?.body).toContain('Steige hier aus')
+    nl.server.close()
+    de.server.close()
+  })
+
   test('M2 de Waterloo à Fontaine sans GPS ni onglet, une notification par arrêt', async () => {
     const s = setup()
     expect(await s.server.handle(s.start)).toMatchObject({ active: { mode: 'all' } })

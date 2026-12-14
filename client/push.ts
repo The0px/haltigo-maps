@@ -1,3 +1,4 @@
+import { language, tr } from '../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { identifyRide, type AlertMode, type WatchInfo, type WatchStatus } from '../shared/notifications'
 import type { Ride } from '../shared/journey'
@@ -16,19 +17,19 @@ export const supportsPush = () =>
 
 export function decodeKey(key: string) {
   const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/'))
-  if (raw.length !== 65 || raw.charCodeAt(0) !== 4) throw new Error('Clé de notification invalide.')
+  if (raw.length !== 65 || raw.charCodeAt(0) !== 4) throw new Error(tr('Clé de notification invalide.'))
   return Uint8Array.from(raw, (c) => c.charCodeAt(0))
 }
 
 export async function subscription() {
   if (!supportsPush() || Notification.permission !== 'granted')
-    throw new Error('Autorise les notifications dans Chrome et dans les paramètres Android.')
+    throw new Error(tr('Autorise les notifications dans Chrome et dans les paramètres Android.'))
   const [worker, { publicKey }] = await Promise.all([
     navigator.serviceWorker.getRegistration('/'),
     api<{ publicKey: string }>('push/key'),
   ])
   if (!worker?.active)
-    throw new Error('MyTEC termine son installation. Rouvre l’application puis réessaie.')
+    throw new Error(tr('Haltigo Maps termine son installation. Rouvre l’application puis réessaie.'))
   const key = decodeKey(publicKey)
   const existing = await worker.pushManager.getSubscription()
   if (existing) {
@@ -39,13 +40,13 @@ export async function subscription() {
   try {
     return await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
   } catch {
-    throw new Error('Active les notifications de Chrome dans Android, puis réessaie.')
+    throw new Error(tr('Active les notifications de Chrome dans Android, puis réessaie.'))
   }
 }
 
 export async function sendTest() {
   const sub = await subscription()
-  return api<{ after: number }>('push', { action: 'test', subscription: sub })
+  return api<{ after: number }>('push', { action: 'test', subscription: sub, language: language() })
 }
 
 function getLocal(key: string) {
@@ -83,7 +84,7 @@ export async function stopWatch(id: string) {
 export type SavedWatch = { id: string; info: WatchInfo }
 export async function savedWatch(): Promise<SavedWatch | undefined> {
   const cancel = getLocal(cancelKey)
-  if (cancel && !(await stopWatch(cancel))) throw Error('Arrêt en attente')
+  if (cancel && !(await stopWatch(cancel))) throw Error(tr('Arrêt en attente'))
   const id = getLocal(currentKey)
   if (!id) return
   const { active } = await api<WatchStatus>('push', { action: 'status', id })
@@ -107,6 +108,7 @@ export function useRidePush(ride: Ride, enabled: boolean, mode: AlertMode, resum
   const watch = useRef<string | undefined>(undefined)
   const ready = useRef(false)
   const ref = identifyRide(ride)
+  const selectedLanguage = language()
   useEffect(() => {
     if (!enabled) {
       setState('off')
@@ -135,7 +137,7 @@ export function useRidePush(ride: Ride, enabled: boolean, mode: AlertMode, resum
         if (disposed) return
         const { active } = await api<WatchStatus>(
           'push',
-          { action: 'start', id, subscription: sub, mode, ride: ref },
+          { action: 'start', id, subscription: sub, mode, ride: ref, language: selectedLanguage },
           undefined,
           true,
         )
@@ -171,7 +173,7 @@ export function useRidePush(ride: Ride, enabled: boolean, mode: AlertMode, resum
       clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [ref.key, ref.from, ref.to, enabled, mode, resumed?.id, attempt])
+  }, [ref.key, ref.from, ref.to, enabled, mode, resumed?.id, attempt, selectedLanguage])
 
   async function show(notice: Notice, index: number, arrival: boolean) {
     const id = watch.current

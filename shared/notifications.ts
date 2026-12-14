@@ -1,9 +1,11 @@
+import type { Language } from './i18n'
 import type { Ride } from './journey'
 import type { Timetable } from './metro'
 
 export type AlertMode = 'all' | 'arrival'
 export const testDelay = 15
 export type PushMessage = {
+  language?: Language
   title: string
   body: string
   arrival?: boolean

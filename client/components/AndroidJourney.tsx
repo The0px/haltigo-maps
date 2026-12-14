@@ -1,10 +1,11 @@
+import { tr } from '../../shared/i18n'
 import { useState } from 'react'
 import { Smartphone } from 'lucide-react'
 import { androidJourney, type AndroidRequest } from '../android'
 export { androidJourney } from '../android'
 
 // Compatibility handoff for installed 0.1.0 builds. Recent APKs use the site's
-// normal guidance buttons and the bidirectional MyTECNative channel instead.
+// normal guidance buttons and the bidirectional HaltigoNative channel instead.
 declare global {
   interface Window {
     MyTECAndroid?: { postMessage: (message: string) => void }
@@ -29,7 +30,7 @@ export function AndroidJourney({
     <button
       className={className}
       type="button"
-      aria-label="Suivre ce trajet sur Android, même écran verrouillé"
+      aria-label={tr('Suivre ce trajet sur Android, même écran verrouillé')}
       onClick={() => {
         try {
           const payload = androidJourney(request)
@@ -42,7 +43,7 @@ export function AndroidJourney({
       }}
     >
       <Smartphone size={17} />
-      {failed ? 'Réessayer le suivi' : 'Suivi Android'}
+      {failed ? tr('Réessayer le suivi') : tr('Suivi Android')}
     </button>
   )
 }

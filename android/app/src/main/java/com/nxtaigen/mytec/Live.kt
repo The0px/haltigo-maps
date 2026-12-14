@@ -53,7 +53,11 @@ class Live(data: JSONObject? = null) {
                 a.optJSONArray("stations")?.strings().orEmpty().any { station ->
                     (ride.from..ride.to).any { ride.stops[it].station.id == station }
                 })
-        }?.optString("title")?.take(180)
+        }?.let { alert ->
+            val translated = alert.optJSONObject("translations")?.optJSONObject(AppLanguages.phrases.language)
+                ?.optString("title")?.takeIf { it.isNotBlank() }
+            (translated ?: alert.optString("title")).take(180)
+        }
     }
 
     fun vehicle(ride: Ride, at: Long): Vehicle? {

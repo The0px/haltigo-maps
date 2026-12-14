@@ -18,8 +18,8 @@ data class Update(val code: Int, val version: String) {
         require(code in 1..2100000000 && code.toLong() == major * 1000000 + minor * 1000 + patch)
     }
 
-    val name get() = "MyTEC-$version.apk"
-    val url get() = "https://github.com/The0px/mytec/releases/download/android-v$version/$name"
+    val name get() = "Haltigo-Maps-$version.apk"
+    val url get() = "https://github.com/The0px/haltigo-maps/releases/download/android-v$version/$name"
 
     fun checksum(text: String): String {
         val hash = text.take(64)

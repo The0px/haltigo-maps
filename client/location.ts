@@ -1,3 +1,4 @@
+import { locale, tr } from '../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { Fix, Notice } from '../shared/tracking'
 import { distance } from '../shared/geo'
@@ -15,20 +16,20 @@ function fixFor(p: GeolocationPosition): Fix {
 }
 function reason(e: GeolocationPositionError) {
   if (e.code === 1)
-    return 'Localisation refusée. Autorise-la dans les réglages du site ou indique une adresse.'
-  if (e.code === 3) return 'Le GPS ne répond pas. Réessaie à ciel ouvert.'
-  return 'Position indisponible sur cet appareil.'
+    return tr('Localisation refusée. Autorise-la dans les réglages du site ou indique une adresse.')
+  if (e.code === 3) return tr('Le GPS ne répond pas. Réessaie à ciel ouvert.')
+  return tr('Position indisponible sur cet appareil.')
 }
 export const asPlace = (fix: Fix): Place => ({
-  name: 'Ma position',
+  name: tr('Ma position'),
   coord: fix.coord,
-  detail: 'Précision ± ' + Math.round(fix.accuracy) + ' m',
+  detail: tr('Précision ±') + ' ' + Math.round(fix.accuracy) + ' m',
   source: 'gps',
 })
 export function locate() {
   return new Promise<Fix>((resolve, reject) => {
     if (!navigator.geolocation || !window.isSecureContext)
-      return reject(new Error('La localisation nécessite une page sécurisée ou localhost.'))
+      return reject(new Error(tr('La localisation nécessite une page sécurisée ou localhost.')))
     navigator.geolocation.getCurrentPosition(
       (p) => resolve(fixFor(p)),
       (e) => reject(new Error(reason(e))),
@@ -48,7 +49,7 @@ export function useLocation(enabled: boolean) {
       return
     }
     if (!navigator.geolocation || !window.isSecureContext) {
-      setError('GPS indisponible dans ce navigateur.')
+      setError(tr('GPS indisponible dans ce navigateur.'))
       return
     }
     setError('')
@@ -171,10 +172,10 @@ export async function notify(notice: Notice, arrival: boolean) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return false
   const opts = {
     body: notice.body,
-    tag: 'mytec-stop',
+    tag: 'haltigo-stop',
     renotify: true,
     vibrate: arrival ? [300, 150, 300] : [160],
-    lang: 'fr-BE',
+    lang: locale(),
     icon: '/icon-192.png',
     badge: '/badge.png',
   }

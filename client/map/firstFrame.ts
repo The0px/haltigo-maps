@@ -64,6 +64,7 @@ export function firstFrame(
   function stop() {
     stopped = true
     map.off('idle', idle)
+    map.off('render', rendered)
     document.removeEventListener('visibilitychange', repaint)
     if (frame !== undefined) host.cancelAnimationFrame(frame)
   }
@@ -77,10 +78,16 @@ export function firstFrame(
       show()
     })
   }
+  // A busy WebView can draw the entire offline map without becoming idle.
+  // Check only while opening and require the same fully composited frame.
+  function rendered() {
+    if (frame === undefined && !stopped && !document.hidden && overlaysReady() && map.loaded()) idle()
+  }
   function repaint() {
     if (!stopped && !document.hidden) map.triggerRepaint()
   }
   map.on('idle', idle)
+  map.on('render', rendered)
   document.addEventListener('visibilitychange', repaint)
   repaint()
   return stop

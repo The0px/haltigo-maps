@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n'
 import type { FootQuery } from '../shared/foot'
 import type { Walk, WalkSummary } from '../shared/types'
 import { offlineState } from './offline'
@@ -40,8 +41,10 @@ function deviceWalk(query: FootQuery, signal: AbortSignal) {
         reject(
           Error(
             available
-              ? 'Ce chemin sort de la zone disponible hors ligne.'
-              : 'Le plan piéton local n’est pas encore disponible. Connecte-toi pour le télécharger.',
+              ? tr('Ce chemin sort de la zone disponible hors ligne.')
+              : tr(
+                  'Le plan piéton local n’est pas encore disponible. Connecte-toi pour le télécharger.',
+                ),
           ),
         )
     }

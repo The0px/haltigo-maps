@@ -1,3 +1,4 @@
+import { tr, language } from '../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { Place } from '../shared/types'
 import { api } from './api'
@@ -65,14 +66,14 @@ export function useDestinations(active: boolean, text: string) {
             const signal = AbortSignal.any([c.signal, AbortSignal.timeout(7000)])
             const mapbox = await requestMapService('search')
             if (c.signal.aborted) return
-            const options = await api<Place[]>('search', { query, mapbox }, signal)
+            const options = await api<Place[]>('search', { query, mapbox, language: language() }, signal)
             if (!c.signal.aborted) {
               completed = true
               update({ query, options, busy: false })
             }
           } catch (e) {
             if (c.signal.aborted) return
-            failure = e instanceof Error ? e.message : 'Recherche indisponible.'
+            failure = e instanceof Error ? e.message : tr('Recherche indisponible.')
             update((prev) => ({
               query,
               options: prev?.query === query ? prev.options : [],

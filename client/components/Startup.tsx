@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useEffect, useState } from 'react'
 
 type Props = {
@@ -28,13 +29,13 @@ export function Startup({ network, ready, error, retry, skip }: Props) {
       aria-hidden={ready || undefined}
       inert={ready}
     >
-      <img width={64} height={64} src="/metro.svg" alt="" />
-      <h1>MyTEC</h1>
+      <img width={64} height={64} src="/haltigo.svg" alt="" />
+      <h1>Haltigo Maps</h1>
       {error ? (
         <>
           <p role="alert">{error}</p>
           <button className="primary" onClick={retry}>
-            Réessayer
+            {tr('Réessayer')}
           </button>
         </>
       ) : (
@@ -44,14 +45,14 @@ export function Startup({ network, ready, error, retry, skip }: Props) {
           </div>
           <span role="status">
             {!network
-              ? 'Chargement du réseau…'
+              ? tr('Chargement du réseau…')
               : delayed
-                ? 'La carte met du temps à s’afficher.'
-                : 'Chargement de la carte…'}
+                ? tr('La carte met du temps à s’afficher.')
+                : tr('Chargement de la carte…')}
           </span>
           {network && delayed && (
             <button className="primary" onClick={skip}>
-              Continuer sans attendre
+              {tr('Continuer sans attendre')}
             </button>
           )}
         </>

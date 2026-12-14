@@ -1,12 +1,12 @@
 import { describe, expect, test, spyOn } from 'bun:test'
 import { api } from '../client/data'
-import { acceptsOrigin, accessPolicy, RequestBudget } from '../server/access'
+import { acceptsOrigin, accessPolicy, routeOrigin, RequestBudget } from '../server/access'
 
 const config = { MYTEC_MODE: 'public', MYTEC_HOST: 'mytec.example.org' }
 const origin = 'https://' + config.MYTEC_HOST
 const hosted = accessPolicy(config)
 
-describe('Accès à MyTEC', () => {
+describe('Accès à Haltigo Maps', () => {
   test('le Mac reste accessible uniquement en local', () => {
     const local = accessPolicy({})
     expect(local.hostname).toBe('127.0.0.1')
@@ -47,6 +47,44 @@ describe('Accès à MyTEC', () => {
       expect(hosted.allows(new URL(path, origin))).toBe(true)
       expect(hosted.allows(new URL(path, origin + '.example.net'))).toBe(false)
     }
+  })
+
+  test('redirige uniquement la page de départ de l’ancien site et conserve son API pour les APK installés', () => {
+    const current = 'https://haltigo.example.org'
+    const both = accessPolicy({
+      ...config,
+      HALTIGO_HOST: 'haltigo.example.org',
+      HALTIGO_ALIAS: 'temporary.example.org',
+    })
+    expect(both.publicOrigin).toBe(current)
+    expect(both.legacyOrigin).toBe(origin)
+    const route = (address: string, method = 'GET') => routeOrigin(both, new URL(address), method)
+    expect(route('https://temporary.example.org/')?.redirect).toBe(current + '/')
+    expect(route('https://temporary.example.org/api/live')).toBeUndefined()
+    expect(route('https://temporary.example.org/', 'POST')).toBeUndefined()
+    expect(route(origin + '/?url=https://other.example.org')?.redirect).toBe(current + '/')
+    expect(route(origin + '/index.html', 'HEAD')?.redirect).toBe(current + '/')
+    expect(route(origin + '/', 'POST')?.redirect).toBeUndefined()
+    expect(route(origin + '/api/live')).toEqual({ origin, legacy: true, redirect: undefined })
+    expect(route('http://haltigo.example.org/api/live')).toEqual({
+      origin: current,
+      legacy: false,
+      redirect: undefined,
+    })
+    expect(route(current + '/')?.redirect).toBeUndefined()
+    expect(route(origin + '.evil.example.org')).toBeUndefined()
+    expect(route('https://other.example.org/')).toBeUndefined()
+    expect(
+      routeOrigin(
+        accessPolicy({ MYTEC_MODE: 'public', HALTIGO_HOST: 'haltigo.example.org' }),
+        new URL(origin),
+        'GET',
+      ),
+    ).toBeUndefined()
+    expect(() => accessPolicy({ ...config, HALTIGO_HOST: 'bad' })).toThrow()
+    expect(() =>
+      accessPolicy({ ...config, MYTEC_HOST: '*.example.org', HALTIGO_HOST: 'haltigo.example.org' }),
+    ).toThrow()
   })
 
   test('limite les appels coûteux sans interrompre le direct ou un autre appareil', () => {

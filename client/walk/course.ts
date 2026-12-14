@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { bearing, clamp, turnAngle, type Track } from '../../shared/geo'
 import { stepText } from '../../shared/journey'
 import { meters } from '../../shared/time'
@@ -106,25 +107,30 @@ export function walkCue(course: WalkCourse, offset: number, destination: string)
   const done = reading.remaining < 0.1
   const end = !step || step.type === 'arrive'
   const disconnected = (course.walk.endGap ?? 0) > 30
-  const manoeuvre = end ? (disconnected ? 'Fin du chemin' : 'Arrivée') : stepText({ ...step, name: '' })
+  const manoeuvre = end
+    ? disconnected
+      ? tr('Fin du chemin')
+      : tr('Arrivée')
+    : stepText({ ...step, name: '' })
   const street = end ? destination : step.name
   const direction = end
     ? disconnected
-      ? 'Fin du chemin cartographié'
-      : 'Arrivée à proximité de ' + destination
+      ? tr('Fin du chemin cartographié')
+      : tr('Arrivée à proximité de') + ' ' + destination
     : stepText(step)
   const spoken = done
     ? disconnected
-      ? 'Fin du chemin cartographié. Vérifie l’accès sur place.'
-      : 'Tu es à proximité de ' + destination + '.'
+      ? tr('Fin du chemin cartographié. Vérifie l’accès sur place.')
+      : tr('Tu es à proximité de') + ' ' + destination + '.'
     : reading.untilTurn < 8
       ? direction
-      : 'Dans ' +
-        (reading.untilTurn < 1000
-          ? Math.round(reading.untilTurn) + ' mètres'
-          : meters(reading.untilTurn).replace(' km', ' kilomètres')) +
-        ', ' +
-        direction
+      : tr(
+          'Dans {0}, {1}',
+          reading.untilTurn < 1000
+            ? Math.round(reading.untilTurn) + (' ' + tr('mètres'))
+            : meters(reading.untilTurn).replace(' km', ' ' + tr('kilomètres')),
+          direction,
+        )
   return {
     ...reading,
     end,

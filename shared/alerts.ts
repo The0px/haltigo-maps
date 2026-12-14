@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import type { Alert } from './types'
 import { covers, type Timetable } from './metro'
 import type { Ride } from './journey'
@@ -25,7 +26,7 @@ export function concerns(tt: Timetable, now: number) {
       lines: [run.line],
       stations: [],
       trips: [{ date: run.date, id: run.trip.id }],
-      title: 'Course supprimée',
+      title: tr('Course supprimée'),
       detail: '',
       periods: [],
       cancelled: true,

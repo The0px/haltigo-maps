@@ -15,7 +15,8 @@ import './modals.css'
 // Let both WebGL views sleep until the last dialog releases the app.
 function watchBackdrop(listener: () => void) {
   const observer = new MutationObserver(listener)
-  observer.observe(document.getElementById('root')!, { attributes: true, attributeFilter: ['inert'] })
+  const root = document.getElementById('root')
+  if (root) observer.observe(root, { attributes: true, attributeFilter: ['inert'] })
   return () => observer.disconnect()
 }
 export function useModalOpen() {

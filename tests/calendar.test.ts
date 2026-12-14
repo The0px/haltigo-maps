@@ -12,7 +12,7 @@ import {
 } from '../client/calendar'
 import { localTime, plusDay } from '../shared/time'
 
-describe('Calendrier de MyTEC', () => {
+describe('Calendrier de Haltigo Maps', () => {
   test('semaines complètes du lundi au dimanche, y compris au changement d’année', () => {
     const month = calendarMonth('2026-12-13')
     expect(month.title).toBe('Décembre 2026')

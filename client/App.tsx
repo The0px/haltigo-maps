@@ -1,3 +1,5 @@
+import { locale, tr } from '../shared/i18n'
+import { useLanguage } from './language'
 import {
   lazy,
   Suspense,
@@ -76,7 +78,7 @@ const Cabin = lazy(() =>
   import('./cab/Cabin').catch(() => ({
     default: () => (
       <div role="status" className="map-pending">
-        Cabine indisponible. Vérifie ta connexion puis rouvre MyTEC.
+        {tr('Cabine indisponible. Vérifie ta connexion puis rouvre Haltigo Maps.')}
       </div>
     ),
   })),
@@ -85,7 +87,7 @@ function MissingMap({ onFirstMap }: { onFirstMap?: () => void }) {
   useEffect(() => onFirstMap?.(), [onFirstMap])
   return (
     <p role="status" className="map-pending">
-      Carte indisponible. Les horaires restent accessibles.
+      {tr('Carte indisponible. Les horaires restent accessibles.')}
     </p>
   )
 }
@@ -431,11 +433,11 @@ function Home({
       setAuto(sample !== null)
       setPreview(sample)
     }
-    if (!storageError) setNotice('Paramètres enregistrés')
+    if (!storageError) setNotice(tr('Paramètres enregistrés'))
   }
   useEffect(() => {
     if (storageError)
-      setNotice('Stockage indisponible. Tes réglages restent actifs pendant cette session.')
+      setNotice(tr('Stockage indisponible. Tes réglages restent actifs pendant cette session.'))
   }, [storageError])
   function setWhen(t: number | null, mode: TimeMode = 'depart') {
     const by = mode === 'arrive' && t != null
@@ -526,7 +528,7 @@ function Home({
         setFocus({ points: [p.coord], zoom: 16.3 })
         const near = tt.closest(p.coord, line)[0]
         if (near) setStationId(near.id)
-        setNotice('Position trouvée · précision ± ' + Math.round(pos.accuracy) + ' m')
+        setNotice(tr('Position trouvée · précision ±') + ' ' + Math.round(pos.accuracy) + ' m')
       }
     } catch (e) {
       setNotice((e as Error).message)
@@ -560,7 +562,7 @@ function Home({
   function selectTrain(t: Train) {
     if (onboard || picking) return
     if (!t.run) {
-      setNotice('Rame ' + t.line + ' · horaires de cette course indisponibles.')
+      setNotice(tr('Rame') + ' ' + t.line + (' ' + tr('· horaires de cette course indisponibles.')))
       setFocus({ points: [targetPose(t, rails).coord], zoom: 16 })
       return
     }
@@ -580,7 +582,7 @@ function Home({
         true,
       )
     ) {
-      setNotice('Le suivi écran verrouillé est indisponible pour ce trajet.')
+      setNotice(tr('Le suivi écran verrouillé est indisponible pour ce trajet.'))
     }
   }
   function board(r: Ride, watch?: SavedWatch, view: 'ride' | 'cab' | 'voice' | 'resume' = 'ride') {
@@ -640,13 +642,13 @@ function Home({
     } else if (stage === 'WALK' && !tripState.ride && onboard && !sim && continuation?.walk) {
       if (!walkPlan?.live) openWalk('fromStation', true)
     } else if (stage === 'DONE' && walkPlan?.live) {
-      setNotice('Tu es arrivé à destination.')
+      setNotice(tr('Tu es arrivé à destination.'))
     }
   }, [device, tt])
   useEffect(() => {
     const show = () => setShowTracking(true)
-    window.addEventListener('mytec-trip', show)
-    return () => window.removeEventListener('mytec-trip', show)
+    window.addEventListener('haltigo-trip', show)
+    return () => window.removeEventListener('haltigo-trip', show)
   }, [])
   function testVoice(ride: Ride) {
     board(ride, undefined, 'voice')
@@ -697,7 +699,7 @@ function Home({
         now > transfer.from.departure + 30
       ) {
         state.selectStation('')
-        setNotice('La correspondance a changé. Recherche du prochain départ.')
+        setNotice(tr('La correspondance a changé. Recherche du prochain départ.'))
         push('routes')
       } else chooseRide(transfer, { ...continuation, next: undefined })
     }
@@ -739,7 +741,7 @@ function Home({
               settings,
             )
           ) {
-            setNotice('Le suivi écran verrouillé est indisponible pour ce trajet.')
+            setNotice(tr('Le suivi écran verrouillé est indisponible pour ce trajet.'))
           }
         }
       }
@@ -959,9 +961,9 @@ function Home({
   const showPreview = timed && homePage && !active && mapVisible
   const showDirect = !timed && homePage && !active && mapVisible
   const transmitted = trains.filter((t) => t.observation).length
-  const liveCaption = transmitted + ' position' + (transmitted === 1 ? '' : 's') + ' TEC'
+  const liveCaption = transmitted + ' ' + tr(transmitted === 1 ? 'position TEC' : 'positions TEC')
   const estimateCount = trains.length - transmitted
-  const estimateCaption = estimateCount + ' estimation' + (estimateCount === 1 ? '' : 's')
+  const estimateCaption = estimateCount + ' ' + tr(estimateCount === 1 ? 'estimation' : 'estimations')
   const openPlanner = () => push('planner')
   const hasMapAction = phone && ['routes', 'run', 'ride', 'timetable'].includes(current)
   const revealMap = () => {
@@ -982,12 +984,16 @@ function Home({
       : (fields.destination?.name ?? state.accessPoint?.station.name)
   const trip = state.selected
   const summary = stationSummary
-    ? 'Horaires de la station'
+    ? tr('Horaires de la station')
     : current === 'run'
-      ? 'Détail du métro'
+      ? tr('Détail du métro')
       : trip
-        ? 'Départ ' + clock(trip.leave) + ' · Arrivée ' + clock(arrivalMinute(trip.arrival))
-        : 'Mon itinéraire'
+        ? tr('Départ') +
+          ' ' +
+          clock(trip.leave) +
+          (' ' + tr('· Arrivée') + ' ') +
+          clock(arrivalMinute(trip.arrival))
+        : tr('Mon itinéraire')
   const destinationId =
     tracked?.to.station.id ??
     (current === 'routes' ? state.selected?.end.station.id : fields.destination?.station)
@@ -1009,7 +1015,7 @@ function Home({
         <Suspense
           fallback={
             <div role="status" className="map-pending">
-              {inCab ? 'Ouverture de la cabine…' : 'Chargement de la carte…'}
+              {inCab ? tr('Ouverture de la cabine…') : tr('Chargement de la carte…')}
             </div>
           }
         >
@@ -1068,18 +1074,18 @@ function Home({
           <div className={'ride-view' + (tunnelMap || inCab ? ' dark' : '')}>
             <button type="button" className="view-switch" onClick={switchView}>
               {inCab ? <MapIcon size={18} /> : <Eye size={18} />}
-              {inCab ? 'Carte' : 'Cabine'}
+              {inCab ? tr('Carte') : tr('Cabine')}
             </button>
             {tunnel && (
               <span className="tunnel-flag">
                 <Moon size={15} />
-                Souterrain
+                {tr('Souterrain')}
               </span>
             )}
             {sim && (
               <button
                 type="button"
-                aria-label={'Vitesse de lecture ×' + rate}
+                aria-label={tr('Vitesse de lecture ×') + rate}
                 className="play-rate"
                 onClick={() => setRate(rate === 1 ? 4 : rate === 4 ? 10 : 1)}
               >
@@ -1090,7 +1096,7 @@ function Home({
               <button
                 className="wide-cab"
                 type="button"
-                aria-label={immersive ? 'Réduire la cabine' : 'Agrandir la cabine'}
+                aria-label={immersive ? tr('Réduire la cabine') : tr('Agrandir la cabine')}
                 onClick={() => setWide(!wide)}
               >
                 {immersive ? <Minimize size={19} /> : <Maximize size={19} />}
@@ -1102,7 +1108,7 @@ function Home({
           <button
             type="button"
             className="float-play"
-            aria-label={playing ? 'Pause' : 'Lire le trajet'}
+            aria-label={playing ? tr('Pause') : tr('Lire le trajet')}
             onClick={togglePlay}
           >
             {playing ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
@@ -1127,9 +1133,9 @@ function Home({
                         title={
                           active
                             ? active === 'origin'
-                              ? 'Point de départ'
-                              : 'Destination'
-                            : 'Mon trajet'
+                              ? tr('Point de départ')
+                              : tr('Destination')
+                            : tr('Mon trajet')
                         }
                         onBack={collapse}
                       />
@@ -1138,10 +1144,12 @@ function Home({
                         <button
                           className="wordmark"
                           onClick={() => home(true)}
-                          title="Réinitialiser la carte"
+                          title={tr('Réinitialiser la carte')}
                         >
-                          <img src="/metro.svg" alt="" width="38" />
-                          <strong>MyTEC</strong>
+                          <img src="/haltigo.svg" alt="" width="38" />
+                          <strong>
+                            Haltigo <span>Maps</span>
+                          </strong>
                         </button>
                         <span className="city">
                           <MapPin size={14} strokeWidth={2.2} />
@@ -1149,7 +1157,7 @@ function Home({
                         </span>
                         <button
                           className="icon-btn saved"
-                          aria-label="Mes favoris"
+                          aria-label={tr('Mes favoris')}
                           onClick={() => push('saved')}
                         >
                           <Star fill={favorites.length ? 'var(--yellow)' : 'none'} size={21} />
@@ -1158,9 +1166,11 @@ function Home({
                           className="icon-btn settings-trigger"
                           type="button"
                           aria-label={
-                            device?.update?.version ? 'Paramètres, mise à jour disponible' : 'Paramètres'
+                            device?.update?.version
+                              ? tr('Paramètres, mise à jour disponible')
+                              : tr('Paramètres')
                           }
-                          title="Paramètres"
+                          title={tr('Paramètres')}
                           aria-haspopup="dialog"
                           aria-expanded={showSettings}
                           onClick={() => {
@@ -1343,7 +1353,7 @@ function Home({
                         device?.tracking
                           ? {
                               active: settings.sensors,
-                              detail: tripState?.diagnostics ?? 'En attente des capteurs…',
+                              detail: tripState?.diagnostics ?? tr('En attente des capteurs…'),
                               toggle: () => {
                                 const enabled = !settings.sensors
                                 storeSettings({ ...settings, sensors: enabled })
@@ -1397,13 +1407,17 @@ function Home({
               {mapOnly &&
                 (guidance ? (
                   <button className="expand-view" onClick={expand}>
-                    {onboard ? 'Arrêts et suivi' : 'Détails de l’itinéraire'}
+                    {onboard ? tr('Arrêts et suivi') : tr('Détails de l’itinéraire')}
                     <ChevronUp size={19} />
                   </button>
                 ) : (
                   <MapReturn
                     title={
-                      homePage ? 'MyTEC' : stationSummary ? station.name : (tripTitle ?? 'Mon trajet')
+                      homePage
+                        ? 'Haltigo Maps'
+                        : stationSummary
+                          ? station.name
+                          : (tripTitle ?? tr('Mon trajet'))
                     }
                     subtitle={homePage ? undefined : summary}
                     line={homePage ? undefined : visibleLine}
@@ -1422,7 +1436,7 @@ function Home({
               {current !== 'traffic' && (
                 <button
                   className="alerts-trigger"
-                  aria-label="Perturbations"
+                  aria-label={tr('Perturbations')}
                   onClick={() => push('traffic')}
                 >
                   <Bell size={21} />
@@ -1454,7 +1468,7 @@ function Home({
             <div data-map-surface="" className="preview-toolbar">
               <button
                 className="play"
-                aria-label={playing ? 'Pause' : 'Animer les rames'}
+                aria-label={playing ? tr('Pause') : tr('Animer les rames')}
                 onClick={() => {
                   setAuto(false)
                   setPlaying(!playing)
@@ -1467,18 +1481,18 @@ function Home({
                 )}
               </button>
               <div>
-                <strong>Rames prévues</strong>
+                <strong>{tr('Rames prévues')}</strong>
                 <small>
                   {auto
                     ? today(now) === today(at)
-                      ? 'Avant le début du service'
-                      : 'Service terminé pour aujourd’hui'
-                    : 'Horaires du réseau · ' + clock(at)}
+                      ? tr('Avant le début du service')
+                      : tr('Service terminé pour aujourd’hui')
+                    : tr('Horaires du réseau ·') + ' ' + clock(at)}
                 </small>
               </div>
               <button className="live-btn" onClick={() => setWhen(null)}>
                 <Radio size={16} />
-                Direct
+                {tr('Direct')}
               </button>
             </div>
           )}
@@ -1502,8 +1516,8 @@ function Home({
             ) : (
               <div role="status" data-map-surface="" className="preview-toolbar no-service">
                 {connected
-                  ? 'Aucune rame' + (line ? ' ' + line : '') + ' signalée'
-                  : 'Aucun passage prévu'}
+                  ? tr('Aucune rame') + (line ? ' ' + line : '') + (' ' + tr('signalée'))
+                  : tr('Aucun passage prévu')}
               </div>
             ))}
           {!onboard &&
@@ -1514,7 +1528,7 @@ function Home({
               <button
                 data-map-surface=""
                 className="data-link"
-                aria-label="Sources et confidentialité"
+                aria-label={tr('Sources et confidentialité')}
                 onClick={() => push('about')}
               >
                 <Info size={13} />
@@ -1523,7 +1537,7 @@ function Home({
                   <>
                     {' '}
                     · Open Data ·{' '}
-                    {new Date(tt.data.published * 1000).toLocaleDateString('fr-BE', {
+                    {new Date(tt.data.published * 1000).toLocaleDateString(locale(), {
                       timeZone: 'Europe/Brussels',
                     })}
                   </>
@@ -1582,9 +1596,13 @@ function Home({
       )}
       {(notice || requesting) && (
         <div className="toast" role="status">
-          {requesting ? 'Localisation en cours…' : notice}
+          {requesting ? tr('Localisation en cours…') : notice}
           {!requesting && (
-            <button className="icon-btn" onClick={() => setNotice('')} aria-label="Fermer le message">
+            <button
+              className="icon-btn"
+              onClick={() => setNotice('')}
+              aria-label={tr('Fermer le message')}
+            >
               <X size={16} />
             </button>
           )}
@@ -1594,6 +1612,7 @@ function Home({
   )
 }
 export default function App() {
+  useLanguage()
   const now = useClock()
   const { timetable, polling, offline, error, retry } = useNetwork(now)
   const [ready, setReady] = useState(false)

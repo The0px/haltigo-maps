@@ -1,3 +1,5 @@
+import { chooseLanguage, useLanguage } from '../language'
+import { languages, languageNames, locale, type LanguageSetting, tr } from '../../shared/i18n'
 import { useEffect, useState } from 'react'
 import {
   Activity,
@@ -10,6 +12,7 @@ import {
   Eye,
   Footprints,
   MapPin,
+  Languages,
   Layers3,
   MonitorSmartphone,
   Moon,
@@ -88,14 +91,14 @@ function Switch({
 export function MarginPicker({ margin, setMargin }: { margin: number; setMargin: (v: number) => void }) {
   return (
     <div className="margin-picker">
-      <span>Marge avant le métro</span>
+      <span>{tr('Marge avant le métro')}</span>
       <ChoiceField
         compact
         icon={Clock3}
-        label="Marge avant le métro"
+        label={tr('Marge avant le métro')}
         value={margin}
         onChange={setMargin}
-        options={margins.map((n) => ({ value: n, label: n ? duration(n) : 'Aucune' }))}
+        options={margins.map((n) => ({ value: n, label: n ? duration(n) : tr('Aucune') }))}
       />
     </div>
   )
@@ -153,7 +156,7 @@ export function RideControls({
       setProblem(
         e instanceof Error && e.name === 'Error'
           ? e.message
-          : 'Alertes à distance indisponibles. Garde MyTEC ouvert.',
+          : tr('Alertes à distance indisponibles. Garde Haltigo Maps ouvert.'),
       )
     } finally {
       setAsking(false)
@@ -174,8 +177,10 @@ export function RideControls({
     } else
       setProblem(
         result === 'denied'
-          ? 'Notifications bloquées. Dans les paramètres du site et d’Android, autorise les notifications pour MyTEC ou Chrome.'
-          : 'Autorisation non accordée. Le suivi à l’écran reste disponible.',
+          ? tr(
+              'Notifications bloquées. Dans les paramètres du site et d’Android, autorise les notifications pour Haltigo Maps ou Chrome.',
+            )
+          : tr('Autorisation non accordée. Le suivi à l’écran reste disponible.'),
       )
   }
   async function testLock() {
@@ -187,47 +192,49 @@ export function RideControls({
     } catch (e) {
       setTest('idle')
       setProblem(
-        e instanceof Error && e.name === 'Error' ? e.message : 'Impossible de programmer l’essai.',
+        e instanceof Error && e.name === 'Error' ? e.message : tr('Impossible de programmer l’essai.'),
       )
     }
   }
   return (
     <div className="rider-tools">
-      <Switch label="Localisation hybride" icon={Smartphone} {...sensors} />
+      <Switch label={tr('Localisation hybride')} icon={Smartphone} {...sensors} />
       {isAndroid() ? (
         <AndroidPermissions />
       ) : (
         <>
           <Switch
-            label="Notifications"
+            label={tr('Notifications')}
             icon={notifications ? BellRing : Bell}
             active={notifications}
             disabled={asking || !canNotify}
             toggle={toggleNotifications}
             detail={
               !canNotify
-                ? 'Indisponibles sur ce navigateur'
+                ? tr('Indisponibles sur ce navigateur')
                 : asking
-                  ? 'En attente de ton autorisation…'
+                  ? tr('En attente de ton autorisation…')
                   : !notifications
                     ? canPush
-                      ? 'Pendant le trajet, même écran verrouillé.'
-                      : 'Pendant que la page reste ouverte.'
+                      ? tr('Pendant le trajet, même écran verrouillé.')
+                      : tr('Pendant que la page reste ouverte.')
                     : undefined
             }
           />
           {notifications && canPush && (
             <>
               <Switch
-                label="Écran verrouillé"
+                label={tr('Écran verrouillé')}
                 active={background}
                 icon={LockKeyhole}
                 disabled={asking}
                 toggle={() => (background ? change({ background: false }) : void enableBackground())}
                 detail={
                   background
-                    ? 'Suivi par le serveur. Les passages sans signal TEC sont indiqués comme estimés.'
-                    : 'Active les alertes quand MyTEC est en veille.'
+                    ? tr(
+                        'Suivi par le serveur. Les passages sans signal TEC sont indiqués comme estimés.',
+                      )
+                    : tr('Active les alertes quand Haltigo Maps est en veille.')
                 }
               />
               {background && (
@@ -235,7 +242,7 @@ export function RideControls({
                   {pushState === 'failed' || pushState === 'ended' ? (
                     <button className="soft-btn" onClick={retry} type="button">
                       <RotateCcw size={16} />
-                      Relancer les alertes
+                      {tr('Relancer les alertes')}
                     </button>
                   ) : (
                     <button
@@ -246,24 +253,28 @@ export function RideControls({
                     >
                       <Send size={16} />
                       {test === 'pending'
-                        ? 'Préparation…'
+                        ? tr('Préparation…')
                         : test === 'scheduled'
-                          ? 'Essai programmé'
-                          : 'Tester écran verrouillé'}
+                          ? tr('Essai programmé')
+                          : tr('Tester écran verrouillé')}
                     </button>
                   )}
                   <p role="status">
                     {test === 'scheduled'
-                      ? 'Verrouille ton écran maintenant. Une notification est prévue dans environ ' +
+                      ? tr('Verrouille ton écran maintenant. Une notification est prévue dans environ') +
+                        ' ' +
                         testDelay +
                         ' secondes.'
                       : test === 'sent'
-                        ? 'Rien reçu ? Vérifie les notifications de MyTEC et de Chrome sur l’écran de verrouillage Android.'
+                        ? tr(
+                            'Rien reçu ? Vérifie les notifications de Haltigo Maps et de Chrome sur l’écran de verrouillage Android.',
+                          )
                         : !live
-                          ? 'Le test arrive après ' +
+                          ? tr('Le test arrive après') +
+                            ' ' +
                             testDelay +
-                            ' secondes. Pense à enregistrer tes réglages.'
-                          : 'L’essai ne modifie pas ton trajet.'}
+                            (' ' + tr('secondes. Pense à enregistrer tes réglages.'))
+                          : tr('L’essai ne modifie pas ton trajet.')}
                   </p>
                 </div>
               )}
@@ -277,11 +288,11 @@ export function RideControls({
         </p>
       )}
       <Switch
-        label="Annonces vocales"
+        label={tr('Annonces vocales')}
         icon={Volume2}
         active={voice}
         disabled={!sample.available}
-        detail={!sample.available ? 'Synthèse vocale indisponible sur cet appareil.' : undefined}
+        detail={!sample.available ? tr('Synthèse vocale indisponible sur cet appareil.') : undefined}
         toggle={() => change({ voice: !voice })}
       />
       {!live && sample.available && (
@@ -292,43 +303,45 @@ export function RideControls({
             onClick={() =>
               sample.speaking
                 ? sample.stop()
-                : sample.speak('Essai du guide vocal de MyTEC. Prochain arrêt, Palais.')
+                : sample.speak(tr('Essai du guide vocal. Prochain arrêt, Palais.'))
             }
           >
             {sample.speaking ? <Square size={15} /> : <Volume2 size={16} />}
-            {sample.speaking ? 'Arrêter l’essai' : 'Tester la voix'}
+            {sample.speaking ? tr('Arrêter l’essai') : tr('Tester la voix')}
           </button>
           <p role="status">
             {sample.error ||
               (sample.speaking
-                ? (sample.voice ? 'Voix de ' + sample.voice + ' · ' : '') +
-                  'Lecture de l’annonce de Palais…'
+                ? (sample.voice ? tr('Voix de') + ' ' + sample.voice + ' · ' : '') +
+                  tr('Lecture de l’annonce de Palais…')
                 : sample.finished
-                  ? (sample.voice ? 'Essai terminé avec ' + sample.voice : 'Essai terminé') +
-                    '. Si tu n’as rien entendu, vérifie le volume multimédia.'
-                  : 'Pour écouter ton trajet, choisis une rame puis « Essai vocal ».')}
+                  ? (sample.voice
+                      ? tr('Essai terminé avec') + ' ' + sample.voice
+                      : tr('Essai terminé')) +
+                    tr('. Si tu n’as rien entendu, vérifie le volume multimédia.')
+                  : tr('Pour écouter ton trajet, choisis une rame puis « Essai vocal ».'))}
           </p>
         </div>
       )}
       {(isAndroid() || !live || notifications || voice) && (
         <div className="margin-picker">
-          <span>Alertes</span>
+          <span>{tr('Alertes')}</span>
           <ChoiceField<AlertMode>
-            label="Alertes"
+            label={tr('Alertes')}
             icon={Bell}
             compact
             value={alertMode}
             onChange={(value) => change({ alertMode: value })}
             options={[
-              { value: 'all', label: 'Chaque arrêt' },
-              { value: 'arrival', label: 'Avant et à l’arrivée' },
+              { value: 'all', label: tr('Chaque arrêt') },
+              { value: 'arrival', label: tr('Avant et à l’arrivée') },
             ]}
           />
         </div>
       )}
       {(isAndroid() || 'wakeLock' in navigator) && (
         <Switch
-          label={awake ? 'Écran maintenu allumé' : 'Garder l’écran allumé'}
+          label={awake ? tr('Écran maintenu allumé') : tr('Garder l’écran allumé')}
           icon={MonitorSmartphone}
           active={keepAwake}
           toggle={() => change({ keepAwake: !keepAwake })}
@@ -344,19 +357,24 @@ function OfflineAccess() {
   return (
     <section className="map-allowance offline-access" aria-live="polite">
       <strong>
-        {status === 'ready' ? <CheckCircle2 size={16} /> : <Download size={16} />}Carte hors connexion
+        {status === 'ready' ? <CheckCircle2 size={16} /> : <Download size={16} />}
+        {tr('Carte hors connexion')}
       </strong>
       {status === 'ready' ? (
-        <span>Plan, horaires et chemins à pied autour des lignes disponibles sur cet appareil.</span>
+        <span>
+          {tr('Plan, horaires et chemins à pied autour des lignes disponibles sur cet appareil.')}
+        </span>
       ) : status === 'pending' ? (
-        <span>Préparation du plan et des chemins à pied…</span>
+        <span>{tr('Préparation du plan et des chemins à pied…')}</span>
       ) : (
         <>
           <span>
-            Enregistre les horaires, le plan et les rues proches des lignes pour tes prochains trajets.
+            {tr(
+              'Enregistre les horaires, le plan et les rues proches des lignes pour tes prochains trajets.',
+            )}
           </span>
           <button type="button" className="soft-btn" onClick={() => prepareOffline(true)}>
-            Préparer hors ligne · 3 Mo
+            {tr('Préparer hors ligne · 3 Mo')}
           </button>
         </>
       )}
@@ -368,13 +386,33 @@ function MapAllowance() {
   const standard = useStandard()
   return (
     <div className="map-allowance">
-      <strong>{standard ? 'Mapbox actif' : 'Carte locale active'}</strong>
-      <span>Solde sur cet appareil · 24 h glissantes</span>
+      <strong>{standard ? tr('Mapbox actif') : tr('Carte locale active')}</strong>
+      <span>{tr('Solde sur cet appareil · 24 h glissantes')}</span>
       <span>{remainingToday()}</span>
       <span>
-        Le serveur applique aussi une limite commune. MyTEC garde le plan local si une limite est
-        atteinte.
+        {tr(
+          'Le serveur applique aussi une limite commune. Haltigo Maps garde le plan local si une limite est atteinte.',
+        )}
       </span>
+    </div>
+  )
+}
+
+function LanguagePicker() {
+  const { preference, device } = useLanguage()
+  return (
+    <div className="preference-block language-picker">
+      <h3>{tr('Langue')}</h3>
+      <ChoiceField<LanguageSetting>
+        icon={Languages}
+        label={tr('Langue de l’application')}
+        value={preference}
+        options={[
+          { value: 'auto', label: tr('Langue de l’appareil') + ' · ' + languageNames[device] },
+          ...languages.map((value) => ({ value, label: languageNames[value] })),
+        ]}
+        onChange={chooseLanguage}
+      />
     </div>
   )
 }
@@ -404,10 +442,10 @@ export function PreferencesModal({
   }
   const stations = Object.values(tt.data.stations)
     .filter((s) => !draft.homeLine || s.lines.includes(draft.homeLine))
-    .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+    .sort((a, b) => a.name.localeCompare(b.name, locale()))
   return (
     <Modal
-      title="Paramètres"
+      title={tr('Paramètres')}
       className="preferences-modal"
       icon={Settings2}
       control={modal}
@@ -422,15 +460,19 @@ export function PreferencesModal({
             }}
           >
             <RotateCcw size={15} />
-            Réinitialiser
+            {tr('Réinitialiser')}
           </button>
           <button type="button" className="primary" onClick={() => modal.finish(() => save(draft))}>
-            Enregistrer
+            {tr('Enregistrer')}
           </button>
         </>
       }
     >
-      <div className="time-modes preference-sections" role="group" aria-label="Rubriques des paramètres">
+      <div
+        className="time-modes preference-sections"
+        role="group"
+        aria-label={tr('Rubriques des paramètres')}
+      >
         {sections.map((name) => (
           <button
             type="button"
@@ -438,7 +480,7 @@ export function PreferencesModal({
             onClick={() => setSection(name)}
             aria-pressed={section === name}
           >
-            {name}
+            {tr(name)}
           </button>
         ))}
       </div>
@@ -446,9 +488,10 @@ export function PreferencesModal({
       <div className="preference-content" ref={content}>
         {section === 'Trajets' && (
           <>
+            <LanguagePicker />
             {isAndroid() ? <AndroidVersion /> : <InstallButton />}
             <div className="preference-block">
-              <h3>Ligne par défaut</h3>
+              <h3>{tr('Ligne par défaut')}</h3>
               <Lines
                 lines={tt.lines}
                 value={draft.homeLine || undefined}
@@ -456,32 +499,34 @@ export function PreferencesModal({
               />
             </div>
             <div className="preference-block">
-              <h3>Station d’accueil</h3>
+              <h3>{tr('Station d’accueil')}</h3>
               <ChoiceField
-                label="Station d’accueil"
+                label={tr('Station d’accueil')}
                 icon={MapPin}
-                search="Rechercher une station"
+                search={tr('Rechercher une station')}
                 value={draft.homeStation}
                 onChange={(homeStation) => change({ homeStation })}
                 options={stations.map((s) => ({ value: s.id, label: s.name, detail: s.city }))}
               />
             </div>
             <div className="preference-block">
-              <h3>Allure de marche</h3>
+              <h3>{tr('Allure de marche')}</h3>
               <ChoiceField<WalkingPace>
-                label="Allure de marche"
+                label={tr('Allure de marche')}
                 icon={Footprints}
-                options={paceOptions}
+                options={paceOptions()}
                 value={draft.pace}
                 onChange={(pace) => change({ pace })}
               />
               <MarginPicker margin={draft.margin} setMargin={(margin) => change({ margin })} />
               <Switch
-                label="Boussole à pied"
+                label={tr('Boussole à pied')}
                 icon={Compass}
                 active={draft.walkCompass}
                 toggle={() => change({ walkCompass: !draft.walkCompass })}
-                detail="En guidage GPS, orienter la vue et le plan selon la direction du téléphone."
+                detail={tr(
+                  'En guidage GPS, orienter la vue et le plan selon la direction du téléphone.',
+                )}
               />
             </div>
           </>
@@ -490,39 +535,41 @@ export function PreferencesModal({
           <>
             <OfflineAccess />
             <Switch
-              label="Mapbox au démarrage"
+              label={tr('Mapbox au démarrage')}
               icon={Layers3}
               active={draft.mapbox}
-              detail="Carte 3D, adresses et marche. Désactive cette option pour économiser les données. Réactivation à la prochaine ouverture."
+              detail={tr(
+                'Carte 3D, adresses et marche. Désactive cette option pour économiser les données. Réactivation à la prochaine ouverture.',
+              )}
               toggle={() => change({ mapbox: !draft.mapbox })}
             />
             {draft.mapbox && <MapAllowance />}
             <Switch
-              label="Noms des stations"
+              label={tr('Noms des stations')}
               icon={Eye}
               active={draft.stationLabels}
-              detail="Le départ et l’arrivée restent visibles."
+              detail={tr('Le départ et l’arrivée restent visibles.')}
               toggle={() => change({ stationLabels: !draft.stationLabels })}
             />
             <Switch
-              label="Mode souterrain"
+              label={tr('Mode souterrain')}
               icon={Moon}
               active={draft.tunnelMode}
-              detail="Assombrir la carte quand la rame entre dans un tunnel."
+              detail={tr('Assombrir la carte quand la rame entre dans un tunnel.')}
               toggle={() => change({ tunnelMode: !draft.tunnelMode })}
             />
             <Switch
-              label="Réduire les animations"
+              label={tr('Réduire les animations')}
               icon={Activity}
               active={draft.reduceMotion}
-              detail="Interface, déplacements de carte et mouvements des rames."
+              detail={tr('Interface, déplacements de carte et mouvements des rames.')}
               toggle={() => change({ reduceMotion: !draft.reduceMotion })}
             />
             <Switch
-              label="Aperçu hors service"
+              label={tr('Aperçu hors service')}
               icon={TramFront}
               active={draft.autoPreview}
-              detail="Afficher le prochain service à l’ouverture."
+              detail={tr('Afficher le prochain service à l’ouverture.')}
               toggle={() => change({ autoPreview: !draft.autoPreview })}
             />
           </>
@@ -531,8 +578,12 @@ export function PreferencesModal({
           <>
             <p className="preference-intro">
               {isAndroid()
-                ? 'Démarre la marche ou le suivi à bord pour continuer écran verrouillé. La détection d’activité et les mesures des capteurs restent sur ce téléphone.'
-                : 'En direct, touche « Suivre à bord » pour lancer tes alertes. Pour les recevoir écran verrouillé, le serveur utilise ta course et les arrêts, sans tes coordonnées GPS.'}
+                ? tr(
+                    'Démarre la marche ou le suivi à bord pour continuer écran verrouillé. La détection d’activité et les mesures des capteurs restent sur ce téléphone.',
+                  )
+                : tr(
+                    'En direct, touche « Suivre à bord » pour lancer tes alertes. Pour les recevoir écran verrouillé, le serveur utilise ta course et les arrêts, sans tes coordonnées GPS.',
+                  )}
             </p>
             <RideControls
               settings={draft}
@@ -541,8 +592,10 @@ export function PreferencesModal({
                 active: draft.sensors,
                 toggle: () => change({ sensors: !draft.sensors }),
                 detail: isAndroid()
-                  ? 'Estimer ta progression avec les capteurs du téléphone quand le signal faiblit.'
-                  : 'En cas de perte du signal, estimer ta progression sur les rails avec les capteurs de mouvement. MyTEC doit rester visible.',
+                  ? tr('Estimer ta progression avec les capteurs du téléphone quand le signal faiblit.')
+                  : tr(
+                      'En cas de perte du signal, estimer ta progression sur les rails avec les capteurs de mouvement. Haltigo Maps doit rester visible.',
+                    ),
               }}
             />
           </>
@@ -550,12 +603,12 @@ export function PreferencesModal({
       </div>
       <p className="preferences-info" role="status">
         {reset
-          ? 'Réglages d’origine sélectionnés. Enregistre pour les appliquer.'
+          ? tr('Réglages d’origine sélectionnés. Enregistre pour les appliquer.')
           : storageError
-            ? 'Stockage indisponible. Ces réglages ne dureront que le temps de cette session.'
+            ? tr('Stockage indisponible. Ces réglages ne dureront que le temps de cette session.')
             : isAndroid()
-              ? 'Tes préférences restent sur ce téléphone.'
-              : 'Tes préférences restent dans ce navigateur.'}
+              ? tr('Tes préférences restent sur ce téléphone.')
+              : tr('Tes préférences restent dans ce navigateur.')}
       </p>
     </Modal>
   )

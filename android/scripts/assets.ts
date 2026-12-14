@@ -1,3 +1,4 @@
+import { nativeMessages } from './translations'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { stationEntrances } from '../../shared/stationAccess'
@@ -7,6 +8,7 @@ import type { Network } from '../../shared/types'
 
 const output = process.argv[2]
 await mkdir(output, { recursive: true })
+await Bun.write(join(output, 'languages.json'), JSON.stringify(nativeMessages))
 const file = 'data/metro.json.gz'
 const raw = Bun.gunzipSync(await Bun.file(file).bytes())
 const network: Network = await new Response(raw).json()

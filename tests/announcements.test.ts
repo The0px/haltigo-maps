@@ -4,7 +4,7 @@ import segments from '../client/audio/segments.json'
 import { previewAnnouncement } from '../shared/tracking'
 import { day, network, tt } from './network'
 
-const example = 'Essai du guide vocal de MyTEC. Prochain arrêt, Palais.'
+const example = 'Essai du guide vocal. Prochain arrêt, Palais.'
 function speaker() {
   let downloads = 0,
     stopped = 0,
@@ -121,7 +121,7 @@ describe('Annonces françaises intégrées', () => {
     await settle()
     expect(s.context.state).toBe('running')
     expect(s.emitted).toHaveLength(3)
-    expect(s.emitted[0].offset).toBeCloseTo(segments['Essai du guide vocal de MyTEC.'][0] - 0.02, 4)
+    expect(s.emitted[0].offset).toBeCloseTo(segments['Essai du guide vocal.'][0] - 0.02, 4)
     for (let i = 1; i < 3; i++)
       expect(s.emitted[i].time).toBeGreaterThan(s.emitted[i - 1].time + s.emitted[i - 1].length)
     s.emitted.at(-1)!.onended!()

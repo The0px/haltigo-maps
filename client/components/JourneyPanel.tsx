@@ -1,3 +1,4 @@
+import { tr, locale } from '../../shared/i18n'
 import { motionReduced } from '../motion'
 import type { OpenWalk, Leg } from '../walk/course'
 import { MapAction } from '../mobile'
@@ -60,8 +61,8 @@ function Loading() {
   return (
     <div className="empty" role="status">
       <span className="spinner" />
-      <h3>Calcul du trajet…</h3>
-      <p>Comparaison des chemins à pied et des prochains départs.</p>
+      <h3>{tr('Calcul du trajet…')}</h3>
+      <p>{tr('Comparaison des chemins à pied et des prochains départs.')}</p>
     </div>
   )
 }
@@ -123,7 +124,8 @@ export function WalkLeg({
         </span>
         <div>
           <strong>
-            {duration(gps?.duration ?? path.duration)} à pied · {meters(gps?.remaining ?? path.distance)}
+            {duration(gps?.duration ?? path.duration)} {tr('à pied ·')}{' '}
+            {meters(gps?.remaining ?? path.distance)}
           </strong>
           <small>
             {from} → {to}
@@ -136,13 +138,17 @@ export function WalkLeg({
         <div className="walk-launch">
           <button
             onClick={() => openWalk(direction, active)}
-            aria-label={(active ? 'Reprendre la vue à pied vers ' : 'Aperçu à pied en 3D vers ') + to}
+            aria-label={
+              (active
+                ? tr('Reprendre la vue à pied vers') + ' '
+                : tr('Aperçu à pied en 3D vers') + ' ') + to
+            }
           >
-            <ScanEye size={17} /> {active ? 'Reprendre la vue 3D' : 'Aperçu à pied en 3D'}
+            <ScanEye size={17} /> {active ? tr('Reprendre la vue 3D') : tr('Aperçu à pied en 3D')}
           </button>
           {canStart && (
             <button onClick={() => openWalk(direction, true)}>
-              <Navigation size={16} /> Démarrer
+              <Navigation size={16} /> {tr('Démarrer')}
             </button>
           )}
         </div>
@@ -151,10 +157,12 @@ export function WalkLeg({
         <div className="instructions">
           <button className="text-button" onClick={() => focus(path, true)}>
             <LocateFixed size={14} />
-            Voir le chemin sur la carte
+            {tr('Voir le chemin sur la carte')}
           </button>
           {path.startGap != null && path.startGap > 30 && (
-            <p className="hint">Le chemin commence à {meters(path.startGap)} du point de départ.</p>
+            <p className="hint">
+              {tr('Le chemin commence à')} {meters(path.startGap)} {tr('du point de départ.')}
+            </p>
           )}
           <ol>
             {path.steps.map((s, i) => (
@@ -166,7 +174,8 @@ export function WalkLeg({
           </ol>
           {path.endGap != null && path.endGap > 30 && (
             <p className="hint">
-              Le chemin s’arrête à {meters(path.endGap)} du point d’arrivée. Vérifie l’accès sur place.
+              {tr('Le chemin s’arrête à')} {meters(path.endGap)}{' '}
+              {tr('du point d’arrivée. Vérifie l’accès sur place.')}
             </p>
           )}
           <a
@@ -175,8 +184,8 @@ export function WalkLeg({
             target="_blank"
             rel="noreferrer"
           >
-            {path.source === 'local' ? 'MyTEC' : 'OSRM'} · © OpenStreetMap · Corriger la carte{' '}
-            <ArrowUpRight size={12} />
+            {path.source === 'local' ? 'Haltigo Maps' : 'OSRM'}{' '}
+            {tr('· © OpenStreetMap · Corriger la carte')} <ArrowUpRight size={12} />
           </a>
         </div>
       )}
@@ -191,7 +200,9 @@ function JourneyLeg({ leg, open, tt }: { leg: Ride; open: () => void; tt: Timeta
     <button className="ride-leg" onClick={open}>
       <div className="ride-leg-title">
         <Badge line={run.line} />
-        <strong>Vers {headsign(run.pattern)}</strong>
+        <strong>
+          {tr('Vers')} {headsign(run.pattern)}
+        </strong>
         <ChevronRight size={17} />
       </div>
       <div className="leg-segment" style={{ '--route': color(run.line) } as React.CSSProperties}>
@@ -200,9 +211,9 @@ function JourneyLeg({ leg, open, tt }: { leg: Ride; open: () => void; tt: Timeta
           <b>{clock(from.departure)}</b>
         </div>
         <small>
-          {platform ? 'Quai ' + platform + ' · ' : ''}
-          {count} arrêt{count !== 1 ? 's' : ''} · {duration(to.arrival - from.departure)}
-          {from.updated ? ' · Actualisé' : ''}
+          {platform ? tr('Quai') + ' ' + platform + ' · ' : ''}
+          {count} {tr(count === 1 ? 'arrêt' : 'arrêts')} · {duration(to.arrival - from.departure)}
+          {from.updated ? ' ' + tr('· Actualisé') : ''}
         </small>
         <div className="segment-stop">
           <b>{to.station.name}</b>
@@ -231,24 +242,24 @@ function StationChoice({
       : tt
           .closest(start.coord, line)
           .filter((s) => !known.some((k) => k.station.id === s.id))
-          .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+          .sort((a, b) => a.name.localeCompare(b.name, locale()))
   const id = state.stationId || (!optional ? state.accessPoint?.station.id : '')
   return (
     <div className="pick-stop">
-      <small>Station {line ? 'du ' + line : 'de départ'}</small>
+      <small>{line ? tr('Station du {0}', line) : tr('Station de départ')}</small>
       <ChoiceField
-        label="Station à rejoindre"
+        label={tr('Station à rejoindre')}
         icon={MapPin}
         value={id ?? ''}
         disabled={walking}
         onChange={state.selectStation}
-        search="Rechercher une station"
+        search={tr('Rechercher une station')}
         options={[
           ...(optional || state.stationId
             ? [
                 {
                   value: '',
-                  label: 'Automatique',
+                  label: tr('Automatique'),
                   detail: !id ? state.accessPoint?.station.name : undefined,
                 },
               ]
@@ -256,13 +267,13 @@ function StationChoice({
           ...known.map((v) => ({
             value: v.station.id,
             label: v.station.name,
-            detail: v.duration ? duration(v.duration) + ' à pied' : undefined,
-            group: others.length ? 'À proximité' : undefined,
+            detail: v.duration ? duration(v.duration) + (' ' + tr('à pied')) : undefined,
+            group: others.length ? tr('À proximité') : undefined,
           })),
           ...others.map((s) => ({
             value: s.id,
             label: s.name,
-            group: 'Autres stations',
+            group: tr('Autres stations'),
             detail: s.city,
           })),
         ]}
@@ -281,7 +292,7 @@ function WalkingGuide({ state, now, gpsError }: { state: RouteState; now: number
         }
       >
         <Navigation size={17} />
-        {gpsError || p?.message || 'Recherche de ta position…'}
+        {gpsError || p?.message || tr('Recherche de ta position…')}
       </p>
     )
   return (
@@ -292,8 +303,8 @@ function WalkingGuide({ state, now, gpsError }: { state: RouteState; now: number
         <small>
           {state.accessPoint?.station.name && state.accessPoint.station.name + ' · '}
           {p.atStation
-            ? 'à proximité'
-            : meters(p.remaining) + ' · arrivée vers ' + clock(now + p.duration)}{' '}
+            ? tr('à proximité')
+            : meters(p.remaining) + (' ' + tr('· arrivée vers') + ' ') + clock(now + p.duration)}{' '}
           · GPS ± {p.accuracy} m
         </small>
       </div>
@@ -313,10 +324,12 @@ function AccessOnly(props: Props) {
     <>
       <div className="time-summary">
         <div>
-          <small>À la station à</small>
+          <small>{tr('À la station à')}</small>
           <h2>{clock(ready)}</h2>
         </div>
-        <strong>{s.duration ? duration(s.duration) + ' à pied' : 'Déjà sur place'}</strong>
+        <strong>
+          {s.duration ? duration(s.duration) + (' ' + tr('à pied')) : tr('Déjà sur place')}
+        </strong>
       </div>
       <StationChoice {...props} />
       {details?.toStation && !state.atStation && (
@@ -332,16 +345,16 @@ function AccessOnly(props: Props) {
         />
       )}
       <div className="sub-heading">
-        <strong>Départs accessibles</strong>
+        <strong>{tr('Départs accessibles')}</strong>
         {deps.length > 0 && <small>{dayLabel(today(deps[0].visit.departure), now)}</small>}
       </div>
       {deps.map((d) => (
         <DepartureRow key={d.run.key} item={d} now={now} at={at} onClick={() => openRun(d)} />
       ))}
-      {!deps.length && <p className="hint">Aucun départ publié à cette heure.</p>}
+      {!deps.length && <p className="hint">{tr('Aucun départ publié à cette heure.')}</p>}
       <button className="board-more full-width" onClick={() => viewSchedule(s.station.id)}>
         <CalendarDays size={16} />
-        Tous les horaires
+        {tr('Tous les horaires')}
         <ChevronRight size={16} />
       </button>
     </>
@@ -405,7 +418,7 @@ export function JourneyPanel(props: Props) {
   }, [timeId])
   return (
     <>
-      <Header title={dest ? 'Mon itinéraire' : 'Rejoindre une station'} onBack={back} />
+      <Header title={dest ? tr('Mon itinéraire') : tr('Rejoindre une station')} onBack={back} />
       <div className="content-scroll journey-body" ref={content}>
         <AndroidResume />
         {walking && (
@@ -423,22 +436,24 @@ export function JourneyPanel(props: Props) {
             <span>
               {state.detailError}
               <button type="button" className="text-button" onClick={state.retry}>
-                Réessayer la marche
+                {tr('Réessayer la marche')}
               </button>
             </span>
           </div>
         )}
         {recent.length > 0 && (
           <div className="recent-rides">
-            <strong>Déjà à bord ?</strong>
+            <strong>{tr('Déjà à bord ?')}</strong>
             {recent.slice(0, 2).map((r) => (
               <button key={r.run.key} className="alternative" onClick={() => board(r)}>
                 <Badge line={r.run.line} />
                 <span className="result-copy">
                   <strong>
-                    Départ de {r.from.station.name} à {clock(r.from.departure)}
+                    {tr('Départ de')} {r.from.station.name} {tr('à')} {clock(r.from.departure)}
                   </strong>
-                  <small>Suivre jusqu’à {r.to.station.name}</small>
+                  <small>
+                    {tr('Suivre jusqu’à')} {r.to.station.name}
+                  </small>
                 </span>
                 <ChevronRight size={16} />
               </button>
@@ -448,10 +463,10 @@ export function JourneyPanel(props: Props) {
         {error ? (
           <div className="empty">
             <TriangleAlert />
-            <h3>Trajet indisponible</h3>
+            <h3>{tr('Trajet indisponible')}</h3>
             <p>{error}</p>
             <button className="soft-btn" onClick={state.retry}>
-              Réessayer
+              {tr('Réessayer')}
             </button>
           </div>
         ) : loading ? (
@@ -465,19 +480,19 @@ export function JourneyPanel(props: Props) {
                 <small>
                   {dayLabel(today(j.leave), now, true)} ·{' '}
                   {arriveBy == null
-                    ? 'Départ ' + clock(j.leave)
+                    ? tr('Départ') + ' ' + clock(j.leave)
                     : walking
                       ? j.start.station.name
                       : j === state.routes[0]
-                        ? 'Départ conseillé'
-                        : 'Départ choisi'}
+                        ? tr('Départ conseillé')
+                        : tr('Départ choisi')}
                 </small>
                 <h2>
                   {arriveBy == null
-                    ? 'Arrivée à ' + clock(arrivalMinute(j.arrival))
+                    ? tr('Arrivée à') + ' ' + clock(arrivalMinute(j.arrival))
                     : walking
-                      ? 'Métro à ' + clock(j.board)
-                      : 'Pars à ' + clock(j.leave)}
+                      ? tr('Métro à') + ' ' + clock(j.board)
+                      : tr('Pars à') + ' ' + clock(j.leave)}
                 </h2>
               </div>
               <strong>{duration(j.arrival - j.leave)}</strong>
@@ -486,7 +501,9 @@ export function JourneyPanel(props: Props) {
             {alerts.length > 0 && (
               <button className="note warning full-width" onClick={props.traffic}>
                 <TriangleAlert size={18} />
-                <span>Info trafic sur ton trajet · {alerts[0].title}</span>
+                <span>
+                  {tr('Info trafic sur ton trajet ·')} {alerts[0].title}
+                </span>
                 <ChevronRight size={16} />
               </button>
             )}
@@ -494,8 +511,8 @@ export function JourneyPanel(props: Props) {
               <div className="note">
                 <Footprints size={19} />
                 <span>
-                  Pars à <b>{clock(j.leave)}</b> pour arriver à {j.start.station.name} à{' '}
-                  <b>{clock(arrivalMinute(j.leave + j.start.duration))}</b>.
+                  {tr('Pars à')} <b>{clock(j.leave)}</b> {tr('pour arriver à')} {j.start.station.name}{' '}
+                  {tr('à')} <b>{clock(arrivalMinute(j.leave + j.start.duration))}</b>.
                 </span>
               </div>
             )}
@@ -517,7 +534,7 @@ export function JourneyPanel(props: Props) {
                 {i > 0 && (
                   <div className="change">
                     <Clock3 size={14} />
-                    Correspondance · {duration(ride.from.departure - j.rides[i - 1].to.arrival)}
+                    {tr('Correspondance ·')} {duration(ride.from.departure - j.rides[i - 1].to.arrival)}
                   </div>
                 )}
                 <JourneyLeg leg={ride} open={() => openRide(ride)} tt={tt} />
@@ -542,7 +559,7 @@ export function JourneyPanel(props: Props) {
             {state.routes.length > 1 && (
               <>
                 <h3 className="alternatives-heading">
-                  {arriveBy == null ? 'Autres départs' : 'Autres départs à temps'}
+                  {arriveBy == null ? tr('Autres départs') : tr('Autres départs à temps')}
                 </h3>
                 {state.routes
                   .filter((r) => r.id !== j.id)
@@ -586,25 +603,24 @@ export function JourneyPanel(props: Props) {
             )}
             <div className="empty" role="status">
               <Clock3 size={26} />
-              <h3>{arriveBy <= now ? 'Heure d’arrivée dépassée' : 'Aucun trajet à temps'}</h3>
+              <h3>{arriveBy <= now ? tr('Heure d’arrivée dépassée') : tr('Aucun trajet à temps')}</h3>
               <p>
-                {arriveBy <= now ? (
-                  'Choisis une nouvelle heure d’arrivée.'
-                ) : (
-                  <>
-                    Aucun départ encore accessible{props.line ? ' sur le ' + props.line : ''} ne permet
-                    d’arriver au plus tard à {clock(arriveBy)} ce jour-là, marche comprise.
-                  </>
-                )}
+                {arriveBy <= now
+                  ? tr('Choisis une nouvelle heure d’arrivée.')
+                  : tr(
+                      'Aucun départ encore accessible{0} ne permet d’arriver au plus tard à {1} ce jour-là, marche comprise.',
+                      props.line ? ' ' + tr('sur le') + ' ' + props.line : '',
+                      clock(arriveBy),
+                    )}
               </p>
             </div>
           </>
         ) : (
           <div className="empty">
             <Route size={26} />
-            <h3>Aucun trajet disponible</h3>
-            <p>Vérifie les stations, la ligne choisie et la date de départ.</p>
-            <p>Reviens en arrière pour modifier ton trajet.</p>
+            <h3>{tr('Aucun trajet disponible')}</h3>
+            <p>{tr('Vérifie les stations, la ligne choisie et la date de départ.')}</p>
+            <p>{tr('Reviens en arrière pour modifier ton trajet.')}</p>
           </div>
         )}
       </div>
@@ -623,12 +639,12 @@ export function JourneyPanel(props: Props) {
               {walking ? (
                 <>
                   <X size={16} />
-                  Arrêter le suivi à pied
+                  {tr('Arrêter le suivi à pied')}
                 </>
               ) : (
                 <>
                   <Navigation size={17} />
-                  Démarrer la marche
+                  {tr('Démarrer la marche')}
                 </>
               )}
             </button>
@@ -640,10 +656,10 @@ export function JourneyPanel(props: Props) {
             >
               <TramFront size={18} />
               {requiresPreview(first, now, preview)
-                ? 'Aperçu du suivi à bord'
+                ? tr('Aperçu du suivi à bord')
                 : reachable
-                  ? 'Je suis à bord'
-                  : 'Suivre ce métro'}
+                  ? tr('Je suis à bord')
+                  : tr('Suivre ce métro')}
             </button>
           )}
         </div>

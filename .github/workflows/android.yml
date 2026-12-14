@@ -15,14 +15,14 @@ on:
 
 # Serialize version allocation and publishing. Retain all pending builds.
 concurrency:
-  group: mytec-android-release
+  group: haltigo-android-release
   queue: max
 
 permissions: {}
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && github.repository == 'The0px/mytec' && github.repository_id == '1494289446' && github.event.repository.private == false
+    if: github.ref == 'refs/heads/main' && github.repository == 'The0px/haltigo-maps' && github.repository_id == '1494289446' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -69,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
-          for asset in metro.json geometry.json; do
+          for asset in metro.json geometry.json languages.json; do
             unzip -p "$apk" "assets/$asset" | cmp - "android/app/build/timetable/$asset"
           done
           unzip -p "$apk" assets/web/index.html | cmp - dist/index.html
@@ -87,7 +87,7 @@ jobs:
   release:
     name: Sign and publish the official Android APK
     needs: build
-    if: needs.build.outputs.version != '' && github.ref == 'refs/heads/main' && github.repository == 'The0px/mytec' && github.repository_id == '1494289446' && github.event.repository.private == false
+    if: needs.build.outputs.version != '' && github.ref == 'refs/heads/main' && github.repository == 'The0px/haltigo-maps' && github.repository_id == '1494289446' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: mytec-android
@@ -116,7 +116,7 @@ jobs:
           grep -Fq "targetSdkVersion:'36'" manifest.txt
           grep -Fq "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" manifest.txt
           if grep -Eq 'application-debuggable|ACCESS_BACKGROUND_LOCATION|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|android.permission.INSTALL_PACKAGES' manifest.txt; then exit 1; fi
-      - name: Sign with the personal MyTEC certificate
+      - name: Sign with the original Android certificate
         env:
           KEY_B64: ${{ secrets.MYTEC_ANDROID_KEYSTORE_B64 }}
           KEY_PASSWORD: ${{ secrets.MYTEC_ANDROID_KEY_PASSWORD }}
@@ -130,12 +130,12 @@ jobs:
           unset KEY_B64
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$key" --ks-type PKCS12 \
             --ks-key-alias mytec --ks-pass env:KEY_PASSWORD --key-pass env:KEY_PASSWORD \
-            --v3-signing-enabled true --out "MyTEC-$VERSION.apk" app-release-unsigned.apk
+            --v3-signing-enabled true --out "Haltigo-Maps-$VERSION.apk" app-release-unsigned.apk
       - name: Verify signature, alignment and checksum
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          apk="MyTEC-$VERSION.apk"
+          apk="Haltigo-Maps-$VERSION.apk"
           "$tools/zipalign" -c 4 "$apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > verification.txt
           grep -Fq 'Signer #1 certificate SHA-256 digest: d0f213b56d7e68f5176c661db70059b5e6bb58816dda45b132f347df4a5368e9' verification.txt
@@ -146,28 +146,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          apk="MyTEC-$VERSION.apk"
+          apk="Haltigo-Maps-$VERSION.apk"
           tag="android-v$VERSION"
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.id == 1494289446 and .visibility == "public"')" = true
           cat > notes.md <<'NOTES'
-          **Première installation et versions antérieures à 0.1.7** · Télécharge et ouvre le fichier APK ci-dessous, sans désinstaller MyTEC. Aucun compte GitHub n’est nécessaire.
+          **Haltigo Maps** · Français · Nederlands · Deutsch
 
-          **Mises à jour dans MyTEC** · Dans **Paramètres → Trajets → MyTEC Android**, télécharge la nouvelle version. Une fois le fichier vérifié, autorise MyTEC à installer des applications si Android le demande, puis confirme la mise à jour.
+          **FR** — Télécharge l’APK signé et ouvre-le sans désinstaller MyTEC. La langue suit ton téléphone. Pour la changer, ouvre **Paramètres → Trajets → Langue**. Les prochaines mises à jour se téléchargent dans l’application.
 
-          MyTEC ouvre directement la carte, sans connexion. Choisis un trajet et lance le guidage. Pour le suivi écran verrouillé, autorise la localisation précise, la détection d’activité et les notifications.
+          **NL** — Download en open het ondertekende APK-bestand zonder MyTEC te verwijderen. De app volgt de taal van je telefoon. Kies een andere taal via **Instellingen → Reizen → Taal**. Volgende updates download je in de app.
 
-          **Trouver une entrée** · Choisis ta ligne puis ouvre **Options de la carte → Stations 3D**. Touche le nom de la station pour voir les horaires et **Plan d’accès** pour retrouver l’entrée sur Apple Plans.
-
-          Sur Android 16, les notifications en direct dépendent des réglages de l'appareil. Sur Galaxy, vérifie aussi la Now Bar. En tunnel, les positions déduites restent indiquées comme estimées.
+          **DE** — Lade die signierte APK herunter und öffne sie, ohne MyTEC zu deinstallieren. Die App übernimmt die Sprache deines Telefons. Du kannst sie unter **Einstellungen → Reisen → Sprache** ändern. Weitere Updates lädst du in der App herunter.
           NOTES
           gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --latest --title "MyTEC Android $VERSION" --notes-file notes.md
+            --target "$GITHUB_SHA" --latest --title "Haltigo Maps Android $VERSION" --notes-file notes.md
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
 
   announce:
-    name: Announce the published version to MyTEC
+    name: Announce the published version to Haltigo Maps
     needs: [build, release]
-    if: github.ref == 'refs/heads/main' && github.repository == 'The0px/mytec' && github.repository_id == '1494289446' && github.event.repository.private == false
+    if: github.ref == 'refs/heads/main' && github.repository == 'The0px/haltigo-maps' && github.repository_id == '1494289446' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -179,7 +177,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          endpoint="https://mytec.nxtaigen.com/api/android/$VERSION"
+          endpoint="https://haltigo.app/api/android/$VERSION"
           audience=$(jq -rn --arg url "$endpoint" '$url | @uri')
           for attempt in {1..18}; do
             token=$(curl -fsS --max-time 10 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
