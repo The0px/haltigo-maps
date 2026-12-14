@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Haltigo Maps",
   "short_name": "Haltigo Maps",
-  "description": "Itinéraires, horaires et suivi des trams de Charleroi arrêt par arrêt.",
+  "description": "Itinéraires, départs et perturbations des trains, bus, trams et métros en Belgique.",
   "lang": "fr-BE",
   "scope": "/",
   "start_url": "/",

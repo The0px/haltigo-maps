@@ -106,8 +106,9 @@ class Boarding(private val ride: Ride) {
             val along = offset - nearOffset
             val plausible = hit.distance <= (fresh.accuracy + 12).coerceIn(26.0, 54.0) && offset >= -30
             val speed = fresh.speed ?: (along / max(1L, elapsed))
-            val advances = elapsed in 1..24 && along >= 3.2 * elapsed && along < 34.0 * elapsed + 35
-            if (inWindow && plausible && advances && speed in 3.8..35.0 &&
+            val top = if (ride.trip.operator == "sncb") 85.0 else 35.0
+            val advances = elapsed in 1..24 && along >= 3.2 * elapsed && along < top * elapsed + 35
+            if (inWindow && plausible && advances && speed in 3.8..top &&
                 !movement.stepping(at) && (at - lastHere in 0..360 || movement.inVehicle(at))) {
                 if (fast == 0) firstMoving = fresh.time
                 fast++

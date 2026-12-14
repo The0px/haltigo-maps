@@ -22,6 +22,8 @@ class LanguagesTest {
         assertEquals("Noch 2 Haltestellen", de.format("{0} arrêts restants", 2))
         assertEquals("Nächste Haltestelle · {1}!", de.format("Prochain arrêt · {0}{1}", "{1}", "!"))
         assertEquals("Je gebruikt de nieuwste versie.", nl.format("Tu utilises la dernière version."))
+        assertEquals("Richting Gent. Controleer de lijn.",nl.format("Direction {0}. Vérifie la ligne.", "Gent"))
+        assertEquals("Gehe zur Haltestelle Richtung Eupen",de.format("Rejoins l’arrêt en direction de {0}", "Eupen"))
         assertEquals("fr-BE", RidePhrases.read("fr", catalog).locale.toLanguageTag())
     }
 }

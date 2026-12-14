@@ -137,9 +137,9 @@ export function RidePanel({
       : hybrid
         ? tr('Capteurs · estimé')
         : p.source === 'gps'
-          ? 'GPS · ± ' + Math.round(p.accuracy ?? 0) + ' m'
+          ? tr((p.accuracy ?? 0) > 50 ? 'Position approximative' : 'Position du téléphone')
           : p.source === 'tec'
-            ? tr('Position TEC ·') + ' ' + Math.max(0, now - p.measured) + ' s'
+            ? tr('Position TEC')
             : p.source === 'outside'
               ? tr('Hors du tracé')
               : p.source === 'lost'

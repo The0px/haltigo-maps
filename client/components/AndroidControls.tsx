@@ -146,7 +146,7 @@ export function AndroidVersion() {
             ? 'Haltigo Maps ' +
               update.version +
               (update.phase === 'READY' ? ' ' + tr('· Installer') : ' ' + tr('disponible'))
-            : 'Haltigo Maps Android' + (app?.version ? ' · ' + app.version : '')}
+            : tr('Mises à jour de l’application')}
         <ChevronRight size={18} />
       </button>
       {open && (
@@ -184,7 +184,7 @@ export function AndroidPermissions() {
   )
 }
 
-export function AndroidResume() {
+export function AndroidResume({ onShow }: { onShow?: () => void } = {}) {
   const app = useAndroid()
   if (!app?.tracking) return null
   return (
@@ -192,7 +192,7 @@ export function AndroidResume() {
       <button
         type="button"
         className="resume-link"
-        onClick={() => window.dispatchEvent(new Event('haltigo-trip'))}
+        onClick={onShow ?? (() => window.dispatchEvent(new Event('haltigo-trip')))}
       >
         <Navigation size={17} />
         {app.trip?.title ?? tr('Démarrage du suivi…')}
@@ -251,9 +251,7 @@ export function AndroidTripModal({
             {trip.deadline ? ' ' + tr('· Souhaitée pour') + ' ' + clock(trip.deadline) : ''}
           </p>
         )}
-        <p className="hint">
-          {trip.label} · {trip.diagnostics}
-        </p>
+        <p className="hint">{trip.label}</p>
         {trip.warning && (
           <p role="status" className="note warning">
             {trip.warning}
@@ -287,10 +285,12 @@ export function AndroidTripModal({
                 .map((v) => ({ value: v.index, label: v.station.name }))}
               onChange={(index) => android({ type: 'correct', key: ride.run.key, index })}
             />
-            <button type="button" className="soft-btn" onClick={() => android({ type: 'undo' })}>
-              <Undo2 size={17} /> {tr('Je suis encore à quai')}
-            </button>
           </>
+        )}
+        {trip.ride && aboard && (
+          <button type="button" className="soft-btn" onClick={() => android({ type: 'undo' })}>
+            <Undo2 size={17} /> {tr('Je suis encore à quai')}
+          </button>
         )}
         {departures.length > 0 && (
           <ChoiceField<number>

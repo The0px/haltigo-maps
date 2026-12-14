@@ -28,7 +28,7 @@ private val types = mapOf("js" to "application/javascript", "css" to "text/css",
     "mp3" to "audio/mpeg", "webmanifest" to "application/manifest+json", "webp" to "image/webp", "json" to "application/json")
 private val asset = Regex("/(?:assets/)?[a-zA-Z0-9_-][a-zA-Z0-9_.-]*")
 private val attributionHosts = setOf("www.mapbox.com", "apps.mapbox.com", "www.openstreetmap.org")
-private val endpoints = setOf("/api/live", "/api/search", "/api/walk", "/api/mapbox")
+private val endpoints = setOf("/api/live", "/api/search", "/api/walk", "/api/mapbox", "/api/transit")
 
 private fun Uri.secureHost() = if (scheme == "https" && userInfo == null && (port == -1 || port == 443))
     host?.lowercase() else null

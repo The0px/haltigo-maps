@@ -3,7 +3,15 @@ import { TecQuota } from './quota'
 
 const PRODUCTION = 'https://api-management-opendata-production.azure-api.net'
 const PUBLIC = 'https://api-management-discovery-production.azure-api.net'
-type Resource = 'static' | 'vehicle-position' | 'trip-update' | 'alert'
+export type FeedId = 'tec' | 'delijn' | 'nmbssncb' | 'stibmivb'
+type Resource =
+  | 'static'
+  | 'vehicle-position'
+  | 'trip-update'
+  | 'alert'
+  | 'WaitingTimes'
+  | 'TravellersInformation'
+  | 'VehiclePositions'
 type Transport = (url: string, init: RequestInit) => Promise<Response>
 
 export function retryDelay(response: Response, now: number) {
@@ -19,7 +27,7 @@ export function tecClient(
   send: Transport = fetch,
   now = Date.now,
 ) {
-  async function request(resource: Resource, etag?: string) {
+  async function request(resource: Resource, etag?: string, agency: FeedId = 'tec') {
     const quota = ledger()
     const blocked = quota.reserve(resource === 'static')
     if (blocked) {
@@ -27,12 +35,14 @@ export function tecClient(
       return new Response(null, { status: blocked.status, headers: { 'Retry-After': String(seconds) } })
     }
     const root = key ? PRODUCTION : PUBLIC
+    const stib = agency === 'stibmivb' && resource !== 'static'
     const url =
       root +
-      '/api/gtfs/feed/tec/' +
-      (resource === 'static' ? 'static' : 'rt/' + resource) +
+      (stib
+        ? '/api/datasets/stibmivb/rt/' + resource
+        : '/api/gtfs/feed/' + agency + '/' + (resource === 'static' ? 'static' : 'rt/' + resource)) +
       (key ? '/' : '') +
-      (resource === 'static' ? '' : '?format=json')
+      (resource === 'static' || stib ? '' : '?format=json')
     const headers = new Headers()
     if (key) headers.set('bmc-partner-key', key)
     if (etag) headers.set('If-None-Match', etag)
@@ -40,7 +50,7 @@ export function tecClient(
       headers,
       // Bun also rejects HTTP 304 with redirect: 'error'. Never follow a redirect with the key.
       redirect: 'manual',
-      signal: AbortSignal.timeout(resource === 'static' ? 120000 : 12000),
+      signal: AbortSignal.timeout(resource === 'static' ? 360000 : 18000),
     })
     if ([401, 403, 429].includes(response.status)) {
       const time = now()

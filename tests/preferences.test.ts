@@ -4,7 +4,7 @@ import { station, tt } from './network'
 
 describe('Paramètres de Haltigo Maps', () => {
   const defaults = preferencesFor(tt)
-  test('l’accueil initial conserve les réglages historiques sans activer les alertes', () => {
+  test('l’accueil garde le direct par défaut, sans simulation ni alertes automatiques', () => {
     expect(defaults).toEqual({
       homeStation: station('Palais').id,
       homeLine: '',
@@ -14,7 +14,7 @@ describe('Paramètres de Haltigo Maps', () => {
       mapbox: true,
       tunnelMode: true,
       stationLabels: true,
-      autoPreview: true,
+      autoPreview: false,
       sensors: true,
       walkCompass: true,
       reduceMotion: false,
@@ -25,6 +25,11 @@ describe('Paramètres de Haltigo Maps', () => {
       alertMode: 'all',
     })
     for (const margin of margins) expect(preferencesFor(tt, { margin }).margin).toBe(margin)
+  })
+  test('retient uniquement un réseau d’accueil reconnu et laisse l’aperçu au choix du voyageur', () => {
+    expect(preferencesFor(tt, { homeOperator: 'sncb' }).homeOperator).toBe('sncb')
+    expect(preferencesFor(tt, { homeOperator: '???' }).homeOperator).toBeUndefined()
+    expect(preferencesFor(tt, { autoPreview: true }).autoPreview).toBeTrue()
   })
   test('les préférences peuvent être relues telles quelles dans le navigateur', () => {
     const saved = {

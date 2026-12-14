@@ -212,11 +212,7 @@ export function useRideSensors(key: string | undefined, preferred: boolean) {
                 ? tr('Capteurs en pause.')
                 : !reading
                   ? tr('Recherche des capteurs…')
-                  : reading.phase === 'moving'
-                    ? tr('Mouvement détecté · calcul sur ce téléphone.')
-                    : reading.phase === 'quiet'
-                      ? tr('Peu de vibrations · calcul sur ce téléphone.')
-                      : tr('Capteurs actifs · analyse du mouvement.')
+                  : tr('Aide au suivi activée.')
   const control: SensorControl = {
     active,
     detail,

@@ -1,10 +1,10 @@
 import { tr, locale, language } from '../../shared/i18n'
 import { useState } from 'react'
 import { ArrowUpRight, CheckCircle2, ChevronRight, Radio, TriangleAlert } from 'lucide-react'
-import { clock, dayLabel, localTime, preciseClock, today } from '../../shared/time'
+import { clock, dayLabel, localTime, today } from '../../shared/time'
 import { fresh, headsign, type Timetable } from '../../shared/metro'
 import { concerns } from '../../shared/alerts'
-import type { Line, Polling } from '../../shared/types'
+import type { Line } from '../../shared/types'
 import { Badge, Header, Lines } from './Common'
 import { CitySources } from '../city/Credits'
 
@@ -125,7 +125,7 @@ export function Traffic({ tt, now, back, offline, info }: InfoProps & { info: ()
     </>
   )
 }
-export function About({ tt, now, back, offline, polling }: InfoProps & { polling?: Polling }) {
+export function About({ tt, now, back, offline }: InfoProps) {
   const live = tt.live
   const stamp = dateFormatting(tt.data.published)
   return (
@@ -153,72 +153,17 @@ export function About({ tt, now, back, offline, polling }: InfoProps & { polling
           </a>
           .
         </p>
-        <h3>{tr('État des flux')}</h3>
-        {live &&
-          (
-            [
-              [tr('Positions'), live.vehicles, 125],
-              [tr('Horaires ajustés'), live.updates, 600],
-              [tr('Perturbations'), live.alerts, 1800],
-            ] as const
-          ).map(([name, feed, age]) => (
-            <div className="sub-heading" key={name}>
-              <span>{name}</span>
-              <b>
-                {feed.error === 'access'
-                  ? tr('Clé refusée')
-                  : feed.error === 'quota'
-                    ? tr('Quota atteint')
-                    : offline || feed.error || !fresh({ timestamp: feed.timestamp, items: [] }, now, age)
-                      ? tr('Indisponible')
-                      : preciseClock(feed.timestamp)}
-              </b>
-            </div>
-          ))}
+        <h3>{tr('Suivi en direct')}</h3>
+        <p>
+          {!offline && live && fresh(live.vehicles, now, 125)
+            ? tr('Dernière position reçue à {0}.', clock(live.vehicles.timestamp))
+            : tr('Le direct est momentanément indisponible. Les horaires restent visibles.')}
+        </p>
         <p>
           {tr(
-            'Un point indique une rame suivie par le TEC. Entre deux relevés, le mouvement sur la voie est estimé d’après sa vitesse, au plus jusqu’au prochain arrêt. En cas de signal figé entre deux stations, Haltigo Maps revient à une estimation. Les rames sans point suivent les horaires corrigés. Quand deux voies sont très proches, Haltigo Maps utilise aussi le rang de l’arrêt si le quai le confirme.',
+            'Un point sur la ligne indique un véhicule localisé par le réseau. Sans signal récent, sa position est estimée à partir des horaires.',
           )}
         </p>
-        {live?.standard && polling && (
-          <>
-            <h3>{tr('Accès Standard')}</h3>
-            <div className="sub-heading">
-              <span>
-                {tr('Appels sur 24 h ·')} {polling.scope === 'vps' ? 'VPS' : 'Mac'}
-              </span>
-              <b>
-                {polling.used.toLocaleString(locale())} / {polling.limit.toLocaleString(locale())}
-              </b>
-            </div>
-            <p>
-              {polling.paused === 'access' ? (
-                tr('Vérifications suspendues. Le TEC refuse la clé.')
-              ) : polling.paused === 'quota' ? (
-                tr('Vérifications en pause pour respecter le quota.')
-              ) : (
-                <>
-                  {tr('Haltigo Maps vérifie les positions toutes les')} {polling.positions}{' '}
-                  {tr('s environ, les horaires toutes les')} {polling.updates}{' '}
-                  {tr('s et les perturbations toutes les')} {polling.alerts}{' '}
-                  {tr('s. L’heure affichée change à chaque nouveau relevé du TEC.')}
-                </>
-              )}
-            </p>
-            <p>
-              {tr(
-                'Ce compteur couvre les appels de cette installation. Haltigo Maps ralentit automatiquement à l’approche du plafond.',
-              )}
-            </p>
-          </>
-        )}
-        {live && !live.standard && (
-          <p>
-            {tr(
-              'Accès anonyme avec rafraîchissement limité. Configure la clé personnelle sur le serveur pour un suivi régulier.',
-            )}
-          </p>
-        )}
         <h3>{tr('Carte et cabine')}</h3>
         <CitySources />
         <h3>{tr('En cas de coupure')}</h3>

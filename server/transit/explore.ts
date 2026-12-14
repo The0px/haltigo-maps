@@ -1,0 +1,282 @@
+import type { Language } from '../../shared/i18n'
+import { distance, normalize } from '../../shared/geo'
+import { nowSeconds } from '../../shared/time'
+import {
+  movingService,
+  serviceProgress,
+  type BoardResult,
+  type LineResult,
+  type Passage,
+  type TripResult,
+  type TripProgress,
+  type TransitRequests,
+  type AreaResult,
+  type MovingService,
+  type SearchResult,
+} from '../../shared/transit'
+import {
+  arr,
+  dep,
+  head,
+  info,
+  lineInfo,
+  matches,
+  serves,
+  station,
+  type Belgium,
+  type Day,
+  type Node,
+  type Pattern,
+  type Route,
+  type Run,
+  type Schedule,
+} from './network'
+import { canBoard } from './schema'
+import { callTime } from './realtime'
+import { pathFor, reported } from './geometry'
+
+function rank(n: string, q: string, words: string[]) {
+  if (!q) return 0
+  if (n === q) return 120
+  if (n.startsWith(q + ' ')) return 100
+  if (n.startsWith(q)) return 90
+  if ((' ' + n).includes(' ' + q)) return 76
+  if (n.includes(q)) return 60
+  return words.length > 1 && words.every((w) => n.includes(w)) ? 48 : -1
+}
+export function searchNetwork(
+  net: Belgium,
+  input: TransitRequests['search'][0],
+  lang: Language,
+): SearchResult {
+  const q = normalize(input.query)
+    .replace(/^(gare de |station van |gare d |bahnhof )/, '')
+    .replace(/\bsaint(e)?\b/g, 'st$1')
+  const words = q.split(' ')
+  const ranked: { node: Node; score: number }[] = []
+  const lines: { route: Route; score: number }[] = []
+  for (const n of net.stops.values()) {
+    if (!serves(n, input)) continue
+    let score = -1
+    for (const name of n.names) {
+      score = Math.max(score, rank(name, q, words))
+      if (n.stop.operator === 'tec' && q && name.endsWith(' ' + q)) score = Math.max(score, 103)
+    }
+    if (score < 0) continue
+    score += Math.min(16, Math.log2(1 + n.services.length) * 1.3)
+    if (n.stop.modes.includes('train')) score += 7
+    if (n.stop.modes.includes('metro')) score += 3
+    if (input.near) score -= Math.log(1 + distance(input.near, n.stop.coord) / 200) * (q ? 2 : 9)
+    ranked.push({ node: n, score })
+  }
+  if (!input.stopsOnly)
+    for (const route of net.lines.values()) {
+      if (!matches(route, input)) continue
+      const exact = normalize(route.line.name) === q
+      const score = exact ? 130 : rank(route.search, q, words)
+      if (score < 0) continue
+      lines.push({
+        route,
+        score: score + (route.line.mode === 'bus' ? 0 : 5) + (route.patterns.length > 2 ? 2 : 0),
+      })
+    }
+  return {
+    stops: ranked
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 20)
+      .map((s) => station(s.node, lang)),
+    lines: lines
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          a.route.line.name.localeCompare(b.route.line.name, 'fr', { numeric: true }),
+      )
+      .slice(0, 30)
+      .map((s) => lineInfo(s.route, lang)),
+  }
+}
+export function timetable(
+  net: Belgium,
+  node: Node,
+  input: TransitRequests['board'][0],
+  lang: Language,
+): BoardResult {
+  const { at } = input,
+    until = at + 86400
+  const days = node.agency.window(at, until)
+  const routes = new Set<Route>()
+  const all: { run: Run; index: number; time: ReturnType<typeof callTime> }[] = []
+  for (const { pattern: p, index: i } of node.services) {
+    if (!matches(p.route, { mode: input.mode, operator: input.operator })) continue
+    routes.add(p.route)
+    if ((input.line && p.route.line.id !== input.line) || !canBoard(p, i)) continue
+    for (const day of days) {
+      for (let row = 0; row < p.data.length; row += p.width) {
+        if (!day.services[p.data[row]]) continue
+        const run = { pattern: p, day, row }
+        const when = dep(run, i)
+        if (when < at - 21600 || when > until + 3600) continue
+        const time = callTime(run, i)
+        if (time.departure < at || time.departure > until) continue
+        all.push({ run, index: i, time })
+      }
+    }
+  }
+  const departures: Passage[] = []
+  const ordered = all.sort(
+    (a, b) =>
+      a.time.departure - b.time.departure ||
+      Math.abs(a.time.scheduled - a.time.departure) - Math.abs(b.time.scheduled - b.time.departure),
+  )
+  const seen = new Set<string>()
+  let next: number | undefined
+  for (const { run, index, time } of ordered) {
+    if (departures.length >= 32 && time.departure > departures.at(-1)!.departure) {
+      next = time.departure
+      break
+    }
+    const service = info(run, lang)
+    // STIB's estimates have no trip id. Never show the same reported
+    // passage twice if two timetable rows were close to it.
+    if (node.agency.id === 'stib' && time.status === 'updated') {
+      const key = [service.line.id, service.destination, time.departure].join('/')
+      if (seen.has(key)) continue
+      seen.add(key)
+    }
+    departures.push({ ...service, index, ...time })
+  }
+  const nearby = net
+    .nearby(node.stop.coord, 550)
+    .filter(({ node: n }) => n !== node)
+    .sort(
+      (a, b) =>
+        Number(b.node.agency !== node.agency) - Number(a.node.agency !== node.agency) ||
+        a.metres - b.metres,
+    )
+  return {
+    stop: { ...station(node, lang), names: { fr: node.stop.name, ...node.stop.names } },
+    departures,
+    lines: [...routes]
+      .map((route) => lineInfo(route, lang))
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true })),
+    nearby: nearby.slice(0, 8).map((s) => station(s.node, lang)),
+    next,
+    alerts: [],
+    ...node.agency.rt?.status(lang, [...routes], node),
+  }
+}
+export function lineView(route: Route, at: number, lang: Language): LineResult {
+  const { agency } = route
+  const days = agency.window(at, at + 86400 * 2)
+  const candidates = new Map<string, { run: Run; score: number }>()
+  for (const p of route.patterns)
+    for (const day of days) {
+      for (let row = 0; row < p.data.length; row += p.width) {
+        if (!day.services[p.data[row]]) continue
+        const run = { pattern: p, row, day }
+        const last = arr(run, p.nodes.length - 1)
+        if (last < at || dep(run, 0) > at + 2 * 86400) continue
+        const destination = head(p, lang)
+        const score = p.nodes.length * 150 - Math.abs(dep(run, 0) - at)
+        if ((candidates.get(destination)?.score ?? -Infinity) < score)
+          candidates.set(destination, { run, score })
+      }
+    }
+  const variants = [...candidates.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6)
+    .map(({ run }) => {
+      const { ref, destination, day } = info(run, lang)
+      const { path, schematic } = pathFor(run.pattern)
+      return {
+        ref,
+        destination,
+        day,
+        stops: run.pattern.nodes.map((n) => station(n, lang)),
+        path,
+        schematic,
+      }
+    })
+  return { line: lineInfo(route, lang), variants, alerts: [], ...agency.rt?.status(lang, [route]) }
+}
+export function viewTrip(run: Run, lang: Language, now = nowSeconds()): TripResult {
+  const service = info(run, lang),
+    p = run.pattern
+  const geometry = pathFor(p)
+  const calls = p.nodes.map((n, i) => ({ stop: station(n, lang), ...callTime(run, i) }))
+  return {
+    ...service,
+    calls,
+    ...geometry,
+    vehicle: reported(p, service.ref, geometry, calls, now),
+    alerts: [],
+    ...p.agency.rt?.status(lang, [p.route], undefined, p),
+  }
+}
+
+// Once a rider has the route, only the changing information is needed.
+// Do not retransmit its complete shape and translated stop names at every poll.
+export function tripProgress(trip: TripResult): TripProgress {
+  const { ref, day, line, vehicle, time, alertsTime, alerts } = trip
+  return {
+    ref,
+    day,
+    line,
+    vehicle,
+    time,
+    alertsTime,
+    alerts,
+    calls: trip.calls.map(({ stop, ...times }) => ({ stop: { id: stop.id }, ...times })),
+  }
+}
+export function area(
+  net: Belgium,
+  input: TransitRequests['area'][0],
+  lang: Language,
+  now = nowSeconds(),
+): AreaResult {
+  const near = net.nearby(input.center, input.radius, input)
+  const shown = near.slice(0, 32)
+  const stops = shown.map((n) => station(n.node, lang))
+  const seen = new Set<Pattern>()
+  const active = new Map<Schedule, Day[]>()
+  const candidates: { run: Run; metres: number }[] = []
+  for (const { node, metres } of near.slice(0, 90)) {
+    let days = active.get(node.agency)
+    if (!days) active.set(node.agency, (days = node.agency.window(now - 3600, now)))
+    for (const { pattern: p, index: i } of node.services) {
+      if (seen.has(p) || !matches(p.route, input)) continue
+      seen.add(p)
+      for (const day of days)
+        for (let row = 0; row < p.data.length; row += p.width) {
+          if (!day.services[p.data[row]]) continue
+          const run = { pattern: p, day, row }
+          const t = dep(run, i)
+          if (
+            Math.abs(t - now) > 5400 ||
+            dep(run, 0) > now + 300 ||
+            arr(run, p.stops.length - 1) < now - 5400
+          )
+            continue
+          const prediction = p.agency.rt?.prediction(day.date, p, row)
+          if (prediction?.cancelled) continue
+          const at = prediction?.calls[i]?.departure ?? t
+          if (Math.abs(at - now) > Math.max(720, input.radius / 5)) continue
+          candidates.push({
+            run,
+            metres: metres + Math.abs(at - now) * (p.route.line.mode === 'train' ? 20 : 5),
+          })
+        }
+    }
+  }
+  const vehicles: MovingService[] = []
+  for (const { run } of candidates.sort((a, b) => a.metres - b.metres).slice(0, 55)) {
+    const trip = viewTrip(run, lang, now)
+    const pos = serviceProgress(trip, now)
+    if (!pos || pos.done || pos.waiting || distance(input.center, pos.coord) > input.radius) continue
+    const vehicle = movingService(trip, now, pos)
+    if (vehicle) vehicles.push(vehicle)
+    if (vehicles.length >= 22) break
+  }
+  return { stops, vehicles }
+}

@@ -1,0 +1,250 @@
+import type { Language } from '../../shared/i18n'
+import type {
+  Connection,
+  Endpoint,
+  JourneyResult,
+  TransitLeg,
+  TransitRequests,
+} from '../../shared/transit'
+import { canBoard, canExit } from './schema'
+import {
+  arr,
+  dep,
+  info,
+  matches,
+  station,
+  type Belgium,
+  type Day,
+  type Node,
+  type Pattern,
+  type Run,
+  type Schedule,
+} from './network'
+import { pathFor } from './geometry'
+import { callTime } from './realtime'
+import { distance } from '../../shared/geo'
+
+type Request = TransitRequests['plan'][0]
+type Walk = { metres: number; walk: number }
+type Step = { time: number; node: Node; link: Walk; prev?: Hop }
+type Hop = { run: Run; start: number; end: number; prev: Step; time: number; node: Node }
+type Solution = { hop: Hop; last: Walk; time: number; count: number }
+
+const horizon = 12 * 3600
+// These are conservative planning distances between nearby stops. The actual
+// pavement route is requested only for the journey a rider opens.
+function foot(metres: number, speed: number): Walk {
+  const d = Math.round(metres * 1.32)
+  return { metres: d, walk: Math.ceil(d / speed) }
+}
+function ends(net: Belgium, endpoint: Endpoint, request: Request) {
+  const targets = new Map<Node, Walk>()
+  const named = 'stop' in endpoint ? net.stops.get(endpoint.stop) : undefined
+  const point = 'coord' in endpoint ? endpoint.coord : named?.stop.coord
+  if (!point) return targets
+  const close = net.nearby(point, named ? 380 : 1450, request)
+  for (const { node, metres } of close) {
+    if (named && node !== named && node.agency === named.agency) continue
+    if (targets.size >= 16 && !node.stop.modes.includes('train') && !node.stop.modes.includes('metro'))
+      continue
+    targets.set(node, foot(metres, request.speed))
+  }
+  return targets
+}
+
+function describe(solution: Solution, reverse: boolean, lang: Language): Connection {
+  const hops: Hop[] = []
+  for (let h: Hop | undefined = solution.hop; h; h = h.prev.prev) hops.push(h)
+  if (!reverse) hops.reverse()
+  const legs = hops.map(({ run, start, end, prev }, i): TransitLeg => {
+    const p = run.pattern,
+      shape = pathFor(p)
+    const call = (i: number) => ({ stop: station(p.nodes[i], lang), ...callTime(run, i) })
+    const walk = reverse ? (i ? hops[i - 1].prev.link : solution.last) : prev.link
+    return {
+      ...info(run, lang),
+      start,
+      end,
+      from: call(start),
+      to: call(end),
+      ...walk,
+      path: shape.path.slice(shape.offsets[start], shape.offsets[end] + 1),
+      schematic: shape.schematic,
+    }
+  })
+  const last = reverse ? hops.at(-1)!.prev.link : solution.last
+  return {
+    legs,
+    departure: legs[0].from.departure - legs[0].walk,
+    arrival: legs.at(-1)!.to.arrival + last.walk,
+    ...last,
+  }
+}
+
+export function connections(net: Belgium, request: Request, lang: Language, now: number): JourneyResult {
+  const { arriveBy: back, at, speed, margin } = request
+  const sign = back ? -1 : 1
+  const first = ends(net, back ? request.to : request.from, request)
+  const last = ends(net, back ? request.from : request.to, request)
+  const low = back ? Math.max(now, at - horizon) : at,
+    high = back ? at : at + horizon
+  const dates = new Map<Schedule, Day[]>()
+  for (const a of net.agencies)
+    if (!request.operator || request.operator === a.id) {
+      const window = a.window(low, high)
+      if (window.length) dates.set(a, window)
+    }
+  const checked = [...dates.keys()].map((a) => a.id)
+  if (!first.size || !last.size || low >= high) return { journeys: [], checked }
+  const destination = [...last.keys()][0].stop.coord
+  const available = new Map<Pattern, Run[]>()
+  function candidates(p: Pattern) {
+    const found = available.get(p)
+    if (found) return found
+    const days = dates.get(p.agency)
+    const active: Run[] = []
+    if (days)
+      for (const day of days) {
+        for (let row = 0; row < p.data.length; row += p.width) {
+          if (
+            !day.services[p.data[row]] ||
+            day.start + p.data[row + 2] > high + 1200 ||
+            day.start + p.data[row + p.width - 2] < low - 7200
+          )
+            continue
+          active.push({ pattern: p, row, day })
+        }
+      }
+    available.set(p, active)
+    return active
+  }
+  const solutions: Solution[] = []
+  const usedFirst = new Set<string>()
+  const identity = (run: Run) =>
+    run.pattern.agency.id + '/' + run.pattern.id + '/' + run.row + '/' + run.day.date
+  const deadline = performance.now() + 1400
+  // Each round adds one ride. Walk links are expanded only immediately after
+  // getting off, so short footpaths cannot chain into a cross-country walk.
+  for (let alternative = 0; alternative < 3; alternative++) {
+    const best = new Map<Node, number>()
+    let limit = back ? low : high
+    let frontier: Step[] = []
+    for (const [node, link] of first) {
+      const time = at + sign * link.walk
+      best.set(node, time)
+      frontier.push({ node, link, time })
+    }
+    let chosen: Solution | undefined
+    for (let round = 1; round <= 5 && frontier.length; round++) {
+      const reached = new Map<Node, Hop>()
+      const boarded = new Map<Run, number>()
+      frontier.sort((a, b) => sign * (a.time - b.time))
+      for (const step of frontier) {
+        if ((limit - step.time) * sign <= 0) continue
+        if (performance.now() > deadline) break
+        for (const { pattern: p, index: i } of step.node.services) {
+          if (!(back ? canExit : canBoard)(p, i) || !matches(p.route, request)) continue
+          let selected: Run | undefined,
+            when = back ? -Infinity : Infinity
+          const list = candidates(p)
+          for (const run of list) {
+            const planned = back ? arr(run, i) : dep(run, i)
+            if (sign * (planned - step.time) < -7200 || sign * (planned - when) > 3600) continue
+            const changes = p.agency.rt?.prediction(run.day.date, p, run.row)
+            if (changes?.cancelled || changes?.calls[i]?.skipped) continue
+            const adjusted = back ? changes?.calls[i]?.arrival : changes?.calls[i]?.departure
+            const actual = adjusted ?? p.agency.rt?.expected(p, i, planned) ?? planned
+            if (
+              (actual - step.time) * sign < 0 ||
+              (actual - when) * sign >= 0 ||
+              sign * (limit - actual) < 0
+            )
+              continue
+            if (round === 1 && usedFirst.size && usedFirst.has(identity(run))) continue
+            selected = run
+            when = actual
+          }
+          if (!selected) continue
+          const visited = boarded.get(selected)
+          if (visited != null && (visited - i) * sign <= 0) continue
+          boarded.set(selected, i)
+          const changes = p.agency.rt?.prediction(selected.day.date, p, selected.row)
+          for (let j = i + sign; j >= 0 && j < p.nodes.length; j += sign) {
+            if (visited != null && (j - visited) * sign > 0) break
+            if (!(back ? canBoard : canExit)(p, j) || changes?.calls[j]?.skipped) continue
+            const node = p.nodes[j]
+            const planned = back ? dep(selected, j) : arr(selected, j)
+            const adjusted = back ? changes?.calls[j]?.departure : changes?.calls[j]?.arrival
+            const time = adjusted ?? p.agency.rt?.expected(p, j, planned) ?? planned
+            if ((time - when) * sign <= 0 || (time - limit) * sign > 0) continue
+            const old = reached.get(node)
+            if (old && (time - old.time) * sign >= 0) continue
+            const hop = {
+              run: selected,
+              start: Math.min(i, j),
+              end: Math.max(i, j),
+              prev: step,
+              time,
+              node,
+            }
+            reached.set(node, hop)
+            const walk = last.get(node)
+            if (walk) {
+              const end = time + sign * walk.walk
+              if ((end - limit) * sign <= 0 && (!chosen || sign * (end - chosen.time) < 0)) {
+                chosen = { hop, last: walk, time: end, count: round }
+                limit = end
+              }
+            }
+          }
+        }
+      }
+      if (performance.now() > deadline) break
+      const next = new Map<Node, Step>()
+      function transfer(prev: Hop, node: Node, metres: number, min: number) {
+        if (min < 0) return
+        const link = foot(metres, speed)
+        const train = node.stop.modes.includes('train') || prev.node.stop.modes.includes('train')
+        const time = prev.time + sign * Math.max(min, train ? 240 : 60, link.walk + margin)
+        const earlier = best.get(node)
+        if ((time - limit) * sign >= 0 || (earlier != null && (time - earlier) * sign >= 0)) return
+        if (distance(node.stop.coord, destination) / 100 > Math.abs(limit - time) + 45) return
+        best.set(node, time)
+        next.set(node, { time, node, prev, link })
+      }
+      for (const hop of reached.values()) {
+        if ((limit - hop.time) * sign < 60) continue
+        transfer(hop, hop.node, 0, hop.node.stop.transfer ?? 0)
+        for (const { node, metres, min } of net.links(hop.node)) {
+          const rule =
+            back && node.agency === hop.node.agency
+              ? (node.agency.transfers.get(node.id)?.get(hop.node.id) ?? 0)
+              : min
+          transfer(hop, node, metres, rule)
+        }
+      }
+      frontier = [...next.values()]
+    }
+    if (!chosen) break
+    solutions.push(chosen)
+    let entry = chosen.hop
+    while (entry.prev.prev) entry = entry.prev.prev
+    usedFirst.add(identity(entry.run))
+    if (performance.now() > deadline) break
+  }
+  const journeys = solutions
+    .map((s) => describe(s, back, lang))
+    .filter(
+      (j) =>
+        j.departure >= low &&
+        j.arrival <= high &&
+        j.legs.every(
+          (leg, i) =>
+            leg.from.board &&
+            leg.to.alight &&
+            leg.from.departure < leg.to.arrival &&
+            (!i || j.legs[i - 1].to.arrival + leg.walk + margin <= leg.from.departure),
+        ),
+    )
+  return { journeys, checked }
+}

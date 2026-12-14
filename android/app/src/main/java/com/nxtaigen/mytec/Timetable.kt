@@ -31,7 +31,7 @@ class Pattern(
 
 class Trip(
     val id: String, val service: String, val pattern: Pattern,
-    val departures: List<Int>, val arrivals: List<Int>
+    val departures: List<Int>, val arrivals: List<Int>, val operator: String? = null
 )
 
 data class Ride(val trip: Trip, val date: LocalDate, val from: Int, val to: Int) {

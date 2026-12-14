@@ -30,7 +30,7 @@ export function markerObstacles(container: HTMLElement, controls: Element[]): Re
     ]
   })
 }
-function intersects(a: Rect, b: Rect) {
+export function intersects(a: Rect, b: Rect) {
   return Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.y - b.y) * 2 < a.h + b.h
 }
 function hide(element: HTMLElement, hidden: boolean) {

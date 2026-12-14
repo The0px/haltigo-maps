@@ -152,11 +152,11 @@ jobs:
           cat > notes.md <<'NOTES'
           **Haltigo Maps** · Français · Nederlands · Deutsch
 
-          **FR** — Télécharge l’APK signé et ouvre-le sans désinstaller MyTEC. La langue suit ton téléphone. Pour la changer, ouvre **Paramètres → Trajets → Langue**. Les prochaines mises à jour se téléchargent dans l’application.
+          **FR** — Prépare tes trajets en train, bus, tram et métro avec la SNCB, le TEC, la STIB et De Lijn. Retrouve les horaires prévus de tes favoris même hors connexion. Installe l’APK sans désinstaller l’application. Choisis ta langue dans **Paramètres → Trajets → Langue**.
 
-          **NL** — Download en open het ondertekende APK-bestand zonder MyTEC te verwijderen. De app volgt de taal van je telefoon. Kies een andere taal via **Instellingen → Reizen → Taal**. Volgende updates download je in de app.
+          **NL** — Plan je reis met de trein, bus, tram en metro van de NMBS, TEC, MIVB en De Lijn. Bekijk de geplande vertrektijden van je favorieten ook offline. Installeer de APK zonder de app te verwijderen. Kies je taal via **Instellingen → Reizen → Taal**.
 
-          **DE** — Lade die signierte APK herunter und öffne sie, ohne MyTEC zu deinstallieren. Die App übernimmt die Sprache deines Telefons. Du kannst sie unter **Einstellungen → Reisen → Sprache** ändern. Weitere Updates lädst du in der App herunter.
+          **DE** — Plane deine Fahrt mit Zug, Bus, Straßenbahn und U-Bahn von SNCB, TEC, STIB und De Lijn. Die geplanten Abfahrten deiner Favoriten sind auch offline verfügbar. Installiere die APK, ohne die App zu entfernen. Wähle deine Sprache unter **Einstellungen → Reisen → Sprache**.
           NOTES
           gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --latest --title "Haltigo Maps Android $VERSION" --notes-file notes.md

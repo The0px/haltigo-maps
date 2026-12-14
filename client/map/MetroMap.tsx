@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import type { Map as GlMap, MapMouseEvent } from 'maplibre-gl'
 import './map.css'
+import { TransitLayer, type TransitDisplay } from '../transit/TransitLayer'
 import { cityStyle } from './style'
 import type { CityLayer } from './cityLayer'
 import { firstFrame, watchBasemap } from './firstFrame'
@@ -32,9 +33,9 @@ import {
   styleStandard,
 } from './standard'
 import { CityCredits, MapCredits } from '../city/Credits'
-import { CityTour, visitCamera, type VisitView } from './CityTour'
+import type { VisitView } from './CityTour'
 import { stationSequence } from './visit'
-import { Trams } from './train'
+import type { Trams } from './train'
 import type { Drawing } from './motion'
 import { collectMarkers, layoutMarkers, markerObstacles, moveVehicles, type MarkerRef } from './markers'
 import { attachRails, drawRails, tunnelStyle, type Highlight } from './rails'
@@ -55,6 +56,7 @@ export type Focus = {
 }
 export type Pin = { coord: Coord; kind: 'start' | 'end' | 'you' | 'target'; label?: string }
 type Props = Layout & {
+  transit?: TransitDisplay | null
   onFirstMap?: () => void
   settings: MapSettings
   setView: (threeD: boolean) => void
@@ -143,6 +145,10 @@ export function MetroMap(props: Props) {
     pins = [],
     highlights = empty,
   } = props
+  const regional = props.transit !== undefined
+  const title = regional
+    ? tr('Carte des transports en Belgique')
+    : tr('Carte interactive des métros de Charleroi')
   const still = settings.reduceMotion || !!props.onFirstMap
   const motion = still ? 0 : 550
   const holder = useRef<HTMLDivElement>(null)
@@ -156,8 +162,8 @@ export function MetroMap(props: Props) {
     if (!map) return
     const standard = standardOf(map)
     if (standard && standard.map.getLanguage() !== mapLanguage) standard.map.setLanguage(mapLanguage)
-    map.getCanvas().setAttribute('aria-label', tr('Carte interactive des métros de Charleroi'))
-  }, [map, mapLanguage])
+    map.getCanvas().setAttribute('aria-label', title)
+  }, [map, mapLanguage, title])
   const clearTunnel = useRef<(() => void) | undefined>(undefined)
   const [error, setError] = useState(false)
   const [bearing, setBearing] = useState(settings.threeD ? -18 : 0)
@@ -205,6 +211,9 @@ export function MetroMap(props: Props) {
   const [picked, setPicked] = useState<Coord>()
   const [baseReady, setBaseReady] = useState(true)
   const basePaint = useRef(false)
+  const extras = useRef<typeof import('./metroLayers') | undefined>(undefined)
+  const CityTour = extras.current?.CityTour
+  const [decorated, setDecorated] = useState(false)
   const fleet = useRef<Trams | undefined>(undefined)
   const city = useRef<CityLayer | undefined>(undefined)
   const markers = useRef<MarkerRef[]>([])
@@ -212,7 +221,9 @@ export function MetroMap(props: Props) {
   const current = useRef(props)
   current.current = props
   const railData = props.rails
-  const stations = Object.values(tt.data.stations).filter((s) => !line || s.lines.includes(line))
+  const stations = regional
+    ? []
+    : Object.values(tt.data.stations).filter((s) => !line || s.lines.includes(line))
   const layout = (map: GlMap) =>
     layoutMarkers(
       map,
@@ -245,8 +256,8 @@ export function MetroMap(props: Props) {
         manualView.current = moved ? false : touring.current.manual
         touring.current = undefined
         setVisit(undefined)
-      } else if (resized || switched) {
-        m.easeTo({ ...visitCamera(m, current.current, touring.current), duration: 0 })
+      } else if ((resized || switched) && extras.current) {
+        m.easeTo({ ...extras.current.visitCamera(m, current.current, touring.current), duration: 0 })
         return
       }
     }
@@ -351,9 +362,9 @@ export function MetroMap(props: Props) {
         zoom: startZoom(host, current.current),
         ...mapView(current.current.settings.threeD),
       }),
-      minZoom: 9,
+      minZoom: 6.5,
       locale: {
-        'Map.Title': tr('Métro de Charleroi'),
+        'Map.Title': title,
         'Map.Description': tr('Sélectionne une station ou une rame pour voir ses horaires.'),
       },
     }
@@ -464,25 +475,9 @@ export function MetroMap(props: Props) {
         stopGround?.()
         stopGround = local.sdk.recoverGround(m)
       }
-      if (!engine)
-        try {
-          const districts = new local!.sdk.CityLayer(() => !!current.current.onFirstMap)
-          // Labels painted on the road must also be occluded by roofs.
-          m.addLayer(districts, cached ? undefined : 'districts')
-          city.current = districts
-        } catch {
-          // The vector map and clickable trams work without the extra city meshes.
-        }
       // The serialized style already includes the GeoJSON sources on restoration.
       if (!m.getSource('rails')) attachRails(m)
-      try {
-        const trams = new Trams(cameraTools(m).MercatorCoordinate)
-        m.addLayer(trams)
-        fleet.current = trams
-        setError(false)
-      } catch {
-        setError(true)
-      }
+      setError(false)
       setSurface({ map: m })
     })
     const observer = new ResizeObserver(() => {
@@ -507,8 +502,50 @@ export function MetroMap(props: Props) {
     }
   }, [engine, local])
   useLayoutEffect(() => {
+    setDecorated(false)
+    if (!map || regional) return
+    let disposed = false
+    const load = async () => {
+      try {
+        const module = await import('./metroLayers')
+        if (disposed) return
+        const { Trams, CityLayer } = (extras.current = module)
+        if (!engine)
+          try {
+            const districts = new CityLayer(() => !!current.current.onFirstMap)
+            map.addLayer(districts, local?.style ? undefined : 'districts')
+            city.current = districts
+          } catch {
+            // The vector map and clickable trams work without the extra city meshes.
+          }
+        const trams = new Trams(cameraTools(map).MercatorCoordinate)
+        map.addLayer(trams)
+        fleet.current = trams
+        setError(false)
+      } catch {
+        if (!disposed) setError(true)
+      } finally {
+        if (!disposed) setDecorated(true)
+      }
+    }
+    void load()
+    return () => {
+      disposed = true
+      for (const layer of [fleet.current, city.current]) {
+        if (!layer) continue
+        try {
+          if (map.getLayer(layer.id)) map.removeLayer(layer.id)
+        } catch {
+          /* GL context lost */
+        }
+      }
+      city.current = undefined
+      fleet.current = undefined
+    }
+  }, [surface, regional])
+  useLayoutEffect(() => {
     city.current?.setHidden(!!props.tunnel || screen === 'panel')
-  }, [screen, surface, props.tunnel])
+  }, [screen, surface, props.tunnel, decorated])
   useLayoutEffect(() => {
     if (!map) return
     // A snapshot taken inside a tunnel already has the dark palette. Wait for
@@ -523,16 +560,20 @@ export function MetroMap(props: Props) {
     else if (!props.tunnel) map.setLayoutProperty('buildings', 'visibility', threeD ? 'visible' : 'none')
   }, [surface, threeD, props.tunnel, props.suspended])
   useEffect(() => {
-    if (!map) return
+    if (!map || regional) return
     drawRails(map, railData.sections, line, highlights)
-  }, [surface, railData, line, highlights])
+  }, [surface, railData, line, highlights, regional])
   useEffect(() => {
     const show = props.onFirstMap
     if (!show) return
     if (screen === 'panel') return show()
     if (!map) return
-    return firstFrame(map, () => basePaint.current && !!marks.current && !city.current?.preparing, show)
-  }, [surface, props.onFirstMap, screen])
+    return firstFrame(
+      map,
+      () => (regional || decorated) && basePaint.current && !!marks.current && !city.current?.preparing,
+      show,
+    )
+  }, [surface, props.onFirstMap, screen, regional, decorated])
   useLayoutEffect(() => {
     if (map) syncCamera(map)
   }, [surface, focus, screen, onboard, settings.threeD, props.pinMode, line, props.suspended])
@@ -561,13 +602,18 @@ export function MetroMap(props: Props) {
     // Keep underground lines and floating badges from crossing a facade
     // in the dedicated tour. Returning to the journey restores every layer.
     const layers = ['rails', 'rails-border', 'journey', 'journey-border', 'walk', 'walk-border']
-    for (const id of layers) map.setLayoutProperty(id, 'visibility', visit ? 'none' : 'visible')
-  }, [surface, !!visit])
+    for (const id of layers)
+      map.setLayoutProperty(id, 'visibility', visit || regional ? 'none' : 'visible')
+  }, [surface, !!visit, regional])
   useLayoutEffect(() => {
-    fleet.current?.setSuspended(screen === 'panel' || props.suspended || !!visit)
-  }, [screen, props.suspended, surface, !!visit])
+    fleet.current?.setSuspended(regional || screen === 'panel' || props.suspended || !!visit)
+    if (regional) {
+      markers.current = []
+      setVisit(undefined)
+    }
+  }, [screen, props.suspended, surface, !!visit, regional, decorated])
   useLayoutEffect(() => {
-    if (!map || !marks.current || screen === 'panel' || props.suspended || visit) return
+    if (regional || !map || !marks.current || screen === 'panel' || props.suspended || visit) return
     markers.current = collectMarkers(marks.current, train, station, props.end)
     if (!fleet.current) return draw()
     fleet.current.update(
@@ -583,6 +629,8 @@ export function MetroMap(props: Props) {
     props.suspended,
     !!visit,
     props.drawings,
+    regional,
+    decorated,
     trains,
     station,
     train,
@@ -610,7 +658,7 @@ export function MetroMap(props: Props) {
     if (map) moveTo(map, { home: true, points: [] }, settings, props)
   }
   function showPlace(v?: VisitView) {
-    if (!map) return
+    if (!map || !extras.current) return
     const selection =
       v ?? stationSequence(tt, map.getCenter().toArray(), line, manualView.current ? undefined : station)
     if (!selection) return
@@ -621,7 +669,7 @@ export function MetroMap(props: Props) {
     }
     pan()
     setVisit(state)
-    map.easeTo({ ...visitCamera(map, props, state), duration: still ? 0 : 860 })
+    map.easeTo({ ...extras.current.visitCamera(map, props, state), duration: still ? 0 : 860 })
   }
   function leaveTour() {
     if (!visit || !map) return
@@ -638,11 +686,7 @@ export function MetroMap(props: Props) {
       data-tunnel={props.tunnel ? '' : undefined}
       data-visit={visit ? '' : undefined}
     >
-      <div
-        ref={holder}
-        className="map-host"
-        aria-label={tr('Carte interactive des métros de Charleroi')}
-      />
+      <div ref={holder} className="map-host" aria-label={title} />
       {/* A pinch can start on a label and end on the canvas. MapLibre must receive both touches. */}
       {map &&
         createPortal(
@@ -725,6 +769,14 @@ export function MetroMap(props: Props) {
           </div>,
           map.getCanvasContainer(),
         )}
+      {map && props.transit && (
+        <TransitLayer
+          map={map}
+          view={props.transit}
+          labels={settings.stationLabels}
+          reduced={settings.reduceMotion || props.suspended}
+        />
+      )}
       {props.pinMode && (
         <div className="pick-banner">
           <button className="icon-btn" onClick={() => props.onPick()} aria-label={tr('Annuler')}>
@@ -760,7 +812,7 @@ export function MetroMap(props: Props) {
           </p>
         )
       )}
-      {visit && map && !onboard && !props.pinMode && (
+      {CityTour && visit && map && !onboard && !props.pinMode && (
         <CityTour
           map={map}
           open={(stop) => {
@@ -794,9 +846,9 @@ export function MetroMap(props: Props) {
         >
           <button
             className="isolate"
-            aria-label={tr('Recentrer sur Charleroi')}
-            title={tr('Recentrer sur Charleroi')}
-            onClick={goHome}
+            aria-label={regional ? tr('Recentrer') : tr('Recentrer sur Charleroi')}
+            title={regional ? tr('Recentrer') : tr('Recentrer sur Charleroi')}
+            onClick={props.transit?.reset ?? goHome}
           >
             <Compass size={23} style={{ transform: `rotate(${-45 - bearing}deg)` }} />
             {screen !== 'desktop' && tr('Recentrer')}
@@ -815,7 +867,7 @@ export function MetroMap(props: Props) {
             {screen !== 'desktop' && tr('Passer en') + ' '}
             {threeD ? '2D' : '3D'}
           </button>
-          {city.current && !onboard && !props.pinMode && (
+          {!regional && city.current && !onboard && !props.pinMode && (
             <button
               type="button"
               className="isolate visit-city"
@@ -835,7 +887,20 @@ export function MetroMap(props: Props) {
             onClick={() => {
               setVisit(undefined)
               pan()
-              if (map) moveTo(map, { points: stations.map((s) => s.coord) }, settings, props)
+              if (map)
+                moveTo(
+                  map,
+                  {
+                    points: regional
+                      ? [
+                          [2.55, 49.5],
+                          [6.38, 51.5],
+                        ]
+                      : stations.map((s) => s.coord),
+                  },
+                  settings,
+                  props,
+                )
             }}
           >
             <Maximize2 size={19} />
@@ -864,7 +929,7 @@ export function MetroMap(props: Props) {
         </div>
         <button
           className={'isolate gps-btn' + (props.follow ? ' following' : '')}
-          onClick={props.onLocate}
+          onClick={props.transit?.locate ?? props.onLocate}
           aria-label={tr('Me localiser')}
           title={tr('Me localiser')}
         >

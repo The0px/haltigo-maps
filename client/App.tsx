@@ -1,4 +1,7 @@
+import { prepareLocalNetwork } from './offline'
 import { locale, tr } from '../shared/i18n'
+import { TransitPanel, NetworkShortcut } from './transit/TransitPanel'
+import type { TransitDisplay } from './transit/TransitLayer'
 import { useLanguage } from './language'
 import {
   lazy,
@@ -33,7 +36,7 @@ import { useReducedMotion, useSlide } from './motion'
 import { useModalOpen } from './components/Modal'
 import { PreferencesModal } from './components/Preferences'
 import { fresh, type Timetable, type Departure, type Train, type Visit } from '../shared/metro'
-import type { Line, Station, Place, Walk, Polling } from '../shared/types'
+import type { Line, Station, Place, Walk } from '../shared/types'
 import {
   linePath,
   requiresPreview,
@@ -110,18 +113,30 @@ const reduce = (a: string[], id: string) => (a.includes(id) ? a.filter((s) => s 
 
 function Home({
   tt,
-  polling,
-  now,
   offline,
+  country,
+  switchMode,
+  device,
+  loadingLocal,
+  localError,
   onFirstMap,
 }: {
+  country: boolean
+  loadingLocal: boolean
+  localError: string
+  switchMode: (next: 'local' | 'belgium') => void
+  device: ReturnType<typeof useAndroid>
   onFirstMap?: () => void
   tt: Timetable
-  polling?: Polling
-  now: number
   offline: boolean
 }) {
-  const device = useAndroid()
+  const [atlas, publish] = useState<TransitDisplay | null>(null)
+  const [walkPlan, setWalkPlan] = useState<WalkPlan>()
+  // Marker interpolation runs separately. A network overview does not need
+  // a complete React redraw every second, unlike guidance and live journeys.
+  const now = useClock(
+    country && !walkPlan && !device?.tracking && !atlas?.segments.length ? 10000 : 1000,
+  )
   const tripState = device?.trip
   const [showTracking, setShowTracking] = useState(false)
   const rails = useMemo(() => buildRails(tt), [tt.data])
@@ -171,9 +186,11 @@ function Home({
   const [arrival, setArrival] = useState<Progress>()
   const [stationFix, setStationFix] = useState<StationFix>()
   const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (localError) setNotice(localError)
+  }, [localError])
   const [requesting, setRequesting] = useState(false)
   const [walking, setWalking] = useState(false)
-  const [walkPlan, setWalkPlan] = useState<WalkPlan>()
   const [walkOrigin, setWalkOrigin] = useState<Place>()
   const [following, follow] = useState(false)
   const [located, setLocated] = useState<Place>()
@@ -181,6 +198,7 @@ function Home({
   const reduced = useReducedMotion(settings.reduceMotion)
   const sidebar = useSlide<HTMLElement>(history.length)
   const current = history.at(-1)!
+  const regional = country && current === 'home'
   const homePage = current === 'home' || current === 'planner'
   const editing = phone && (current === 'planner' || (current === 'home' && !!active))
   const onboard = current === 'ride'
@@ -246,7 +264,7 @@ function Home({
       : preview
   const at = (onboard ? (simulation ?? now) : mapPreview) ?? now
   const timed = onboard ? sim : mapPreview !== null
-  const timeline = useMemo(() => tt.trains(at, timed), [tt, at, timed])
+  const timeline = useMemo(() => (regional ? [] : tt.trains(at, timed)), [regional, tt, at, timed])
   const transfer = useMemo(() => refreshRide(tt, continuation?.next), [tt, continuation])
   const tracked = current === 'run' || onboard ? ride : undefined
   const train = tracked && timeline.find((t) => t.key === tracked.run.key)
@@ -528,7 +546,7 @@ function Home({
         setFocus({ points: [p.coord], zoom: 16.3 })
         const near = tt.closest(p.coord, line)[0]
         if (near) setStationId(near.id)
-        setNotice(tr('Position trouvée · précision ±') + ' ' + Math.round(pos.accuracy) + ' m')
+        setNotice(tr(pos.accuracy > 50 ? 'Position approximative' : 'Position trouvée'))
       }
     } catch (e) {
       setNotice((e as Error).message)
@@ -628,6 +646,10 @@ function Home({
     }
     lastTracking.current = device.tracking
     if (!changed || !stage || !tripState) return
+    if (tripState.ride?.operator) {
+      if (stage === 'WAIT') setShowTracking(true)
+      return
+    }
     const r = activeRide(tt, tripState)
     if ((stage === 'RIDE' || stage === 'ALIGHT') && r) {
       if (walkPlan?.live) setWalkPlan(undefined)
@@ -915,7 +937,8 @@ function Home({
   }, [notice])
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || showTime || showSettings || walkPlan) return
+      if (regional || e.key !== 'Escape' || e.defaultPrevented || showTime || showSettings || walkPlan)
+        return
       if (picking || active || immersive || inCab || mapOnly || current !== 'home') e.preventDefault()
       if (picking) setPicking(undefined)
       else if (active) setActive(undefined)
@@ -929,14 +952,14 @@ function Home({
   })
   const toggleFavorite = (id: string) => setFavorites((ids) => reduce(ids, id))
   useEffect(() => {
-    if (!auto || onboard || !homePage) return
+    if (regional || !auto || onboard || !homePage) return
     const proposed = tt.servicePreview(now)
     if (proposed === null) {
       setAuto(false)
       setPlaying(false)
     }
     if (!playing || proposed === null) setPreview(proposed)
-  }, [tt, auto, onboard, current])
+  }, [tt, auto, onboard, current, regional])
   const openTime = (mode: TimeMode) => {
     setShowTime(mode)
     setPlaying(false)
@@ -960,10 +983,8 @@ function Home({
   const mapVisible = screen !== 'panel'
   const showPreview = timed && homePage && !active && mapVisible
   const showDirect = !timed && homePage && !active && mapVisible
-  const transmitted = trains.filter((t) => t.observation).length
-  const liveCaption = transmitted + ' ' + tr(transmitted === 1 ? 'position TEC' : 'positions TEC')
-  const estimateCount = trains.length - transmitted
-  const estimateCaption = estimateCount + ' ' + tr(estimateCount === 1 ? 'estimation' : 'estimations')
+  const hasEstimates = trains.some((t) => !t.observation)
+  const hasReported = trains.some((t) => !!t.observation)
   const openPlanner = () => push('planner')
   const hasMapAction = phone && ['routes', 'run', 'ride', 'timetable'].includes(current)
   const revealMap = () => {
@@ -1001,6 +1022,7 @@ function Home({
     <div
       className={'app' + (active ? ' searching' : '') + (picking ? ' pinning' : '')}
       inert={!!onFirstMap}
+      data-transit={regional ? '' : undefined}
       data-screen={screen}
       data-page={current}
       data-cab={inCab ? '' : undefined}
@@ -1037,6 +1059,7 @@ function Home({
             />
           ) : (
             <MetroMap
+              transit={regional ? atlas : undefined}
               onFirstMap={onFirstMap}
               tunnel={tunnelMap}
               tt={tt}
@@ -1058,9 +1081,12 @@ function Home({
               onTrain={selectTrain}
               onLocate={() => void gps()}
               highlights={highlights}
-              pins={markers}
+              pins={regional ? undefined : markers}
               follow={following}
-              onPan={() => follow(false)}
+              onPan={() => {
+                follow(false)
+                if (regional) atlas?.pan()
+              }}
               pinMode={!!picking}
               onPick={(p) => {
                 if (picking && p) choose(picking, p)
@@ -1115,7 +1141,26 @@ function Home({
           </button>
         )}
       </div>
-      {!picking && (
+      {regional && (
+        <TransitPanel
+          now={now}
+          phone={phone}
+          loadingLocal={loadingLocal}
+          preferences={settings}
+          updating={!!device?.update?.version}
+          suspended={!!walkPlan || showSettings}
+          metro={() => {
+            switchMode('local')
+            home(true)
+          }}
+          settings={() => setShowSettings(true)}
+          focus={setFocus}
+          publish={publish}
+          walk={launchWalk}
+          feedback={setNotice}
+        />
+      )}
+      {!regional && !picking && (
         <>
           <MapAction.Provider value={hasMapAction ? revealMap : undefined}>
             <aside className="sidebar" ref={sidebar}>
@@ -1183,6 +1228,14 @@ function Home({
                           {device?.update?.version && <i aria-hidden="true" />}
                         </button>
                       </div>
+                    )}
+                    {current === 'home' && !active && !mapOnly && (
+                      <NetworkShortcut
+                        open={() => {
+                          home(true)
+                          switchMode('belgium')
+                        }}
+                      />
                     )}
                     {!editing &&
                       !mapOnly &&
@@ -1289,9 +1342,7 @@ function Home({
                       info={() => push('about')}
                     />
                   )}
-                  {current === 'about' && (
-                    <About tt={tt} polling={polling} now={now} offline={offline} back={back} />
-                  )}
+                  {current === 'about' && <About tt={tt} now={now} offline={offline} back={back} />}
                   {current === 'routes' && (
                     <JourneyPanel
                       {...actionProps}
@@ -1353,7 +1404,7 @@ function Home({
                         device?.tracking
                           ? {
                               active: settings.sensors,
-                              detail: tripState?.diagnostics ?? tr('En attente des capteurs…'),
+                              detail: tripState?.label ?? tr('Localisation en cours…'),
                               toggle: () => {
                                 const enabled = !settings.sensors
                                 storeSettings({ ...settings, sensors: enabled })
@@ -1445,15 +1496,6 @@ function Home({
               )}
             </div>
           )}
-          {showSettings && (
-            <PreferencesModal
-              tt={tt}
-              initial={settings}
-              save={applySettings}
-              storageError={storageError}
-              close={() => setShowSettings(false)}
-            />
-          )}
           {showTime && (
             <TimeMenu
               days={tt.days}
@@ -1497,20 +1539,14 @@ function Home({
             </div>
           )}
           {showDirect &&
+            (!trains.length || hasEstimates) &&
             (trains.length ? (
               <button
                 data-map-surface=""
                 className="preview-toolbar live-caption"
                 onClick={() => push('about')}
               >
-                {transmitted > 0 && (
-                  <>
-                    <i />
-                    {liveCaption}
-                  </>
-                )}
-                {transmitted > 0 && estimateCount > 0 && <span>·</span>}
-                {estimateCount > 0 && <>{estimateCaption}</>}
+                {tr(hasReported ? 'Sans point, position estimée' : 'Positions estimées')}
                 <Info size={15} />
               </button>
             ) : (
@@ -1545,6 +1581,16 @@ function Home({
               </button>
             )}
         </>
+      )}
+      {showSettings && (
+        <PreferencesModal
+          tt={tt}
+          regional={regional}
+          initial={settings}
+          save={applySettings}
+          storageError={storageError}
+          close={() => setShowSettings(false)}
+        />
       )}
       {showTracking && tripState && (
         <AndroidTripModal
@@ -1613,8 +1659,24 @@ function Home({
 }
 export default function App() {
   useLanguage()
-  const now = useClock()
-  const { timetable, polling, offline, error, retry } = useNetwork(now)
+  const device = useAndroid()
+  const [network, switchMode] = useStored<'local' | 'belgium'>('network-mode', 'belgium')
+  const [localOnStart, setLocalOnStart] = useState(
+    () =>
+      (navigator.onLine === false && !readStored<unknown[]>('transit-favourites', [])?.length) ||
+      (!!device?.tracking && !device.trip?.ride?.operator),
+  )
+  const country = network === 'belgium' && !localOnStart
+  useEffect(() => {
+    if (!country) prepareLocalNetwork()
+  }, [country])
+  const [loadingLocal, loadLocal] = useState(false)
+  const { timetable, offline, error, loaded, retry } = useNetwork(country, loadingLocal)
+  useEffect(() => {
+    if (!loadingLocal || (!error && !loaded)) return
+    loadLocal(false)
+    if (loaded) switchMode('local')
+  }, [loadingLocal, loaded, error])
   const [ready, setReady] = useState(false)
   const reveal = useCallback(() => setReady(true), [])
   return (
@@ -1623,8 +1685,18 @@ export default function App() {
       {timetable && (
         <Home
           tt={timetable}
-          polling={polling}
-          now={now}
+          device={device}
+          country={country}
+          loadingLocal={loadingLocal}
+          localError={country ? error : ''}
+          switchMode={(mode) => {
+            setLocalOnStart(false)
+            if (mode === 'local' && !loaded) {
+              retry()
+              loadLocal(true)
+            } else switchMode(mode)
+          }}
+
           offline={offline}
           onFirstMap={ready ? undefined : reveal}
         />

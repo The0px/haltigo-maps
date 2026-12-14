@@ -31,14 +31,14 @@ function apply(next: LanguageSetting, system: Language) {
   document.documentElement.lang = locale()
   document.title =
     'Haltigo Maps · ' +
-    (location.pathname === '/plans.html' ? tr('Accès à la station') : tr('Métro de Charleroi'))
+    (location.pathname === '/plans.html' ? tr('Accès à la station') : tr('Transports en Belgique'))
   const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
   if (import.meta.env?.PROD && manifest && manifest.getAttribute('href') !== manifestPath(language()))
     manifest.href = manifestPath(language())
   const desc = document.querySelector<HTMLMetaElement>('meta[name="description"]')
   if (desc)
     desc.content = tr(
-      'Les métros de Charleroi en 3D, leurs prochains passages et ton itinéraire à pied.',
+      'Itinéraires, départs et perturbations des trains, bus, trams et métros en Belgique.',
     )
   if (changed || language() !== before) for (const notify of listeners) notify()
 }

@@ -38,7 +38,7 @@ val Context.prefs get() = getSharedPreferences("preferences", Context.MODE_PRIVA
 
 enum class Connection { LOCAL, CONNECTING, OFFLINE, ONLINE, LIMITED }
 
-internal fun readPublic(path: String, limit: Int): ByteArray {
+internal fun readPublic(path: String, limit: Int, request: JSONObject? = null): ByteArray {
     require(path.startsWith("/") && !path.startsWith("//"))
     val url = ORIGIN + path
     val connection = URL(url).openConnection() as HttpsURLConnection
@@ -48,6 +48,13 @@ internal fun readPublic(path: String, limit: Int): ByteArray {
         connection.readTimeout = 8000
         connection.useCaches = false
         connection.setRequestProperty("Accept", "application/json")
+        if (request != null) {
+            require(path == "/api/transit")
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(request.toString().toByteArray()) }
+        }
         if (connection.responseCode != 200 || connection.contentType?.startsWith("application/json") != true) throw IOException()
         return connection.inputStream.use { input ->
             val output = ByteArrayOutputStream()
@@ -160,6 +167,24 @@ class Repository(private val app: Application) {
     }
 
     // One throttled request shared by the activity and location service. No route or position is sent.
+    // Resolve only the requested public run, on the same single worker as
+    // other schedule requests. No personal location enters the request.
+    private fun <T> transit(query: TransitRequest, compact: Boolean, decode: (JSONObject) -> T, receive: (T?) -> Unit) {
+        worker.execute {
+            val result = runCatching {
+                val bytes = readPublic("/api/transit", if (compact) 512000 else 1800000, query.query(compact))
+                decode(JSONObject(String(bytes, Charsets.UTF_8)))
+            }.getOrNull()
+            main.post { receive(result) }
+        }
+    }
+
+    fun resolveRun(query: TransitRequest, receive: (Plan?) -> Unit) =
+        transit(query, false, { query.plan(it, now()) }, receive)
+
+    fun refreshRun(query: TransitRequest, ride: Ride, receive: (Live?) -> Unit) =
+        transit(query, true, { query.read(it, ride, now()) }, receive)
+
     fun refresh(force: Boolean = false) {
         if (inFlight || (!force && SystemClock.elapsedRealtime() < due)) return
         inFlight = true

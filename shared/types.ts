@@ -90,7 +90,7 @@ export interface Live {
   vehicles: Feed<Observation>
   updates: Feed<Update>
   alerts: Feed<Alert>
-  standard: boolean
+  standard?: boolean
 }
 export interface Polling {
   scope: 'vps' | 'local' | 'anonymous'

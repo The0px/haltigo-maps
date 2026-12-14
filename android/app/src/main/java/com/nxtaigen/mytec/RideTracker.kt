@@ -3,7 +3,7 @@ package com.nxtaigen.mytec
 import kotlin.math.*
 
 enum class Source(private val text: () -> String, val estimated: Boolean = false) {
-    PHONE({ tr("Position du téléphone") }), TEC({ tr("Rame localisée par le TEC") }), USER({ tr("Station indiquée") }),
+    PHONE({ tr("Position du téléphone") }), TEC({ tr("Véhicule localisé par le TEC") }), USER({ tr("Station indiquée") }),
     SENSOR({ tr("Estimation avec les capteurs") }, true), CLOCK({ tr("Estimation horaire") }, true),
     WAIT({ tr("En attente de localisation") }), STALE({ tr("Dernière position connue") }, true);
 
@@ -89,8 +89,9 @@ class RideTracker(val ride: Ride, started: Long) {
         val far = fresh != null && fresh.accuracy < 35 && hit != null && hit.distance > 125
         if (!far) farSince = 0 else if (farSince == 0L) farSince = at
         val away = farSince != 0L && at - farSince >= 15
+        val maxAdvance = if (ride.trip.operator == "sncb") 85 else 32
         if (!away && at >= manualUntil && source != null && timestamp > lastMeasurement && distance != null &&
-            distance >= anchor - 95 && (lastMeasurement == 0L || distance <= anchor + 145 + 32 * age)) {
+            distance >= anchor - 95 && (lastMeasurement == 0L || distance <= anchor + 145 + maxAdvance * age)) {
             val nearest = served.minBy { abs(stops[it].offset - distance) }
             val gap = abs(stops[nearest].offset - distance)
             val platform = if (preferTrain) usableTrain!!.stoppedAt else null

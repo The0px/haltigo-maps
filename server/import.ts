@@ -217,7 +217,7 @@ export async function extract(archive: string, published: number): Promise<Netwo
   return data
 }
 
-export async function refresh(archive?: string) {
+export async function refresh(archive?: string, archiveTime?: number) {
   await mkdir(cache, { recursive: true })
   const source = archive ?? join(cache, 'tec-' + process.pid + '.zip')
   const etagFile = join(cache, 'network.etag')
@@ -250,7 +250,8 @@ export async function refresh(archive?: string) {
       await zip.end()
     }
     console.info('Archive TEC reçue · ' + Math.round(length / 1048576) + ' Mo')
-  } else if (process.argv[3]) published = Date.parse(process.argv[3]) / 1000
+  } else if (archiveTime) published = archiveTime
+  else if (import.meta.main && process.argv[3]) published = Date.parse(process.argv[3]) / 1000
   try {
     const network = await extract(source, Math.floor(published))
     const temp = cachedNetwork + '.' + process.pid

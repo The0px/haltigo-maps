@@ -6,7 +6,6 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 
 setWorkerUrl(workerUrl)
 export { Map, LngLatBounds, Marker, MercatorCoordinate } from 'maplibre-gl'
-export { CityLayer } from './cityLayer'
 export { recoverGround } from './savedPlan'
 export async function savedStyle() {
   let timer: number | undefined

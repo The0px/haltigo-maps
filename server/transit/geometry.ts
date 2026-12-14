@@ -1,0 +1,91 @@
+import { trainGeometry } from './railway'
+import type { Coord } from '../../shared/types'
+import { distance, mix, track } from '../../shared/geo'
+import type { Call, VehiclePoint } from '../../shared/transit'
+import type { Pattern } from './network'
+
+type Geometry = { path: Coord[]; offsets: number[]; schematic: boolean }
+const cache = new Map<Pattern, Geometry>()
+export function pathFor(pattern: Pattern): Geometry {
+  const hit = cache.get(pattern)
+  if (hit) return hit
+  const g = assemble(pattern)
+  if (cache.size >= 100) cache.delete(cache.keys().next().value!)
+  cache.set(pattern, g)
+  return g
+}
+export function clearGeometry() {
+  cache.clear()
+}
+
+function assemble(p: Pattern): Geometry {
+  const stops = p.stops.map((i) => p.agency.book.platforms[i].coord)
+  const fallback = { path: stops, offsets: stops.map((_, i) => i), schematic: true }
+  const points = p.shape ? p.agency.shape.get(p.shape)?.points : undefined
+  if (!points || points.byteLength < 16) {
+    if (p.agency.id === 'sncb' && p.route.line.mode === 'train')
+      return trainGeometry(p.nodes.map((n) => n.stop.coord))
+    return fallback
+  }
+  const raw = new Int32Array(points.buffer, points.byteOffset, points.byteLength / 4)
+  const path: Coord[] = []
+  for (let i = 0; i < raw.length; i += 2) {
+    const c: Coord = [raw[i] / 1e6, raw[i + 1] / 1e6]
+    const last = path.at(-1)
+    if (!last || last[0] !== c[0] || last[1] !== c[1]) path.push(c)
+  }
+  if (path.length < 2) return fallback
+  // Stop anchors are inserted into the provider polyline. Limit each search
+  // to the remaining stretch so a return loop never flips the vehicle around.
+  const offsets: number[] = []
+  const line = track(path)
+  const near: Coord[] = []
+  let last = 0,
+    start = 0
+  for (let i = 0; i < stops.length; i++) {
+    const stop = stops[i]
+    let hit = line.project(stop, last)
+    if (i === 0 && distance(stop, path[0]) < 50) hit = { ...hit, offset: 0, point: path[0] }
+    if (i === stops.length - 1 && distance(stop, path.at(-1)!) < 60)
+      hit = { ...hit, offset: line.total, point: path.at(-1)! }
+    if (hit.distance > 300 || (i > 0 && hit.offset === last && distance(stop, stops[i - 1]) > 120))
+      return fallback
+    while (start < path.length && line.lengths[start] < hit.offset) {
+      if (i > 0 && line.lengths[start] > last && distance(near.at(-1)!, path[start]) > 3)
+        near.push(path[start])
+      start++
+    }
+    offsets.push(near.length)
+    near.push(hit.point)
+    last = hit.offset
+  }
+  return { path: near, offsets, schematic: false }
+}
+export function reported(
+  p: Pattern,
+  ref: string,
+  g: Geometry,
+  calls: Call[],
+  now: number,
+): VehiclePoint | undefined {
+  const rt = p.agency.rt
+  if (!rt || calls[0].departure > now + 90 || calls.at(-1)!.arrival < now - 60) return
+  const gps = rt.vehicle(ref)
+  if (gps) return gps
+  const time = rt.fresh('positions')
+  if (!time || g.schematic || p.agency.id !== 'stib') return
+  // STIB reports a distance from a stop, not a GPS fix or a trip id.
+  // Only associate an unambiguous point and direction near this passage.
+  const i = calls.findLastIndex((c) => c.arrival <= time)
+  if (i < 0 || i >= calls.length - 1 || Math.abs(calls[i].departure - time) > 350) return
+  const offset = rt.relative(p, i)
+  if (offset == null || offset < 0) return
+  let remaining = offset
+  for (let j = g.offsets[i]; j < g.offsets[i + 1]; j++) {
+    const a = g.path[j],
+      b = g.path[j + 1],
+      len = distance(a, b)
+    if (remaining <= len) return { time, source: 'network', coord: mix(a, b, remaining / (len || 1)) }
+    remaining -= len
+  }
+}

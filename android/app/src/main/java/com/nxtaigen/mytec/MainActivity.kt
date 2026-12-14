@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private val updates by lazy { (application as HaltigoApp).updates }
     private var grantCallback: ((Boolean) -> Unit)? = null
     private var pendingPlan: Plan? = null
+    private var resolving: TransitRequest? = null
     private var readyPlan: Plan? = null
     private var pendingBoarding = false
     private var inFlight = false
@@ -139,7 +140,7 @@ class MainActivity : ComponentActivity() {
         val active = TripSession.active
         val frame = active?.frame
         val measured = when (frame?.source) {
-            Source.TEC -> frame.ride?.let { repo.live.vehicle(it, now())?.time }
+            Source.TEC -> frame.ride?.let { active.currentLive.vehicle(it, now())?.time }
             Source.PHONE -> active.fix?.time
             else -> null
         }
@@ -148,8 +149,8 @@ class MainActivity : ComponentActivity() {
             .put("language", AppLanguages.preference).put("systemLanguage", AppLanguages.system)
             .put("update", updates.state()).put("locate", canLocate())
             .put("motion", canDetect()).put("notify", canNotify()).put("promotion", promotionStatus())
-            .put("tracking", TripSession.plan != null)
-            .put("trip", frame?.toWeb(active.fix, active.diagnostics(), measured))
+            .put("tracking", TripSession.plan != null).put("starting", resolving != null)
+            .put("trip", frame?.toWeb(active.fix, measured))
         if ((force || state.toString() != lastState) && screen.send(state)) lastState = state.toString()
     }
 
@@ -183,6 +184,7 @@ class MainActivity : ComponentActivity() {
                 else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             "preferences" -> applyOptions(data)
             "stop" -> {
+                resolving = null
                 pendingPlan = null
                 readyPlan = null
                 TripSession.waiting = null
@@ -193,7 +195,27 @@ class MainActivity : ComponentActivity() {
             "undo" -> service?.undo()
             "correct" -> if (data.optString("key") == service?.frame?.ride?.key)
                 service.correct(data.optInt("index", -1))
+            "transit.v1" -> {
+                if (resolving != null || pendingPlan != null || readyPlan != null || TripSession.plan != null) return
+                val request = runCatching { TransitRequest.fromWeb(data, now()) }.getOrNull() ?: return
+                resolving = request
+                publish(true)
+                repo.resolveRun(request) { plan ->
+                    if (resolving !== request) return@resolveRun
+                    resolving = null
+                    if (isDestroyed || isFinishing) return@resolveRun
+                    publish(true)
+                    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@resolveRun
+                    if (plan == null || TripSession.plan != null) {
+                        toast(tr("Départ indisponible. Vérifie la connexion et les horaires."))
+                    } else {
+                        applyOptions(data)
+                        begin(plan, data.optBoolean("aboard"))
+                    }
+                }
+            }
             "journey.v1" -> {
+                if (resolving != null) return
                 val table = repo.timetable
                 val plan = table?.let { runCatching { Plan.fromWeb(raw, it) }.getOrNull() }
                 if (plan == null) {

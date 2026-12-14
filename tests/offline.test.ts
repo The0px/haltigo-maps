@@ -8,7 +8,7 @@ const entry = '/assets/index-abc.js',
 const files = [entry, '/haltigo.svg', '/assets/localSdk-cde.js']
 const current = 'mytec-shell-abc',
   previous = 'mytec-shell-old'
-function server() {
+function server(optional: string[] = []) {
   const caches = new Map<string, Map<string, Response>>([
     [previous, new Map()],
     ['other', new Map()],
@@ -41,7 +41,9 @@ function server() {
       return Response.json({ published: state.revision, calendar: {}, stations: {}, trips: [] })
     if (key === '/api/foot?v=1') return Response.json({ bounds: [1, 2, 3, 4], nodes: [], ways: [] })
     if (key === scenery) return Response.json({ features: [], origin: [], scale: [] })
-    return new Response(key)
+    return new Response(key, {
+      headers: { 'Content-Type': key.endsWith('.js') ? 'text/javascript' : 'image/svg+xml' },
+    })
   }
   const storage = {
     keys: async () => [...caches.keys()],
@@ -65,7 +67,8 @@ function server() {
     self: {
       __HALTIGO: {
         entry,
-        files,
+        files: [...files, ...optional],
+        core: files,
         version: 'abc',
         offlineFiles: { streets: 'scenery?v=7', paths: 'foot?v=1' },
       },
@@ -133,6 +136,31 @@ describe('Cache public Haltigo Maps', () => {
     expect((await (await s.fetch(scenery))?.json()).features).toEqual([])
     expect((await (await s.fetch('/api/foot?v=1'))?.json()).ways).toEqual([])
     expect(s.requests).toEqual([])
+  })
+  test('la vue Belgique évite le graphe piéton et les modules 3D locaux au démarrage', async () => {
+    const extra = '/assets/cabin-abcd.js'
+    const s = server([extra])
+    await s.send('install')
+    await s.send('message', { origin, data: 'prepare-rail-data' })
+    expect(s.requests).not.toContain(extra)
+    expect(s.requests).not.toContain('/api/foot?v=1')
+    expect(s.requests).not.toContain(scenery)
+    expect(s.requests).toContain(timetable)
+    expect(await (await s.fetch(extra))!.text()).toBe(extra)
+    s.state.onLine = false
+    expect(await (await s.fetch(extra))!.text()).toBe(extra)
+    expect(s.requests.filter((v) => v === extra)).toHaveLength(1)
+  })
+  test('préparation manuelle des modules de voyage et rejet des pages HTML substituées', async () => {
+    const extra = '/assets/cabin-abcd.js'
+    const s = server([extra])
+    await s.send('install')
+    s.state.invalid = true
+    await s.fetch(extra)
+    expect(s.caches.get(current)?.has(extra)).toBeFalse()
+    s.state.invalid = false
+    await s.send('message', { origin, data: 'prepare-footpaths' })
+    expect(s.caches.get(current)?.has(extra)).toBeTrue()
   })
   test('l’économiseur de données diffère le téléchargement piéton jusqu’à une demande explicite', async () => {
     const s = server()

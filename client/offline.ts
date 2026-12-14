@@ -22,15 +22,29 @@ export function useOfflineState() {
   return useSyncExternalStore(subscribe, offlineState)
 }
 
+let includeLocal = false
 let waiting: number | undefined
+export function prepareLocalNetwork() {
+  if (!import.meta.env.PROD || isAndroid() || includeLocal) return
+  includeLocal = true
+  prepareOffline()
+}
 export function prepareOffline(manual = false) {
   if (!('serviceWorker' in navigator)) return
+  try {
+    if (manual) localStorage.setItem('haltigo-offline', '1')
+    includeLocal ||= localStorage.getItem('haltigo-offline') === '1'
+  } catch {
+    /* Offline preparation can run without persistent preferences. */
+  }
   window.clearTimeout(waiting)
   announce('pending')
   waiting = window.setTimeout(() => announce('incomplete'), 95000)
   void navigator.serviceWorker.ready
     .then((registration) => {
-      registration.active?.postMessage(manual ? 'prepare-footpaths' : 'prepare-public-data')
+      registration.active?.postMessage(
+        manual ? 'prepare-footpaths' : includeLocal ? 'prepare-public-data' : 'prepare-rail-data',
+      )
     })
     .catch(() => announce('incomplete'))
 }

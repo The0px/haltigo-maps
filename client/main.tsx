@@ -8,6 +8,7 @@ import App from './App'
 import './styles.css'
 import './motion.css'
 import './mobile.css'
+import './transit/transit.css'
 const stopLanguage = startLanguage(
   isAndroid()
     ? (setting) => {

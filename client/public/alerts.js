@@ -5,6 +5,8 @@ const shellPrefix = 'mytec-shell-'
 const shell = shellPrefix + build?.version
 const publicData = 'mytec-network-v1'
 const files = new Set(build?.files)
+const core = new Set(build?.core ?? build?.files)
+const optional = [...files].filter((file) => !core.has(file))
 const timetable = '/api/network'
 const streets = '/api/' + build?.offlineFiles.streets
 const paths = '/api/' + build?.offlineFiles.paths
@@ -23,7 +25,7 @@ async function install() {
     )
       throw Error('Version incomplète')
     await cache.addAll(
-      build.files.map((url) => new Request(new URL(url, self.location.origin), { redirect: 'error' })),
+      [...core].map((url) => new Request(new URL(url, self.location.origin), { redirect: 'error' })),
     )
     await cache.put('/', page)
   }
@@ -52,6 +54,33 @@ async function read(cache, key) {
   } catch {
     return
   }
+}
+
+// Only immutable assets named in the current build may enter this cache.
+// Never store a login page or an incomplete download as executable code.
+const transfers = new Map()
+async function asset(path) {
+  const cached = await read(shell, path)
+  if (cached) return cached
+  let task = transfers.get(path)
+  if (!task) {
+    task = (async () => {
+      const response = await fetch(
+        new Request(new URL(path, self.location.origin), { redirect: 'error' }),
+      )
+      const type = response.headers.get('content-type') ?? ''
+      if (response.status === 200 && !response.redirected && /javascript/i.test(type)) {
+        try {
+          await (await self.caches.open(shell)).put(path, response.clone())
+        } catch {
+          /* A full cache must not break an online journey. */
+        }
+      }
+      return response
+    })().finally(() => transfers.delete(path))
+    transfers.set(path, task)
+  }
+  return (await task).clone()
 }
 
 function language(preferred) {
@@ -180,7 +209,8 @@ async function publicResponse(key, minimum) {
 self.addEventListener('message', (event) => {
   if (!bound || event.origin !== self.location.origin) return
   const manual = event.data === 'prepare-footpaths'
-  if (!manual && event.data !== 'prepare-public-data') return
+  const minimal = event.data === 'prepare-rail-data'
+  if (!manual && !minimal && event.data !== 'prepare-public-data') return
   event.waitUntil(
     (async () => {
       const connection = self.navigator?.connection
@@ -188,15 +218,26 @@ self.addEventListener('message', (event) => {
         connection?.saveData ||
         connection?.type === 'cellular' ||
         ['slow-2g', '2g', '3g'].includes(connection?.effectiveType)
-      const needed = limited && !manual ? [timetable, streets] : [timetable, streets, paths]
+      const full = manual || (!minimal && !limited)
+      const needed = full ? [timetable, streets, paths] : minimal ? [timetable] : [timetable, streets]
       for (const key of needed) {
         if (self.navigator?.onLine === false) break
         const cached = await read(publicData, key)
         const age = Date.now() - Date.parse(cached?.headers.get('date') ?? '')
         if (!cached || (key === timetable && age > 6 * 3600000)) await update(key)
       }
+      // Warm optional features sequentially, avoiding a burst of connections
+      // competing with live directions. Manual preparation works on mobile data.
+      if (full)
+        for (const path of optional) {
+          if (self.navigator?.onLine === false) break
+          await asset(path).catch(() => undefined)
+        }
       const ready = (
-        await Promise.all([timetable, streets, paths].map((k) => read(publicData, k)))
+        await Promise.all([
+          ...[timetable, streets, paths].map((k) => read(publicData, k)),
+          ...optional.map((k) => read(shell, k)),
+        ])
       ).every(Boolean)
       event.source?.postMessage({ type: 'public-data-ready', ready })
     })(),
@@ -215,7 +256,7 @@ self.addEventListener('fetch', (event) => {
   }
   if (!bound) return
   if (!url.search && files.has(path)) {
-    event.respondWith(read(shell, path).then((hit) => hit ?? fetch(request)))
+    event.respondWith(asset(path))
     return
   }
   if (path === timetable && /^(?:\?published=\d{1,12})?$/.test(url.search)) {

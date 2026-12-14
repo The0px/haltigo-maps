@@ -1,3 +1,5 @@
+import { operators, type Operator } from '../../shared/transit'
+import { operatorLabel } from '../transit/common'
 import { chooseLanguage, useLanguage } from '../language'
 import { languages, languageNames, locale, type LanguageSetting, tr } from '../../shared/i18n'
 import { useEffect, useState } from 'react'
@@ -50,8 +52,6 @@ import { useVoice, voiceAvailable } from '../voice'
 import { Modal, useModal } from './Modal'
 import { ChoiceField } from './ChoiceField'
 import { prepareOffline, useOfflineState } from '../offline'
-import { remainingToday } from '../map/budget'
-import { useStandard } from '../map/standard'
 import './preferences.css'
 
 function Switch({
@@ -91,11 +91,11 @@ function Switch({
 export function MarginPicker({ margin, setMargin }: { margin: number; setMargin: (v: number) => void }) {
   return (
     <div className="margin-picker">
-      <span>{tr('Marge avant le métro')}</span>
+      <span>{tr('Marge avant le départ')}</span>
       <ChoiceField
         compact
         icon={Clock3}
-        label={tr('Marge avant le métro')}
+        label={tr('Marge avant le départ')}
         value={margin}
         onChange={setMargin}
         options={margins.map((n) => ({ value: n, label: n ? duration(n) : tr('Aucune') }))}
@@ -362,39 +362,21 @@ function OfflineAccess() {
       </strong>
       {status === 'ready' ? (
         <span>
-          {tr('Plan, horaires et chemins à pied autour des lignes disponibles sur cet appareil.')}
+          {tr(
+            'Les horaires du métro de Charleroi et les rues proches des stations sont disponibles hors connexion.',
+          )}
         </span>
       ) : status === 'pending' ? (
         <span>{tr('Préparation du plan et des chemins à pied…')}</span>
       ) : (
         <>
-          <span>
-            {tr(
-              'Enregistre les horaires, le plan et les rues proches des lignes pour tes prochains trajets.',
-            )}
-          </span>
+          <span>{tr('Enregistre le métro de Charleroi et les rues autour des stations.')}</span>
           <button type="button" className="soft-btn" onClick={() => prepareOffline(true)}>
-            {tr('Préparer hors ligne · 3 Mo')}
+            {tr('Enregistrer la carte de Charleroi')}
           </button>
         </>
       )}
     </section>
-  )
-}
-
-function MapAllowance() {
-  const standard = useStandard()
-  return (
-    <div className="map-allowance">
-      <strong>{standard ? tr('Mapbox actif') : tr('Carte locale active')}</strong>
-      <span>{tr('Solde sur cet appareil · 24 h glissantes')}</span>
-      <span>{remainingToday()}</span>
-      <span>
-        {tr(
-          'Le serveur applique aussi une limite commune. Haltigo Maps garde le plan local si une limite est atteinte.',
-        )}
-      </span>
-    </div>
   )
 }
 
@@ -420,12 +402,14 @@ function LanguagePicker() {
 const sections = ['Trajets', 'Carte', 'À bord'] as const
 export function PreferencesModal({
   tt,
+  regional = false,
   initial,
   save,
   close,
   storageError,
 }: {
   tt: Timetable
+  regional?: boolean
   initial: Preferences
   save: (v: Preferences) => void
   close: () => void
@@ -490,25 +474,45 @@ export function PreferencesModal({
           <>
             <LanguagePicker />
             {isAndroid() ? <AndroidVersion /> : <InstallButton />}
-            <div className="preference-block">
-              <h3>{tr('Ligne par défaut')}</h3>
-              <Lines
-                lines={tt.lines}
-                value={draft.homeLine || undefined}
-                onChange={(homeLine) => change({ homeLine: homeLine ?? '' })}
-              />
-            </div>
-            <div className="preference-block">
-              <h3>{tr('Station d’accueil')}</h3>
-              <ChoiceField
-                label={tr('Station d’accueil')}
-                icon={MapPin}
-                search={tr('Rechercher une station')}
-                value={draft.homeStation}
-                onChange={(homeStation) => change({ homeStation })}
-                options={stations.map((s) => ({ value: s.id, label: s.name, detail: s.city }))}
-              />
-            </div>
+            {regional ? (
+              <div className="preference-block">
+                <h3>{tr('Réseau à l’ouverture')}</h3>
+                <ChoiceField<Operator | ''>
+                  label={tr('Réseau à l’ouverture')}
+                  icon={Layers3}
+                  options={[
+                    { value: '', label: tr('Tous les réseaux') },
+                    ...operators.map((value) => ({ value, label: operatorLabel(value) })),
+                  ]}
+                  value={draft.homeOperator ?? ''}
+                  onChange={(value) => change({ homeOperator: value || undefined })}
+                />
+              </div>
+            ) : (
+              <>
+                <div className="preference-block">
+                  <h3>
+                    {tr('Métro de Charleroi')} · {tr('Ligne par défaut')}
+                  </h3>
+                  <Lines
+                    lines={tt.lines}
+                    value={draft.homeLine || undefined}
+                    onChange={(homeLine) => change({ homeLine: homeLine ?? '' })}
+                  />
+                </div>
+                <div className="preference-block">
+                  <h3>{tr('Station d’accueil')}</h3>
+                  <ChoiceField
+                    label={tr('Station d’accueil')}
+                    icon={MapPin}
+                    search={tr('Rechercher une station')}
+                    value={draft.homeStation}
+                    onChange={(homeStation) => change({ homeStation })}
+                    options={stations.map((s) => ({ value: s.id, label: s.name, detail: s.city }))}
+                  />
+                </div>
+              </>
+            )}
             <div className="preference-block">
               <h3>{tr('Allure de marche')}</h3>
               <ChoiceField<WalkingPace>
@@ -535,7 +539,7 @@ export function PreferencesModal({
           <>
             <OfflineAccess />
             <Switch
-              label={tr('Mapbox au démarrage')}
+              label={tr('Carte détaillée en ligne')}
               icon={Layers3}
               active={draft.mapbox}
               detail={tr(
@@ -543,21 +547,22 @@ export function PreferencesModal({
               )}
               toggle={() => change({ mapbox: !draft.mapbox })}
             />
-            {draft.mapbox && <MapAllowance />}
             <Switch
-              label={tr('Noms des stations')}
+              label={tr(regional ? 'Noms des arrêts' : 'Noms des stations')}
               icon={Eye}
               active={draft.stationLabels}
               detail={tr('Le départ et l’arrivée restent visibles.')}
               toggle={() => change({ stationLabels: !draft.stationLabels })}
             />
-            <Switch
-              label={tr('Mode souterrain')}
-              icon={Moon}
-              active={draft.tunnelMode}
-              detail={tr('Assombrir la carte quand la rame entre dans un tunnel.')}
-              toggle={() => change({ tunnelMode: !draft.tunnelMode })}
-            />
+            {!regional && (
+              <Switch
+                label={tr('Mode souterrain')}
+                icon={Moon}
+                active={draft.tunnelMode}
+                detail={tr('Assombrir la carte quand la rame entre dans un tunnel.')}
+                toggle={() => change({ tunnelMode: !draft.tunnelMode })}
+              />
+            )}
             <Switch
               label={tr('Réduire les animations')}
               icon={Activity}
@@ -565,25 +570,33 @@ export function PreferencesModal({
               detail={tr('Interface, déplacements de carte et mouvements des rames.')}
               toggle={() => change({ reduceMotion: !draft.reduceMotion })}
             />
-            <Switch
-              label={tr('Aperçu hors service')}
-              icon={TramFront}
-              active={draft.autoPreview}
-              detail={tr('Afficher le prochain service à l’ouverture.')}
-              toggle={() => change({ autoPreview: !draft.autoPreview })}
-            />
+            {!regional && (
+              <Switch
+                label={tr('Aperçu hors service')}
+                icon={TramFront}
+                active={draft.autoPreview}
+                detail={tr('Afficher le prochain service à l’ouverture.')}
+                toggle={() => change({ autoPreview: !draft.autoPreview })}
+              />
+            )}
           </>
         )}
         {section === 'À bord' && (
           <>
             <p className="preference-intro">
-              {isAndroid()
+              {regional
                 ? tr(
-                    'Démarre la marche ou le suivi à bord pour continuer écran verrouillé. La détection d’activité et les mesures des capteurs restent sur ce téléphone.',
+                    isAndroid()
+                      ? 'Dans ta course, choisis « Suivre ma course » puis vérifie où tu descends. À chaque correspondance, démarre le suivi du véhicule suivant.'
+                      : 'Sur le site, les alertes à bord sont disponibles pour le métro de Charleroi. Avec l’application Android, tu peux suivre une course sur les quatre réseaux.',
                   )
-                : tr(
-                    'En direct, touche « Suivre à bord » pour lancer tes alertes. Pour les recevoir écran verrouillé, le serveur utilise ta course et les arrêts, sans tes coordonnées GPS.',
-                  )}
+                : isAndroid()
+                  ? tr(
+                      'Démarre la marche ou le suivi à bord pour continuer écran verrouillé. La détection d’activité et les mesures des capteurs restent sur ce téléphone.',
+                    )
+                  : tr(
+                      'En direct, touche « Suivre à bord » pour lancer tes alertes. Pour les recevoir écran verrouillé, le serveur utilise ta course et les arrêts, sans tes coordonnées GPS.',
+                    )}
             </p>
             <RideControls
               settings={draft}

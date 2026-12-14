@@ -1,4 +1,5 @@
 import { tr } from '../shared/i18n'
+import { operators, type Operator } from '../shared/transit'
 import type { Timetable } from '../shared/metro'
 import type { WalkingPace } from '../shared/types'
 import { isWalkingPace, paceAdjustment } from '../shared/walking'
@@ -21,6 +22,7 @@ export type MapSettings = {
 }
 export type Preferences = MapSettings &
   RideSettings & {
+    homeOperator?: Operator
     homeStation: string
     homeLine: string
     margin: number
@@ -61,11 +63,14 @@ export function preferencesFor(tt: Timetable, raw: unknown = {}): Preferences {
     stations[0] ??
     Object.values(tt.data.stations)[0]
   return {
+    ...(values.homeOperator && operators.includes(values.homeOperator)
+      ? { homeOperator: values.homeOperator }
+      : {}),
     homeStation: station.id,
     homeLine,
     margin: typeof values.margin === 'number' && margins.includes(values.margin) ? values.margin : 60,
     pace: isWalkingPace(values.pace) ? values.pace : 'normal',
-    autoPreview: values.autoPreview !== false,
+    autoPreview: values.autoPreview === true,
     sensors: values.sensors !== false,
     walkCompass: values.walkCompass !== false,
     threeD: values.threeD !== false,

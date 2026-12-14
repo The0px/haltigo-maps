@@ -11,9 +11,13 @@ data class Foot(val path: Path, val duration: Int, val cues: List<Cue>) {
 }
 
 data class Plan(
-    val rides: List<Ride>, val before: Foot? = null, val after: Foot? = null, val deadline: Long? = null
+    val rides: List<Ride>, val before: Foot? = null, val after: Foot? = null, val deadline: Long? = null,
+    val transit: TransitRequest? = null, val snapshot: Live? = null
 ) {
     init {
+        if (transit != null) {
+            require(rides.size == 1 && rides.single().trip.operator == transit.operator && snapshot != null)
+        }
         require(rides.size <= 2 && (rides.isNotEmpty() || before != null))
         require(rides.isNotEmpty() || after == null)
         rides.zipWithNext().forEach { (a,b) ->
@@ -29,6 +33,10 @@ data class Plan(
 
     fun canStart(at: Long): Boolean {
         val first = rides.firstOrNull() ?: return true
+        if (transit != null) {
+            val t = snapshot!!.timing(first, at)
+            return t.depart(first.from) in (at - 5400)..(at + 3600) && t.arrive(first.to) >= at - 90
+        }
         return start!! <= at + 3600 && first.arrive >= at - 600 && first.depart >= at - 5400
     }
 

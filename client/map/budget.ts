@@ -1,5 +1,5 @@
 import { tr } from '../../shared/i18n'
-import { mapLimits, mapDay, mapWindow, withinMapBudget, type MapUse } from '../../shared/mapBudget'
+import { mapDay, mapWindow, withinMapBudget, type MapUse } from '../../shared/mapBudget'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 export function deviceUse(service: MapUse, store: Store, now = Date.now(), spend = false) {
@@ -33,26 +33,5 @@ export async function reserveMap(
     return navigator.locks ? await navigator.locks.request('mytec-' + service, take) : await take()
   } catch {
     return false
-  }
-}
-
-export function remainingToday() {
-  try {
-    const remaining = (key: MapUse) => {
-      const { day, rolling } = deviceUse(key, localStorage)
-      const [daily, monthly] = mapLimits[key].device
-      return Math.max(0, Math.min(daily - day, monthly - rolling))
-    }
-    return (
-      remaining('map') +
-      (' ' + tr('cartes ·') + ' ') +
-      remaining('directions') +
-      (' ' + tr('trajets à pied ·') + ' ') +
-      remaining('search') +
-      ' ' +
-      tr('recherches')
-    )
-  } catch {
-    return tr('Compteur indisponible. Plan local activé.')
   }
 }

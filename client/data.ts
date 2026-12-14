@@ -1,25 +1,29 @@
 import { tr } from '../shared/i18n'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import { Timetable } from '../shared/metro'
-import type { Live, LiveReply, Network, Polling } from '../shared/types'
+import type { Live, LiveReply, Network } from '../shared/types'
 import { nowSeconds } from '../shared/time'
 
 import { api } from './api'
 import { isAndroid } from './android'
 export { api } from './api'
-export function useClock() {
+export function useClock(period = 1000) {
   const [now, setNow] = useState(nowSeconds)
   useEffect(() => {
+    let timer: number | undefined
     const tick = () => {
-      if (!document.hidden) setNow(nowSeconds())
+      window.clearTimeout(timer)
+      if (!period || document.hidden) return
+      setNow(nowSeconds())
+      timer = window.setTimeout(tick, period - (Date.now() % period) + 5)
     }
-    const timer = setInterval(tick, 1000)
+    tick()
     document.addEventListener('visibilitychange', tick)
     return () => {
-      clearInterval(timer)
+      window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [])
+  }, [period])
   return now
 }
 export function watchLive(
@@ -65,15 +69,23 @@ export function watchLive(
   void update()
 }
 
-export function useNetwork(now: number) {
+declare const __METRO_DIRECTORY__: Pick<Network, 'stations' | 'routes' | 'version' | 'published'>
+export function useNetwork(regional = false, loadingLocal = false) {
+  const now = useClock(regional ? 0 : 30000)
+  const local = !regional || loadingLocal
   const [net, setNet] = useState<Network>()
   const [error, setError] = useState('')
   const [offline, setOffline] = useState(() => navigator.onLine === false)
   const [live, setLive] = useState<Live>()
-  const [polling, setPolling] = useState<Polling>()
   const [attempt, retry] = useState(0)
+  const unavailable = useCallback(() => {
+    setOffline(true)
+    setLive(undefined)
+  }, [])
+  const refresh = useRef<((published: number) => void) | undefined>(undefined)
   useEffect(() => {
     const controller = new AbortController()
+    if (!local) return
     let stamp = 0
     let published = 0
     let loading = false
@@ -103,22 +115,28 @@ export function useNetwork(now: number) {
         loading = false
       }
     }
-    function unavailable() {
-      setOffline(true)
-      setLive(undefined)
-      setPolling(undefined)
-    }
     const { signal } = controller
     window.addEventListener('offline', unavailable, { signal })
     window.addEventListener('online', () => retry((n) => n + 1), { signal })
     void load()
+    refresh.current = (date) => {
+      published = Math.max(published, date)
+      if (published > stamp) void load()
+    }
+    return () => controller.abort()
+  }, [attempt, local])
+  useEffect(() => {
+    if (regional) {
+      setOffline(navigator.onLine === false)
+      setLive(undefined)
+      return
+    }
+    const controller = new AbortController()
     watchLive(
       (data) => {
         if (navigator.onLine === false) return unavailable()
-        published = Math.max(published, data.published)
-        if (published > stamp) void load()
+        refresh.current?.(data.published)
         if ('vehicles' in data) setLive(data)
-        setPolling(data.polling)
         setOffline(false)
       },
       unavailable,
@@ -127,10 +145,27 @@ export function useNetwork(now: number) {
     return () => {
       controller.abort()
     }
-  }, [attempt])
-  const minute = Math.floor(now / 30)
-  const timetable = useMemo(() => (net ? new Timetable(net, live, now) : undefined), [net, live, minute])
-  return { timetable, polling, offline, error, retry: () => retry((a) => a + 1) }
+  }, [attempt, regional])
+  const period = regional ? 0 : Math.floor(now / 30)
+  const timetable = useMemo(() => {
+    if (net) return new Timetable(net, live, nowSeconds())
+    if (regional)
+      return new Timetable(
+        { ...__METRO_DIRECTORY__, calendar: {}, platforms: {}, patterns: [], shapes: {}, trips: [] },
+        undefined,
+        now,
+      )
+  }, [net, live, period, regional])
+  return {
+    timetable,
+    offline,
+    error,
+    loaded: !!net,
+    retry: () => {
+      setError('')
+      retry((a) => a + 1)
+    },
+  }
 }
 export function readStored<T>(key: string, initial: T): T {
   try {

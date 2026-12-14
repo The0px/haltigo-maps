@@ -3,6 +3,8 @@ import { gunzipSync } from 'node:zlib'
 import { resolve, sep } from 'node:path'
 import { refresh, cachedNetwork, bundledNetwork } from './import'
 import { liveReply, liveService } from './live'
+import { NationalService } from './transit/service'
+import { acceptsGzip, BundleCache, compressedJson, riderLive } from './encoding'
 import { PushService } from './push'
 import { AndroidRelease } from './androidRelease'
 import { createMapbox } from './mapbox'
@@ -15,10 +17,10 @@ import { nowSeconds, today } from '../shared/time'
 import type { Network } from '../shared/types'
 
 const dist = resolve(import.meta.dir, '../dist')
-function prepare(bytes: Uint8Array) {
+function prepare(bytes: Uint8Array, remember: NationalService['remember']) {
   const raw = gunzipSync(bytes)
   const network = JSON.parse(raw.toString()) as Network
-  const live = liveService(network)
+  const live = liveService(network, undefined, remember)
   let current: Timetable | undefined
   let revision = ''
   async function timetable() {
@@ -32,16 +34,16 @@ function prepare(bytes: Uint8Array) {
   }
   return { bytes, raw, network, live, timetable }
 }
-async function loadNetwork() {
+async function loadNetwork(remember: NationalService['remember']) {
   for (const path of [cachedNetwork, bundledNetwork]) {
     try {
-      return prepare(await Bun.file(path).bytes())
+      return prepare(await Bun.file(path).bytes(), remember)
     } catch {
       continue
     }
   }
   await refresh()
-  return prepare(await Bun.file(cachedNetwork).bytes())
+  return prepare(await Bun.file(cachedNetwork).bytes(), remember)
 }
 
 const baseHeaders: Record<string, string> = {
@@ -61,10 +63,22 @@ export async function serve(port: number, dev = false) {
   const mapbox = createMapbox(Bun.env, access.publicOrigin)
   const plans = new AppleMaps(appleConfig(Bun.env, access.publicOrigin, access.legacyOrigin))
   const android = new AndroidRelease(resolve(import.meta.dir, '../.cache/android-version'))
-  let state = await loadNetwork()
+  const bundle = new BundleCache()
+  let state: ReturnType<typeof prepare>
+  const transit = new NationalService(
+    () => state.live(),
+    async (path, published) => {
+      await refresh(path, published)
+      const next = await loadNetwork(transit.remember)
+      if (next.network.published >= state.network.published) state = next
+    },
+  )
+  state = await loadNetwork(transit.remember)
+  const automatic = access.publicOrigin || Bun.env.HALTIGO_REFRESH === '1'
   let checking = false,
     lastCheck = 0
   async function sync() {
+    if (automatic) return transit.sync()
     const time = Date.now()
     if (checking || time - lastCheck < 60 * 60000) return
     checking = true
@@ -80,7 +94,7 @@ export async function serve(port: number, dev = false) {
         today(nowSeconds()) > Object.keys(state.network.calendar).at(-1)!
       ) {
         await refresh()
-        const newer = await loadNetwork()
+        const newer = await loadNetwork(transit.remember)
         if (newer.network.published >= state.network.published) state = newer
       }
     } catch {
@@ -90,6 +104,7 @@ export async function serve(port: number, dev = false) {
     }
   }
   void sync()
+  if (automatic) setInterval(() => void sync(), 600000).unref()
   let push: PushService | undefined
   try {
     const alerts = new PushService(
@@ -152,17 +167,10 @@ export async function serve(port: number, dev = false) {
             if (path === '/api/scenery' || path === '/api/foot') {
               const source = path === '/api/foot' ? 'foot' : 'scenery'
               const file = Bun.file(resolve(import.meta.dir, '../data/' + source + '.json.gz'))
-              return new Response(file, {
-                headers: {
-                  ...baseHeaders,
-                  'Content-Type': 'application/json',
-                  'Content-Encoding': 'gzip',
-                  'Cache-Control': 'private, max-age=86400',
-                },
-              })
+              return await bundle.dataset(req, file, baseHeaders)
             }
             if (path === '/api/network') {
-              const gzip = req.headers.get('accept-encoding')?.includes('gzip')
+              const gzip = acceptsGzip(req.headers.get('accept-encoding'))
               const r = new Response(gzip ? new Uint8Array(state.bytes) : state.raw, {
                 headers: {
                   ...baseHeaders,
@@ -175,7 +183,11 @@ export async function serve(port: number, dev = false) {
               return r
             }
             if (path === '/api/live')
-              return respond(liveReply(await state.live(), url.searchParams.get('revision')))
+              return await compressedJson(
+                req,
+                riderLive(liveReply(await state.live(), url.searchParams.get('revision'))),
+                baseHeaders,
+              )
           }
           if (req.method === 'POST' && req.headers.get('content-type')?.startsWith('application/json')) {
             if (access.publicOrigin) {
@@ -186,6 +198,18 @@ export async function serve(port: number, dev = false) {
             }
             const data = await req.json().catch(() => null)
             if (!data) throw new PublicError('Requête vide.')
+            if (path === '/api/transit') {
+              if (
+                access.publicOrigin &&
+                data.action === 'plan' &&
+                !budget.allows(
+                  '/api/transit/plan',
+                  req.headers.get('cf-connecting-ip') || server.requestIP(req)?.address || 'unknown',
+                )
+              )
+                return respond({ message: 'Trop de demandes. Réessaie dans une minute.' }, 429)
+              return await compressedJson(req, await transit.handle(data), baseHeaders)
+            }
             if (path === '/api/push') return respond(await push!.handle(data))
             if (path === '/api/passages') {
               const snapshot = state
@@ -226,17 +250,15 @@ export async function serve(port: number, dev = false) {
         const file = resolve(dist, path === '/' ? 'index.html' : '.' + path)
         if (!file.startsWith(dist + sep) || !(await Bun.file(file).exists()))
           return new Response('Introuvable', { status: 404 })
-        return new Response(Bun.file(file), {
-          headers: {
-            ...baseHeaders,
-            ...(path.endsWith('.webmanifest') ? { 'Content-Type': 'application/manifest+json' } : {}),
-            'Cache-Control': path.startsWith('/assets/')
-              ? 'private, max-age=31536000, immutable'
-              : 'private, no-cache',
-            'Content-Security-Policy':
-              "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://tiles.openfreemap.org https://api.mapbox.com https://events.mapbox.com; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
-            ...(path === '/plans.html' ? plansHeaders : {}),
-          },
+        return await bundle.serve(req, file, Bun.file(file), {
+          ...baseHeaders,
+          ...(path.endsWith('.webmanifest') ? { 'Content-Type': 'application/manifest+json' } : {}),
+          'Cache-Control': path.startsWith('/assets/')
+            ? 'private, max-age=31536000, immutable'
+            : 'private, no-cache',
+          'Content-Security-Policy':
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://tiles.openfreemap.org https://api.mapbox.com https://events.mapbox.com; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+          ...(path === '/plans.html' ? plansHeaders : {}),
         })
       } catch (error) {
         if (error instanceof PublicError) return respond({ message: error.message }, error.status)

@@ -40,7 +40,7 @@ class JourneyTest {
         n.correct(ride.from + 1, t)
         val frame = n.tick(t)
         val fix = gps(ride.from + 1)
-        val value = frame.toWeb(fix, "GPS", fix.time)
+        val value = frame.toWeb(fix, fix.time)
         assertEquals("RIDE", value.getString("stage"))
         assertEquals(ride.key, value.getJSONObject("ride").getString("key"))
         assertEquals(ride.from + 1, value.getInt("current"))
@@ -48,7 +48,7 @@ class JourneyTest {
         assertEquals(fix.point.lon, value.getJSONObject("fix").getJSONArray("coord").getDouble(0), 0.00001)
         assertFalse(value.has("before"))
         assertFalse(value.has("after"))
-        assertFalse(frame.toWeb(null, "", null).has("fix"))
+        assertFalse(frame.toWeb(null, null).has("fix"))
     }
 
     @Test fun serviceDayIncludesSummerTimeChange() {

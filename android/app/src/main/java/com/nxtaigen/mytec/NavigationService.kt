@@ -57,13 +57,36 @@ class NavigationService : Service() {
     var frame: Frame? = null
         private set
     val plan get() = navigation.plan
+    private var serviceLive: Live? = null
+    val currentLive: Live get() = serviceLive ?: repo.live
+    private var nextRequest = 0L
+    private var requesting = false
+    private fun refreshRun() {
+        val query = plan.transit
+        if (query == null) {
+            if (plan.rides.isNotEmpty()) repo.refresh()
+            return
+        }
+        if (requesting || SystemClock.elapsedRealtime() < nextRequest) return
+        requesting = true
+        repo.refreshRun(query, plan.rides.single()) { result ->
+            if (!closed && plan.transit == query) {
+                requesting = false
+                nextRequest = SystemClock.elapsedRealtime() + if (result == null) 45000L else 30000L
+                if (result != null) {
+                    serviceLive = result
+                    update()
+                }
+            }
+        }
+    }
     val fix get() = if (::sensors.isInitialized) sensors.fix else null
 
     private val timer = object : Runnable {
         override fun run() {
             if (closed) return
             sensors.check()
-            repo.refresh()
+            refreshRun()
             update()
             if (!closed) handler.postDelayed(this, 2500L)
         }
@@ -79,10 +102,12 @@ class NavigationService : Service() {
                 return START_NOT_STICKY
             }
             navigation = Navigation(plan, now())
+            serviceLive = plan.snapshot
+            nextRequest = SystemClock.elapsedRealtime() + 25000L
             if (TripSession.boarding) plan.rides.firstOrNull()?.let { navigation.correct(it.from, now()) }
             TripSession.boarding = false
             notifications = TripNotifications(this, session)
-            val first = navigation.tick(now(), live = repo.live)
+            val first = navigation.tick(now(), live = currentLive)
             frame = first
             try {
                 val notification = notifications.ongoing(first)
@@ -96,7 +121,7 @@ class NavigationService : Service() {
             TripSession.active = this
             sensors = PhoneSensors(this, refresh)
             sensors.start()
-            repo.observe(refresh)
+            if (plan.transit == null) repo.observe(refresh)
             prepareVoice()
             handler.post(timer)
             TripSession.emit()
@@ -109,22 +134,6 @@ class NavigationService : Service() {
         return START_NOT_STICKY
     }
 
-    fun diagnostics(): String {
-        if (!::sensors.isInitialized) return tr("Démarrage…")
-        val at = now()
-        val fix = sensors.fix
-        val gps = if (fix?.usable(at) == true) tr("Position ± {0} m", fix.accuracy.toInt()) else tr("Position en attente")
-        val activity = when {
-            !canDetect() -> tr("activité non autorisée")
-            sensors.movement.stepping(at) -> tr("marche détectée")
-            sensors.movement.inVehicle(at) -> tr("véhicule détecté")
-            sensors.activityReady -> tr("activité en écoute")
-            else -> tr("activité indisponible")
-        }
-        return listOfNotNull(gps, activity, if (sensors.accelerometer) tr("accéléromètre") else null,
-            if (sensors.steps) tr("pas") else null).joinToString(" · ")
-    }
-
     private fun update() {
         if (closed || !::sensors.isInitialized) return
         val at = now()
@@ -132,7 +141,7 @@ class NavigationService : Service() {
             finishJourney()
             return
         }
-        val value = navigation.tick(at, sensors.fix, sensors.movement, repo.live)
+        val value = navigation.tick(at, sensors.fix, sensors.movement, currentLive)
         val old = frame
         frame = value
         notifications.update(value)
@@ -194,7 +203,7 @@ class NavigationService : Service() {
     fun confirm() { navigation.confirm(now()); update() }
     fun correct(index: Int) { navigation.correct(index, now()); update() }
     fun changeDeparture(replacement: Ride): Boolean {
-        if (!navigation.changeDeparture(replacement, now(), repo.live)) return false
+        if (plan.transit != null || !navigation.changeDeparture(replacement, now(), currentLive)) return false
         update()
         return true
     }

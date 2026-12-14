@@ -18,7 +18,7 @@ class Timing(
     val disrupted get() = cancelled || ride.from in skipped || ride.to in skipped
 }
 
-class Live(data: JSONObject? = null) {
+class Live(data: JSONObject? = null, private val transit: TransitReading? = null) {
     private val vehicles = data?.optJSONObject("vehicles")
     private val updates = data?.optJSONObject("updates")
     private val alerts = data?.optJSONObject("alerts")
@@ -46,6 +46,9 @@ class Live(data: JSONObject? = null) {
         }
 
     fun notice(ride: Ride, at: Long): String? {
+        if (transit != null) return transit.notice?.takeIf {
+            ride.key == transit.timing.ride.key && at - transit.noticeTime in -45L..1800L
+        }
         if (!alerts.fresh(at, 1800)) return null
         return notices.firstOrNull { a ->
             a.applies(ride) && (ride.line in a.optJSONArray("lines")?.strings().orEmpty() ||
@@ -61,6 +64,9 @@ class Live(data: JSONObject? = null) {
     }
 
     fun vehicle(ride: Ride, at: Long): Vehicle? {
+        if (transit != null) return transit.vehicle?.takeIf {
+            ride.key == transit.timing.ride.key && at - it.time in -8L..35L
+        }
         if (!vehicles.fresh(at, 90)) return null
         val row = positions[ride.trip.id].orEmpty().filter {
             it.matches(ride.date, at) && it.optString("line") == ride.line &&
@@ -75,6 +81,9 @@ class Live(data: JSONObject? = null) {
     }
 
     fun timing(ride: Ride, at: Long): Timing {
+        if (transit != null) return transit.timing.takeIf {
+            it.ride.key == ride.key && at - transit.updated in -45L..300L
+        } ?: Timing(ride)
         val cancelled = alerts.fresh(at, 1800) && cancellations[ride.trip.id].orEmpty()
             .any { (ref, alert) -> ref.matches(ride.date, at) && alert.applies(ride) }
         val update = if (updates.fresh(at, 600)) changes[ride.trip.id]?.firstOrNull {

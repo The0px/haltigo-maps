@@ -3,6 +3,8 @@ import { offlineFiles } from './client/offlineFiles'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { resolve } from 'node:path'
+import type { Network } from './shared/types'
+import { gunzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 
@@ -12,7 +14,7 @@ function offlineShell(): import('vite').Plugin {
   return {
     name: 'haltigo-offline-shell',
     apply: 'build',
-    writeBundle({ dir }) {
+    writeBundle({ dir }, bundle) {
       if (!dir) return
       const assets = readdirSync(resolve(dir, 'assets'))
         .sort()
@@ -60,25 +62,50 @@ function offlineShell(): import('vite').Plugin {
         ...manifests,
         ...assets,
       ]
+      // Pin the entry point, map and their static dependencies. Heavy local
+      // layers, the cab and search workers can be cached lazily or on request.
+      const essential = new Set(
+        files.filter((file) => !file.startsWith('/assets/') || /\.(css|woff2)$/.test(file)),
+      )
+      function addChunk(key: string) {
+        const path = '/' + key
+        if (essential.has(path) || !files.includes(path)) return
+        essential.add(path)
+        const chunk = bundle[key]
+        if (chunk?.type === 'chunk') for (const dep of chunk.imports) addChunk(dep)
+      }
+      addChunk(entry.slice(1))
+      for (const path of assets)
+        if (/^\/assets\/(MetroMap|localSdk|maplibre-gl-worker)-/.test(path)) addChunk(path.slice(1))
+      const core = [...essential].sort()
       const worker = read('alerts.js')
       const hash = createHash('sha256')
         .update(worker)
         .update(html)
-        .update(JSON.stringify({ files, offlineFiles, recovery }))
+        .update(JSON.stringify({ files, core, offlineFiles, recovery }))
       for (const path of files)
         if (!path.startsWith('/assets/')) hash.update(readFileSync(resolve(dir, path.slice(1))))
       const version = hash.digest('hex').slice(0, 20)
       writeFileSync(
         resolve(dir, 'alerts.js'),
         'self.__HALTIGO = ' +
-          JSON.stringify({ version, entry, files, offlineFiles, recovery }) +
+          JSON.stringify({ version, entry, files, core, offlineFiles, recovery }) +
           '\n' +
           worker,
       )
     },
   }
 }
+// The national entry point only needs local stop names for the shared
+// preferences. Keep >1 MB of parsed Charleroi trip rows out of its startup.
+function metroDirectory() {
+  const { stations, routes, published, version } = JSON.parse(
+    gunzipSync(readFileSync(resolve('data/metro.json.gz'))).toString(),
+  ) as Network
+  return JSON.stringify({ stations, routes, published, version })
+}
 export default defineConfig({
+  define: { __METRO_DIRECTORY__: metroDirectory() },
   root: 'client',
   appType: 'mpa',
   publicDir: 'public',

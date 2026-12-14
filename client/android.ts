@@ -7,6 +7,7 @@ import type { Fix, Progress } from '../shared/tracking'
 import type { Walk } from '../shared/types'
 import { walkCourse } from '../shared/walking'
 import type { Preferences } from './preferences'
+import type { Operator, TripResult } from '../shared/transit'
 
 type NativeChannel = {
   postMessage: (message: string) => void
@@ -25,7 +26,6 @@ export type NativeTrip = {
   label: string
   action?: string
   warning?: string
-  diagnostics: string
   progress: number
   eta?: number
   arrival?: number
@@ -35,7 +35,15 @@ export type NativeTrip = {
   measured?: number
   away?: boolean
   fix?: Fix
-  ride?: { trip: string; date: string; from: number; to: number; line: string; key: string }
+  ride?: {
+    operator?: Operator
+    trip: string
+    date: string
+    from: number
+    to: number
+    line: string
+    key: string
+  }
 }
 export type NativeUpdate = {
   phase: 'IDLE' | 'CHECKING' | 'DOWNLOADING' | 'VERIFYING' | 'READY'
@@ -56,6 +64,7 @@ type NativeState = {
   notify: boolean
   promotion: string
   tracking: boolean
+  starting?: boolean
   trip?: NativeTrip
 }
 type Command =
@@ -74,6 +83,7 @@ type Command =
         | 'stop'
         | 'undo'
     }
+  | ReturnType<typeof transitCommand>
   | { type: 'language'; setting: LanguageSetting }
   | { type: 'plans'; station: string; line?: string }
   | { type: 'wake'; enabled: boolean }
@@ -191,6 +201,30 @@ export function androidJourney(
     : JSON.stringify(plan, (key, value) => (key === 'labels' ? undefined : value))
 }
 
+// No shape, origin address, location fix or notification text is sent across
+// the bridge. The Android service resolves this public segment independently.
+export function transitCommand(
+  trip: TripResult,
+  from: number,
+  to: number,
+  settings: Pick<Preferences, 'voice' | 'sensors' | 'alertMode'>,
+  aboard: boolean,
+) {
+  return {
+    type: 'transit.v1' as const,
+    operator: trip.line.operator,
+    ref: trip.ref,
+    day: trip.day,
+    from,
+    to,
+    start: trip.calls[from].stop.id,
+    end: trip.calls[to].stop.id,
+    aboard,
+    voice: settings.voice,
+    sensors: settings.sensors,
+    stops: settings.alertMode === 'all',
+  }
+}
 export function trackAndroid(request: AndroidRequest, settings: Preferences, aboard = false) {
   if (!isAndroid()) return false
   return transmit(
@@ -209,7 +243,7 @@ export function changeDeparture(ride: Ride) {
 
 export function activeRide(tt: Timetable, trip?: NativeTrip): Ride | undefined {
   const ref = trip?.ride
-  if (!ref) return
+  if (!ref || ref.operator) return
   const run = tt
     .day(ref.date)
     .find((r) => r.key === ref.key && r.line === ref.line && r.trip.id === ref.trip)

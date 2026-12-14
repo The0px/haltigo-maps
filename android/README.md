@@ -10,6 +10,12 @@ The normal `ACCESS_NETWORK_STATE` permission lets Haltigo Maps tell its main Web
 
 Open the signed [Haltigo Maps release](https://github.com/The0px/haltigo-maps/releases/latest) once on top of the installed app. Keep the application ID `com.nxtaigen.mytec`, signing certificate and monotonic version codes. The 0.1.7 downloader rejects the extra redirect GitHub adds after a repository rename. Version 0.2.0 and later use the new release path. The first run transfers the allowlisted preferences, favorites and usage counters between WebView origins inside the APK. No remote page participates in the transfer.
 
+## National transport
+
+The home screen uses the shared `client/transit/` UI. The signed app keeps the detailed Charleroi experience offline. The four larger timetables are indexed on the server. An explicit favorite can keep one day of planned departures on the device. Open a course to see the route, stop sequence and available updates. When transferring, select the next course and start tracking it separately.
+
+`Frontend.kt` permits same-origin queries to `/api/transit`. The app accepts an operator, a published trip reference, a Brussels date and the intended stop range from the UI. `Transit.kt` checks the schedule and sequence against the server response before starting the foreground service. The service refreshes only the changes for that trip and uses phone sensors locally. Never accept arbitrary endpoint URLs or replacement geometry from a bridge message. Distinguish a recent TEC position from a timetable estimate. Missing or stale data must not turn into a live fix.
+
 ## Languages
 
 In **Settings → Trips → Language**, choose the device setting, French, Dutch or German. Android 13 and later also expose the setting in system preferences. `shared/messages.ts` and `android/scripts/translations.ts` are compiled into the offline catalogue. The foreground service and the WebView share the same preference. Station names stay as published. Speech synthesis depends on an installed voice in the selected language. After an upgrade, verify the default line, an existing favorite, in-app language switching and an offline relaunch.
@@ -59,6 +65,10 @@ The protected environment `mytec-android` is restricted to the main branch. Its 
 The final job has only `id-token: write`. After publication it sends a short-lived, version-bound [GitHub OIDC assertion](https://docs.github.com/en/actions/reference/security/oidc) to Haltigo Maps. The server verifies GitHub's signature, issuer, audience, public repository visibility and ID, workflow, branch and event. Only the monotonic version number is stored on the persistent data volume. A failed announcement can be retried by re-running that job. The APK stays on GitHub.
 
 ## Verification on a physical phone
+
+Start with the national map. Switch between FR, NL and DE. Open a favorite on a poor connection. For each of the four operators, select a current run, start tracking for a subset of its stops, lock the screen, verify the live notification and stop tracking. Check boarding confirmation, station changes, loss of data and notification language. Verify that a cancelled or expired departure cannot start a new ride.
+
+Open **Métro de Charleroi** for these checks.
 
 The JUnit suites replay synthetic positions, sensor windows and public stations. They do not verify device permissions, real GPS accuracy, actual Google Play services responses, sleep behavior or OEM interfaces.
 

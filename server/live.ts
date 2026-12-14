@@ -20,7 +20,7 @@ type Descriptor = {
 }
 type When = { time?: Numeric; delay?: number }
 type Translation = { translation?: { text: string; language?: string }[] }
-type Entity = {
+export type Entity = {
   id: string
   vehicle?: {
     timestamp?: Numeric
@@ -57,16 +57,16 @@ type Entity = {
     effect?: number
   }
 }
-interface Payload {
+export interface Payload {
   header: { timestamp: Numeric }
   entity: Entity[]
 }
-function numberValue(value?: Numeric) {
+export function numberValue(value?: Numeric) {
   if (value == null) return undefined
   const num = typeof value === 'object' ? (value.low >>> 0) + value.high * 4294967296 : Number(value)
   return Number.isFinite(num) ? num : undefined
 }
-const translated = (value: Translation | undefined, code: string) =>
+export const translated = (value: Translation | undefined, code: string) =>
   value?.translation?.find((v) => v.language?.toLowerCase().split(/[-_]/)[0] === code)?.text
 const translate = (t?: Translation) => translated(t, 'fr') || t?.translation?.[0]?.text || ''
 const date = (d?: string) => (d ? isoDay(d) : undefined)
@@ -228,6 +228,7 @@ function feed<T>(
   resource: Parameters<typeof tec.request>[0],
   decode: (payload: Payload) => T[],
   interval: 'positions' | 'updates' | 'alerts',
+  observe?: Observer,
 ) {
   let last: Feed<T> = { timestamp: 0, items: [] }
   let etag: string | undefined
@@ -253,13 +254,15 @@ function feed<T>(
           error: r.status === 429 ? 'quota' : [401, 403].includes(r.status) ? 'access' : 'network',
         })
       }
-      const payload = (await r.json()) as Payload
+      const bytes = observe ? await r.bytes() : undefined
+      const payload = (bytes ? JSON.parse(new TextDecoder().decode(bytes)) : await r.json()) as Payload
       const timestamp = numberValue(payload.header.timestamp)
       if (!timestamp || timestamp < last.timestamp || !Array.isArray(payload.entity))
         throw new Error('Données GTFS-RT invalides')
       const tag = r.headers.get('etag') ?? undefined
       if (timestamp !== last.timestamp || tag !== etag || last.error) {
         last = { timestamp, items: decode(payload) }
+        if (bytes) observe?.(interval, bytes)
         etag = tag
       }
     } catch {
@@ -279,11 +282,12 @@ function feed<T>(
   return { read, due }
 }
 
-export function liveService(network: Network, source = tec) {
+type Observer = (kind: 'positions' | 'updates' | 'alerts', value: Uint8Array) => void
+export function liveService(network: Network, source = tec, observe?: Observer) {
   const decoder = createDecoder(network)
-  const positions = feed(source, 'vehicle-position', decoder.vehicles, 'positions')
-  const trips = feed(source, 'trip-update', decoder.updates, 'updates')
-  const alerts = feed(source, 'alert', decoder.alerts, 'alerts')
+  const positions = feed(source, 'vehicle-position', decoder.vehicles, 'positions', observe)
+  const trips = feed(source, 'trip-update', decoder.updates, 'updates', observe)
+  const alerts = feed(source, 'alert', decoder.alerts, 'alerts', observe)
   let previous: Live | undefined
   let revision = ''
   return async (): Promise<Live & LiveStatus> => {

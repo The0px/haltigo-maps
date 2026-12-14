@@ -64,7 +64,6 @@ describe('retour du suivi Android vers la carte', () => {
     index: ride.from.index + 1,
     current: ride.from.index + 1,
     measured: morning,
-    diagnostics: '',
     eta: ride.to.arrival,
     ride: {
       trip: ride.run.trip.id,

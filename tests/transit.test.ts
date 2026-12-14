@@ -1,0 +1,598 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createElement } from 'react'
+import { buildFeed, stopLabel } from '../server/transit/import'
+import { Belgium, Schedule, station } from '../server/transit/network'
+import {
+  searchNetwork,
+  timetable,
+  lineView,
+  viewTrip,
+  tripProgress,
+  area,
+} from '../server/transit/explore'
+import { connections } from '../server/transit/router'
+import { RealtimeFeed, callTime } from '../server/transit/realtime'
+import { networksFor, parseQuery } from '../server/transit/query'
+import { trainGeometry } from '../server/transit/railway'
+import { nowSeconds, localTime, plusDay } from '../shared/time'
+import { setLanguage } from '../shared/i18n'
+import {
+  applyProgress,
+  displayedCoord,
+  movingService,
+  serviceProgress,
+  type Operator,
+  type TransitRequests,
+} from '../shared/transit'
+import { TransportStop, ServiceStatus, minuteDifference } from '../client/transit/common'
+import { saveStop, savedDepartures } from '../client/transit/favorites'
+import { transitCommand } from '../client/android'
+import { boardingOptions, followingOnDevice } from '../client/transit/TransitTracking'
+import { distance } from '../shared/geo'
+
+const root = mkdtempSync(join(tmpdir(), 'haltigo-transit-'))
+const day = '2026-12-14'
+const at = (hhmm: string) => localTime(day, hhmm)
+const now = at('07:51')
+const systems: Schedule[] = []
+let net: Belgium
+const spec: Record<Operator, string> = {
+  tec: 'bus,3,A1,CHARLEROI Airport - Gare Centrale,FFCC00',
+  sncb: 'rail,2,IC,Charleroi-Central -- Bruxelles-Midi,0068A6',
+  stib: 'metro,1,6,GARE DU MIDI - ARTS-LOI,17459C',
+  delijn: 'tram,0,T2,Gent Sint-Pietersstation - Korenmarkt,FFF000',
+}
+const stops: Record<Operator, string> = {
+  tec: 'A,CHARLEROI Airport,4.459,50.460,,\nB,CHARLEROI Gare Centrale - Quai 02 (M),4.4380,50.406,,02 (M)',
+  sncb: 'A,Charleroi-Central,4.4381,50.406,,\nB,Bruxelles-Midi,4.3367,50.8355,MIDI,2\nC,Bruxelles-Midi,4.3368,50.8355,MIDI,5',
+  stib: '0012,Gare du Midi,4.337,50.8355,,\n0013,Porte de Hal,4.343,50.833,,\n0014,Arts-Loi,4.369,50.845,,',
+  delijn: 'A,Gent Sint-Pietersstation perron 3,3.71,51.036,,3\nB,Korenmarkt,3.721,51.055,,',
+}
+const calls: Record<Operator, string> = {
+  tec: 'first,1,A,08:00:00\nfirst,3,B,08:11:00',
+  sncb: 'first,3,B,09:10:00\nlater,1,A,08:50:00\nfirst,1,A,08:20:00\nlater,3,B,09:40:00',
+  stib: 'first,1,0012,09:18:00\nfirst,3,0013,09:20:00\nfirst,4,0014,09:30:00',
+  delijn: 'first,1,A,25:10:00\nfirst,3,B,25:20:00',
+}
+function archive(id: Operator) {
+  const route = spec[id].split(',')[0]
+  const data: Record<string, string> = {
+    routes: 'route_id,route_type,route_short_name,route_long_name,route_color\n' + spec[id],
+    stops: 'stop_id,stop_name,stop_lon,stop_lat,parent_station,platform_code\n' + stops[id],
+    trips:
+      'route_id,service_id,trip_id,trip_headsign,shape_id,trip_short_name\n' +
+      route +
+      ',work,first,,shape,123' +
+      (id === 'sncb' ? '\nrail,work,later,,shape,456' : ''),
+    stop_times: 'trip_id,stop_sequence,stop_id,departure_time\n' + calls[id],
+    calendar:
+      'service_id,start_date,end_date,monday,tuesday,wednesday,thursday,friday,saturday,sunday\nwork,20261214,20261216,1,1,0,0,0,0,0',
+    calendar_dates: 'service_id,date,exception_type\nwork,20261215,2\nwork,20261216,1',
+    translations:
+      'table_name,field_name,field_value,language,translation\nstops,stop_name,Bruxelles-Midi,nl,Brussel-Zuid\nstops,stop_name,Bruxelles-Midi,de,Brüssel-Süd\nroutes,route_long_name,GARE DU MIDI - ARTS-LOI,nl,ZUIDSTATION - KUNST-WET',
+  }
+  if (id === 'stib')
+    data.shapes =
+      'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nshape,50.833,4.343,2\nother,50.9,4.35,1\nshape,50.845,4.369,4\nshape,50.8355,4.337,1\nshape,50.838,4.351,3'
+  return data
+}
+function stream(data: Record<string, string>) {
+  return (member: string) =>
+    member in data
+      ? (async function* () {
+          const bytes = new TextEncoder().encode('\uFEFF' + data[member].replaceAll('\n', '\r\n'))
+          for (let i = 0; i < bytes.length; i += 7) yield bytes.subarray(i, i + 7)
+        })()
+      : undefined
+}
+function feed(id: Operator) {
+  return systems.find((s) => s.id === id)!
+}
+function rt(id: Operator, time = now) {
+  return new RealtimeFeed(feed(id), undefined, () => time)
+}
+const path = (id: Operator) => join(root, id + '.sqlite')
+beforeAll(async () => {
+  for (const id of Object.keys(spec) as Operator[]) {
+    const summary = await buildFeed(id, stream(archive(id)), now, path(id))
+    expect(summary.lines).toBe(1)
+    expect(summary.first).toBe(day)
+    systems.push(new Schedule(id, path(id)))
+  }
+  net = new Belgium(systems)
+})
+afterAll(() => {
+  for (const n of systems) n.close()
+  rmSync(root, { recursive: true, force: true })
+})
+
+describe('Horaires belges', () => {
+  test('groupe les quais, les traductions et les arrêts publiés, sans confondre les identifiants', () => {
+    expect(stopLabel('CHARLEROI Gare Centrale - Quai 04 (M)')).toBe('CHARLEROI Gare Centrale')
+    expect(stopLabel('Gent Sint-Pietersstation perron 3')).toBe('Gent Sint-Pietersstation')
+    expect(feed('sncb').nodes.length).toBe(2)
+    expect(searchNetwork(net, { query: 'Brussel Zuid' }, 'fr').stops[0].name).toBe('Bruxelles-Midi')
+    expect(searchNetwork(net, { query: 'Bruxelles-Midi' }, 'de').stops[0].name).toBe('Brüssel-Süd')
+    expect(searchNetwork(net, { query: 'Bruxelles-Midi', mode: 'bus' }, 'de').stops).toHaveLength(0)
+    expect(searchNetwork(net, { query: 'A1' }, 'fr').lines[0].operator).toBe('tec')
+    expect(searchNetwork(net, { query: '6' }, 'nl').lines[0].title).toBe('ZUIDSTATION - KUNST-WET')
+    expect(searchNetwork(net, { query: 'T2', mode: 'tram' }, 'nl').lines[0].operator).toBe('delijn')
+    expect(net.stops.get('sncb:A')!.agency).not.toBe(net.stops.get('tec:A')!.agency)
+  })
+  test('conserve le dernier horaire complet si une mise à jour est invalide', async () => {
+    await expect(
+      buildFeed(
+        'tec',
+        stream({ ...archive('tec'), stop_times: 'trip_id,stop_id\nfirst' }),
+        now + 1,
+        path('tec'),
+      ),
+    ).rejects.toThrow()
+    const saved = new Schedule('tec', path('tec'))
+    expect(saved.book.source.published).toBe(now)
+    saved.close()
+  })
+  test('applique les jours ajoutés, retirés et les trajets après minuit', () => {
+    const n = feed('delijn').nodes[0]
+    const board = timetable(net, n, { stop: n.stop.id, at: localTime(plusDay(day), '00:15') }, 'nl')
+    expect(board.departures[0].departure).toBe(localTime(plusDay(day), '01:10'))
+    expect(board.departures[0].day).toBe(day)
+    expect(n.agency.find('first', plusDay(day))).toBeUndefined()
+    expect(n.agency.find('first', plusDay(day, 2))).toBeDefined()
+  })
+  test('respecte les séquences discontinues et les points de forme en désordre', () => {
+    const p = lineView(feed('stib').routes[0], now, 'nl').variants[0]
+    expect(p.path).toEqual([
+      [4.337, 50.8355],
+      [4.343, 50.833],
+      [4.351, 50.838],
+      [4.369, 50.845],
+    ])
+    expect(p.schematic).toBeFalse()
+    const t = viewTrip(feed('stib').find('first', day)!, 'fr', now)
+    expect(serviceProgress(t, now)?.waiting).toBeTrue()
+    expect(serviceProgress(t, at('09:20'))?.index).toBe(1)
+    expect(serviceProgress(t, at('09:20'))?.atStop).toBeTrue()
+    expect(serviceProgress(t, at('09:24'))?.coord[0]).toBeGreaterThan(4.343)
+    expect(serviceProgress(t, at('09:31'))?.done).toBeTrue()
+  })
+  test('actualise le quai sans recharger la carte ni conserver une position disparue', () => {
+    const base = viewTrip(feed('sncb').find('first', day)!, 'fr', now)
+    const old = { ...base, vehicle: { source: 'gps' as const, time: now, coord: base.path[0] } }
+    const change = tripProgress(base)
+    change.calls[0].platform = '8'
+    change.calls[0].plannedPlatform = '5'
+    expect('path' in change).toBeFalse()
+    const next = applyProgress(old, JSON.parse(JSON.stringify(change)))!
+    expect(next.path).toBe(base.path)
+    expect(next.calls[0].stop).toBe(base.calls[0].stop)
+    expect(next.calls[0].platform).toBe('8')
+    expect(next.vehicle).toBeUndefined()
+    expect(applyProgress(old, { ...change, day: plusDay(day) })).toBeUndefined()
+    change.calls[1].stop.id = 'another'
+    expect(applyProgress(old, change)).toBeUndefined()
+  })
+  test('anime les estimations entre les mises à jour et respecte les arrêts non desservis', () => {
+    const trip = viewTrip(feed('stib').find('first', day)!, 'fr', now)
+    const start = at('09:19')
+    const vehicle = movingService(trip, start)!
+    expect(vehicle.source).toBe('planned')
+    expect(displayedCoord(vehicle, start + 10)![0]).toBeGreaterThan(vehicle.coord[0])
+    expect(displayedCoord(vehicle, start + 46)).toBeUndefined()
+    trip.calls[1].status = 'skipped'
+    const progress = serviceProgress(trip, start)!
+    expect(progress.index).toBe(2)
+    expect(progress.coord[0]).toBeLessThan(vehicle.coord[0])
+    expect(progress.atStop).toBeFalse()
+    trip.calls[0].status = 'skipped'
+    expect(movingService(trip, start)).toBeUndefined()
+    trip.calls[0].status = 'planned'
+    trip.vehicle = { time: start, source: 'gps', coord: vehicle.coord }
+    const gps = movingService(trip, start)!
+    expect(gps.samples).toBeUndefined()
+    expect(displayedCoord(gps, start + 10)).toEqual(gps.coord)
+    expect(displayedCoord(gps, start + 36)).toBeUndefined()
+    expect(movingService(trip, start + 36)!.source).toBe('planned')
+  })
+  test('limite le suivi Android à la course et aux deux arrêts choisis', () => {
+    const trip = viewTrip(feed('stib').find('first', day)!, 'fr', now)
+    const { from, to } = boardingOptions(trip, at('09:17'), { start: 0, end: 1 })
+    const message = transitCommand(
+      trip,
+      from,
+      to,
+      { voice: true, sensors: false, alertMode: 'all' },
+      false,
+    )
+    expect(message).toEqual({
+      type: 'transit.v1',
+      ref: 'first',
+      operator: 'stib',
+      day,
+      from: 0,
+      to: 1,
+      start: 'stib:0012',
+      end: 'stib:0013',
+      voice: true,
+      sensors: false,
+      stops: true,
+      aboard: false,
+    })
+    const ride = {
+      operator: 'stib' as const,
+      from,
+      to,
+      trip: 'first',
+      date: day,
+      key: 'first',
+      line: '6',
+    }
+    const state = {
+      ride,
+      stage: 'RIDE' as const,
+      source: 'PHONE' as const,
+      label: '',
+      title: '',
+      detail: '',
+      progress: 12,
+    }
+    expect(followingOnDevice(trip, state)).toEqual(ride)
+    expect(followingOnDevice(trip, { ...state, ride: { ...ride, date: plusDay(day) } })).toBeUndefined()
+    expect(followingOnDevice(trip, { ...state, ride: { ...ride, operator: 'tec' } })).toBeUndefined()
+    expect(boardingOptions(trip, at('11:00'), {}).from).toBe(-1)
+    trip.calls[1].alight = false
+    expect(boardingOptions(trip, at('09:16'), { start: 0, end: 1 }).to).toBe(2)
+  })
+  test('suit les voies Infrabel, sans saut vers une autre branche à Bruxelles', () => {
+    const stops: [[number, number], [number, number], [number, number]] = [
+      [4.3367, 50.8355],
+      [4.3572, 50.8455],
+      [4.3607, 50.8524],
+    ]
+    const { path, offsets, schematic } = trainGeometry(stops)
+    expect(schematic).toBeFalse()
+    expect(path.length).toBeGreaterThan(5)
+    expect(offsets.length).toBe(stops.length)
+    for (const [i, s] of stops.entries()) expect(distance(s, path[offsets[i]])).toBeLessThan(160)
+    const length = path.reduce((d, p, i) => (i ? d + distance(p, path[i - 1]) : 0), 0)
+    expect(length).toBeLessThan(3500)
+    expect(trainGeometry([stops[0], [5.67, 51.81]]).schematic).toBeTrue()
+  })
+})
+
+const request: TransitRequests['plan'][0] = {
+  from: { stop: 'tec:A' },
+  to: { stop: 'stib:0014' },
+  speed: 1.32,
+  at: now,
+  margin: 60,
+  arriveBy: false,
+}
+describe('Correspondances et suivi', () => {
+  test('enchaîne bus, IC et métro en tenant compte des deux transferts dans les deux sens', () => {
+    for (const arriveBy of [false, true]) {
+      const j = connections(net, { ...request, arriveBy, at: arriveBy ? at('09:31') : now }, 'fr', now)
+        .journeys[0]
+      expect(j.legs.map((l) => l.line.mode)).toEqual(['bus', 'train', 'metro'])
+      expect(j.legs.map((l) => l.line.operator)).toEqual(['tec', 'sncb', 'stib'])
+      expect(j.legs.map((l) => l.walk > 0)).toEqual([false, true, true])
+      expect(j.departure).toBe(at('08:00'))
+      expect(j.arrival).toBe(at('09:30'))
+      expect(j.legs[1].number).toBe('123')
+    }
+    expect(connections(net, { ...request, operator: 'sncb' }, 'fr', now).journeys).toHaveLength(0)
+    expect(connections(net, { ...request, margin: 600 }, 'fr', now).journeys).toHaveLength(0)
+  })
+  test('compte la dernière marche avant de proposer une arrivée et refuse les départs déjà passés', () => {
+    const plan: TransitRequests['plan'][0] = {
+      ...request,
+      to: { coord: [4.371, 50.845] },
+      arriveBy: true,
+      at: at('09:31'),
+    }
+    expect(connections(net, plan, 'fr', now).journeys).toHaveLength(0)
+    const choice = connections(net, { ...plan, at: at('09:40') }, 'fr', now).journeys[0]
+    expect(choice.arrival).toBe(at('09:30') + choice.walk)
+    expect(choice.walk).toBeGreaterThan(60)
+    expect(connections(net, { ...plan, at: at('09:40') }, 'fr', at('08:01')).journeys).toHaveLength(0)
+  })
+  test('respecte le mode et la ligne imposés', () => {
+    const direct = { ...request, from: { stop: 'sncb:A' }, to: { stop: 'sncb:MIDI' }, line: 'sncb:rail' }
+    const found = connections(net, direct, 'nl', now).journeys
+    expect(found.length).toBe(2)
+    expect(found[0].legs[0].destination).toBe('Brussel-Zuid')
+    expect(found[0].legs[0].line.title).toBe('Charleroi-Central – Brussel-Zuid')
+    expect(connections(net, { ...direct, mode: 'bus' }, 'nl', now).journeys).toHaveLength(0)
+  })
+  test('ne confond pas une suppression d’un autre jour avec le retard et le changement de voie actuels', () => {
+    let t = now
+    const agency = feed('sncb')
+    const live = new RealtimeFeed(agency, undefined, () => t)
+    const run = agency.find('first', day)!
+    live.gtfs('updates', {
+      header: { timestamp: now },
+      entity: [
+        {
+          id: 'today',
+          tripUpdate: {
+            trip: { tripId: 'first', startDate: '20261214' },
+            stopTimeUpdate: [{ stopSequence: 3, stopId: 'C', arrival: { delay: 120 } }],
+          },
+        },
+        {
+          id: 'later',
+          tripUpdate: { trip: { tripId: 'first', startDate: '20261216', scheduleRelationship: 3 } },
+        },
+      ],
+    })
+    const changed = callTime(run, 1)
+    expect(changed).toMatchObject({
+      platform: '5',
+      plannedPlatform: '2',
+      status: 'updated',
+      arrival: at('09:12'),
+    })
+    expect(callTime(agency.find('first', plusDay(day, 2))!, 1).status).toBe('cancelled')
+    live.gtfs('updates', { header: { timestamp: now - 5 }, entity: [] })
+    expect(callTime(run, 1).status).toBe('updated')
+    t += 310
+    expect(callTime(run, 1).status).toBe('planned')
+    expect(callTime(run, 1).platform).toBe('2')
+    rt('sncb')
+  })
+  test('rattache une annulation annoncée par le TEC au seul voyage concerné', () => {
+    let t = now
+    const a = feed('tec'),
+      live = new RealtimeFeed(a, undefined, () => t)
+    const next = plusDay(day, 2)
+    const cancel = {
+      effect: 1,
+      informedEntity: [
+        { routeId: 'bus', trip: { tripId: 'first', startDate: '20261214', scheduleRelationship: 3 } },
+      ],
+      headerText: { translation: [{ text: 'Annulations', language: 'fr' }] },
+    }
+    const only = {
+      from: { stop: 'tec:A' },
+      to: { stop: 'tec:B' },
+      operator: 'tec' as const,
+      speed: 1.32,
+      at: now,
+      margin: 60,
+      arriveBy: false,
+    }
+    expect(connections(net, only, 'fr', now).journeys.length).toBeGreaterThan(0)
+    live.gtfs('alerts', { header: { timestamp: t }, entity: [{ id: 'one', alert: cancel }] })
+    const n = net.stops.get('tec:A')!
+    const board = timetable(net, n, { stop: n.stop.id, at: now }, 'fr')
+    expect(board.departures[0].status).toBe('cancelled')
+    expect(board.alerts).toHaveLength(0)
+    expect(serviceProgress(viewTrip(a.find('first', day)!, 'fr', now), now)).toBeUndefined()
+    expect(callTime(a.find('first', next)!, 0).status).toBe('planned')
+    expect(connections(net, only, 'fr', now).journeys).toHaveLength(0)
+    t += 1801
+    expect(callTime(a.find('first', day)!, 0).status).toBe('planned')
+    live.gtfs('alerts', {
+      header: { timestamp: t },
+      entity: [{ id: 'out', alert: { ...cancel, activePeriod: [{ start: t + 100, end: t + 400 }] } }],
+    })
+    expect(callTime(a.find('first', day)!, 0).status).toBe('planned')
+    rt('tec')
+  })
+  test('les départs supprimés restent lisibles sur le tableau mais ne sont jamais proposés', () => {
+    const live = rt('sncb')
+    live.gtfs('updates', {
+      header: { timestamp: now },
+      entity: [
+        {
+          id: 'cancel',
+          tripUpdate: { trip: { tripId: 'first', startDate: '20261214', scheduleRelationship: 3 } },
+        },
+      ],
+    })
+    const n = net.stops.get('sncb:A')!
+    const t = timetable(net, n, { stop: n.stop.id, at: now }, 'fr')
+    expect(t.departures[0].status).toBe('cancelled')
+    expect(t.departures[0].board).toBeFalse()
+    expect(connections(net, request, 'fr', now).journeys).toHaveLength(0)
+    expect(serviceProgress(viewTrip(n.agency.find('first', day)!, 'fr', now), now)).toBeUndefined()
+    rt('sncb')
+  })
+  test('les données de la STIB distinguent un point sur le réseau et une mesure GPS', () => {
+    const t = at('09:19')
+    const live = rt('stib', t)
+    const run = feed('stib').find('first', day)!
+    live.stib(
+      'positions',
+      {
+        results: [
+          {
+            lineid: '6',
+            vehiclepositions: JSON.stringify([
+              { pointId: '12', directionId: '14', distanceFromPoint: 125 },
+            ]),
+          },
+        ],
+      },
+      t,
+    )
+    live.stib(
+      'updates',
+      {
+        results: [
+          {
+            lineid: '6',
+            pointid: '0013',
+            passingtimes: JSON.stringify([
+              {
+                expectedArrivalTime: new Date(at('09:21') * 1000).toISOString(),
+                destination: { fr: 'Arts-Loi' },
+              },
+            ]),
+          },
+        ],
+      },
+      t,
+    )
+    const trip = viewTrip(run, 'fr', t)
+    expect(trip.vehicle?.source).toBe('network')
+    expect(trip.calls[1].arrival).toBe(at('09:21'))
+    expect(serviceProgress(trip, t)?.source).toBe('network')
+    expect(serviceProgress(trip, t + 101)?.source).not.toBe('network')
+    rt('stib')
+  })
+  test('conserve l’horodatage du véhicule TEC et retire le point en cas de perte du signal', () => {
+    const t = at('08:06')
+    const live = rt('tec', t)
+    live.gtfs('positions', {
+      header: { timestamp: t },
+      entity: [
+        {
+          id: 'fresh',
+          vehicle: {
+            trip: { tripId: 'first' },
+            position: { latitude: 50.435, longitude: 4.445 },
+            timestamp: t - 10,
+          },
+        },
+      ],
+    })
+    const trip = viewTrip(feed('tec').find('first', day)!, 'fr', t)
+    expect(serviceProgress(trip, t)).toMatchObject({ coord: [4.445, 50.435], source: 'gps' })
+    expect(serviceProgress(trip, t + 95)?.source).toBe('planned')
+    const res = area(net, { operator: 'tec', center: [4.445, 50.435], radius: 5000 }, 'fr', t)
+    expect(res.vehicles[0]).toMatchObject({ source: 'gps', time: t - 10 })
+    rt('tec')
+  })
+  test('restreint les perturbations au réseau, à la ligne et aux gares concernés', () => {
+    const live = rt('sncb')
+    live.gtfs('alerts', {
+      header: { timestamp: now },
+      entity: [
+        {
+          id: 'specific',
+          alert: {
+            informedEntity: [{ agencyId: 'nmbssncb' }],
+            headerText: {
+              translation: [
+                { language: 'fr', text: 'Bruxelles-Midi : travaux' },
+                { language: 'nl', text: 'Brussel-Zuid : werken' },
+              ],
+            },
+          },
+        },
+        {
+          id: 'all',
+          alert: {
+            informedEntity: [{ agencyId: 'nmbssncb' }],
+            headerText: { translation: [{ language: 'fr', text: 'Grève nationale' }] },
+          },
+        },
+      ],
+    })
+    const a = feed('sncb')
+    expect(live.status('fr', a.routes, a.nodes[0]).alerts).toEqual([
+      { title: 'Grève nationale', detail: '', network: true },
+    ])
+    expect(live.status('nl', a.routes, a.nodes[1]).alerts[0].title).toBe('Brussel-Zuid : werken')
+    rt('sncb')
+  })
+})
+describe('Requêtes publiques', () => {
+  test('aucune requête au fournisseur pour une recherche ou une date éloignée', () => {
+    expect(networksFor({ action: 'search', query: 'Midi', language: 'nl' }, now)).toEqual([])
+    expect(
+      networksFor({ action: 'board', stop: 'tec:A', at: now + 86400, language: 'fr' }, now),
+    ).toEqual([])
+    expect(networksFor({ action: 'board', stop: 'stib:0012', at: now, language: 'de' }, now)).toEqual([
+      'stib',
+    ])
+    expect(
+      networksFor(
+        { action: 'area', mode: 'train', center: [4.33, 50.84], radius: 2000, language: 'fr' },
+        now,
+      ),
+    ).toEqual(['sncb'])
+  })
+  test('vérifie la langue, les bornes, le filtre et les dates côté serveur', () => {
+    const q = { action: 'plan', language: 'de', ...request }
+    expect(parseQuery(q, now)).toMatchObject(request)
+    for (const invalid of [
+      { operator: 'other' },
+      { language: 'en' },
+      { from: { coord: [-45, 80] } },
+      { margin: -1 },
+      { at: now + 400 * 86400 },
+      { speed: 0 },
+      { arriveBy: 1 },
+      { action: 'unknown' },
+      { line: 'a'.repeat(500) },
+    ])
+      expect(() => parseQuery({ ...q, ...invalid }, now)).toThrow()
+    expect(() =>
+      parseQuery({ action: 'area', center: [4.32, 50.83], radius: 50000, language: 'fr' }, nowSeconds()),
+    ).toThrow()
+  })
+  test('conserve uniquement les horaires publiés des favoris, au maximum un jour', () => {
+    const board = timetable(net, net.stops.get('sncb:A')!, { at: now, stop: 'sncb:A' }, 'fr')
+    const item = board.departures[0]
+    const saved = saveStop(
+      board.stop,
+      {
+        ...board,
+        departures: [
+          { ...item, status: 'updated', departure: item.scheduled + 420, platform: '5' },
+          { ...item, status: 'cancelled' },
+          { ...item, status: 'skipped' },
+        ],
+      },
+      now,
+    )
+    const offline = savedDepartures(saved, now)!
+    expect(offline.departures).toEqual([
+      { line: item.line, destination: item.destination, number: item.number, time: item.scheduled },
+    ])
+    expect(savedDepartures(saved, item.scheduled + 1)).toBeUndefined()
+    expect(
+      savedDepartures({ ...saved, saved: { at: now - 86401, departures: offline.departures } }, now),
+    ).toBeUndefined()
+    expect(
+      savedDepartures(saveStop({ ...board.stop, id: 'different' }, board, now), now),
+    ).toBeUndefined()
+  })
+  test('n’affiche pas deux fois la même minute pour un léger décalage', () => {
+    const base = callTime(feed('sncb').find('first', day)!, 0)
+    expect(minuteDifference({ ...base, scheduled: now + 8, departure: now + 55 })).toBe(0)
+    expect(minuteDifference({ ...base, scheduled: now + 59, departure: now + 60 })).toBe(1)
+  })
+  test('les voyageurs voient les mêmes informations en français, néerlandais et allemand', () => {
+    const n = net.stops.get('sncb:MIDI')!
+    try {
+      for (const [lang, code, place] of [
+        ['fr', 'SNCB', 'Bruxelles-Midi'],
+        ['nl', 'NMBS', 'Brussel-Zuid'],
+        ['de', 'SNCB', 'Brüssel-Süd'],
+      ] as const) {
+        setLanguage(lang)
+        const markup = renderToStaticMarkup(
+          createElement(TransportStop, { stop: station(n, lang), choose: () => {} }),
+        )
+        expect(markup).toContain(place)
+        expect(markup).toContain(code)
+        const status = renderToStaticMarkup(
+          createElement(ServiceStatus, {
+            time: { ...callTime(feed('sncb').find('first', day)!, 1), platform: '7' },
+            train: true,
+          }),
+        )
+        expect(status).toContain({ fr: 'Voie', nl: 'Spoor', de: 'Gleis' }[lang] + ' 7')
+      }
+    } finally {
+      setLanguage('fr')
+    }
+  })
+})

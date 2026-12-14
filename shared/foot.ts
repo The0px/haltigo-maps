@@ -1,3 +1,4 @@
+import { Queue } from './queue'
 import { tr } from './i18n'
 import { bearing, clamp, distance, mix, turnAngle } from './geo'
 import { pavementRoute, type Sides, type Stretch } from './pavements'
@@ -40,39 +41,6 @@ function costPerMeter(edge: Edge) {
 }
 export const walkSeconds = (s: number, pace: WalkingPace = 'normal') =>
   Math.ceil((s * (100 + paceAdjustment[pace])) / 6000) * 60
-
-// A binary min-heap lets one Dijkstra search serve all candidate stations, in either direction.
-class Queue {
-  private items: { id: number; cost: number }[] = []
-  add(id: number, cost: number) {
-    const list = this.items
-    let i = list.length
-    while (i) {
-      const parent = (i - 1) >> 1
-      if (list[parent].cost <= cost) break
-      list[i] = list[parent]
-      i = parent
-    }
-    list[i] = { id, cost }
-  }
-  take() {
-    const list = this.items
-    const first = list[0]
-    const last = list.pop()
-    if (last && list.length) {
-      let i = 0
-      while (i * 2 + 1 < list.length) {
-        let child = i * 2 + 1
-        if (child + 1 < list.length && list[child + 1].cost < list[child].cost) child++
-        if (list[child].cost >= last.cost) break
-        list[i] = list[child]
-        i = child
-      }
-      list[i] = last
-    }
-    return first
-  }
-}
 
 function endpoints(snap: Snap, reverse: boolean) {
   const {

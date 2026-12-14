@@ -1,5 +1,245 @@
 // Belgian French source text paired with Dutch and German. Placeholders can be reordered.
 export const messages = {
+  'Horaires enregistrés à {0}': ['Dienstregeling bewaard om {0}', 'Fahrplan um {0} gespeichert'],
+  'Les retards et suppressions peuvent avoir changé.': [
+    'Vertragingen en afgeschafte ritten kunnen gewijzigd zijn.',
+    'Verspätungen und Ausfälle können sich geändert haben.',
+  ],
+  'Les prochains départs de tes favoris sont conservés sur cet appareil jusqu’à 24 h. Le direct et les itinéraires nationaux nécessitent une connexion.':
+    [
+      'De volgende vertrekken van je favorieten blijven tot 24 uur op dit toestel. Voor live-informatie en reisroutes in België heb je internet nodig.',
+      'Die nächsten Abfahrten deiner Favoriten bleiben bis zu 24 Stunden auf diesem Gerät. Für Echtzeitdaten und Routen in Belgien brauchst du Internet.',
+    ],
+  'Hors connexion. Consulte tes favoris ou le métro de Charleroi.': [
+    'Offline. Bekijk je favorieten of de metro van Charleroi.',
+    'Offline. Öffne deine Favoriten oder die Metro von Charleroi.',
+  ],
+  'Impossible d’enregistrer ce favori sur cet appareil.': [
+    'Deze favoriet kan niet op dit toestel worden opgeslagen.',
+    'Dieser Favorit konnte nicht auf dem Gerät gespeichert werden.',
+  ],
+  'Sans point, position estimée': ['Geen stip? Geschatte positie', 'Ohne Punkt geschätzt'],
+  'Positions estimées': ['Geschatte posities', 'Geschätzte Positionen'],
+  'Position approximative': ['Geschatte locatie', 'Ungefährer Standort'],
+  'Position trouvée': ['Locatie gevonden', 'Standort gefunden'],
+  'Position du téléphone': ['Locatie van je telefoon', 'Standort des Telefons'],
+  'GPS actif': ['Gps actief', 'GPS aktiv'],
+  'Réseau à l’ouverture': ['Vervoerder bij het openen', 'Netz beim Öffnen'],
+  'Sur le site, les alertes à bord sont disponibles pour le métro de Charleroi. Avec l’application Android, tu peux suivre une course sur les quatre réseaux.':
+    [
+      'Op de website zijn ritmeldingen beschikbaar voor de metro van Charleroi. Met de Android-app kan je een rit bij alle vier de vervoerders volgen.',
+      'Auf der Website gibt es Haltestellenmeldungen für die Metro von Charleroi. Mit der Android-App kannst du eine Fahrt in allen vier Netzen verfolgen.',
+    ],
+  'Dans ta course, choisis « Suivre ma course » puis vérifie où tu descends. À chaque correspondance, démarre le suivi du véhicule suivant.':
+    [
+      'Kies ‘Mijn rit volgen’ en controleer waar je uitstapt. Start na elke overstap de begeleiding voor je volgende rit.',
+      'Wähle „Meine Fahrt verfolgen“ und prüfe deine Ausstiegshaltestelle. Starte die Begleitung nach jedem Umstieg für die nächste Fahrt neu.',
+    ],
+  'Noms des arrêts': ['Haltenamen', 'Haltestellennamen'],
+  'Indiquer mon arrêt': ['Mijn halte aangeven', 'Meine Haltestelle angeben'],
+  'Direction {0}. Vérifie la ligne.': [
+    'Richting {0}. Controleer de lijn.',
+    'Richtung {0}. Prüfe die Linie.',
+  ],
+  'Véhicule localisé par le TEC': ['Voertuig gelokaliseerd door TEC', 'Fahrzeug von TEC geortet'],
+  'Choisis un autre départ dans ton itinéraire.': [
+    'Kies een ander vertrek in je route.',
+    'Wähle eine andere Abfahrt auf deiner Route.',
+  ],
+  'Le véhicule semble déjà parti. Vérifie ton départ.': [
+    'Het voertuig lijkt al vertrokken. Controleer je vertrek.',
+    'Das Fahrzeug scheint bereits abgefahren zu sein. Prüfe deine Abfahrt.',
+  ],
+  'Rejoins ton arrêt ou confirme ta montée à bord.': [
+    'Ga naar je halte of bevestig dat je bent ingestapt.',
+    'Gehe zur Haltestelle oder bestätige den Einstieg.',
+  ],
+  'Arrivée prévue · vérifie l’arrêt avant de descendre': [
+    'Verwachte aankomst · controleer de halte voor je uitstapt',
+    'Geplante Ankunft · prüfe vor dem Aussteigen die Haltestelle',
+  ],
+  'Service perturbé. Vérifie les annonces à bord.': [
+    'Verstoorde dienst. Let op de omroepberichten.',
+    'Störung. Achte auf die Durchsagen.',
+  ],
+  'Rejoins l’arrêt en direction de {0}': [
+    'Ga naar de halte richting {0}',
+    'Gehe zur Haltestelle Richtung {0}',
+  ],
+  'Départ indisponible. Vérifie la connexion et les horaires.': [
+    'Vertrek niet beschikbaar. Controleer je verbinding en de dienstregeling.',
+    'Abfahrt nicht verfügbar. Prüfe deine Verbindung und den Fahrplan.',
+  ],
+  'Suivre ma course': ['Mijn rit volgen', 'Meine Fahrt verfolgen'],
+  'Mon arrêt de départ': ['Mijn instaphalte', 'Meine Einstiegshaltestelle'],
+  'Mon arrêt de descente': ['Mijn uitstaphalte', 'Meine Ausstiegshaltestelle'],
+  'Suivi pendant le trajet': ['Reisbegeleiding', 'Fahrtbegleitung'],
+  'Tu peux démarrer le suivi une heure avant le départ.': [
+    'Je kunt je rit vanaf een uur voor vertrek volgen.',
+    'Du kannst die Fahrt ab einer Stunde vor der Abfahrt verfolgen.',
+  ],
+  'Arrêts et notifications': ['Haltes en meldingen', 'Haltestellen und Mitteilungen'],
+  'Vérifie ton arrêt de descente. Le suivi continue écran verrouillé si la localisation est autorisée.':
+    [
+      'Controleer je uitstaphalte. Met locatietoegang gaat de begeleiding ook door wanneer je scherm vergrendeld is.',
+      'Prüfe deine Ausstiegshaltestelle. Bei erlaubtem Standortzugriff läuft die Begleitung auch mit gesperrtem Bildschirm weiter.',
+    ],
+  'Vue du trajet': ['Rit bekijken', 'Fahrt anzeigen'],
+  'Sur le réseau': ['Op het netwerk', 'Im Netz'],
+  'Tracés ferroviaires indicatifs': ['Indicatieve spoortrajecten', 'Ungefähre Bahnstrecken'],
+  'Toutes les lignes': ['Alle lijnen', 'Alle Linien'],
+  'À pied': ['Te voet', 'Zu Fuß'],
+  'Aucun arrêt pour ce filtre.': [
+    'Geen haltes voor deze selectie.',
+    'Keine Haltestelle für diese Auswahl.',
+  ],
+  'Ajoute un point de départ.': ['Voeg een vertrekpunt toe.', 'Gib einen Startpunkt ein.'],
+  'Rechercher un trajet': ['Een route zoeken', 'Verbindung suchen'],
+  'Les positions sans point sont estimées.': [
+    'Posities zonder stip zijn schattingen.',
+    'Positionen ohne Punkt sind geschätzt.',
+  ],
+  'Choisis ton réseau': ['Kies je vervoerder', 'Netz auswählen'],
+  'Données adaptées par Haltigo Maps.': [
+    'Gegevens bewerkt door Haltigo Maps.',
+    'Daten bearbeitet von Haltigo Maps.',
+  ],
+  'Détails et horaires': ['Details en dienstregeling', 'Details und Fahrplan'],
+  'Metro de Charleroi': ['Metro van Charleroi', 'Metro Charleroi'],
+  'Filtrer par transporteur': ['Filter op vervoerder', 'Nach Betreiber filtern'],
+  'Itinéraire national': ['Route in België', 'Verbindung in Belgien'],
+  'Activer la localisation': ['Locatie inschakelen', 'Standort aktivieren'],
+  'Informations et sources': ['Informatie en bronnen', 'Informationen und Quellen'],
+  'Chargement…': ['Laden…', 'Wird geladen…'],
+  Rechercher: ['Zoeken', 'Suchen'],
+  'Adresses et lieux': ['Adressen en plaatsen', 'Adressen und Orte'],
+  Lignes: ['Lijnen', 'Linien'],
+  'Arrêts et gares': ['Haltes en stations', 'Haltestellen und Bahnhöfe'],
+  'Choisir une direction': ['Kies een richting', 'Richtung wählen'],
+  'Via {0}': ['Via {0}', 'Über {0}'],
+  'Échanger le départ et l’arrivée': ['Vertrek en bestemming omwisselen', 'Start und Ziel tauschen'],
+  'Temps de marche estimé': ['Geschatte wandeltijd', 'Geschätzte Gehzeit'],
+  'Trajet à pied': ['Wandelroute', 'Fußweg'],
+  Terminus: ['Eindhalte', 'Endhaltestelle'],
+  'Saisis un arrêt ou une ligne.': [
+    'Voer een halte of een lijn in.',
+    'Gib eine Haltestelle oder Linie ein.',
+  ],
+  'Voir les horaires à cet arrêt': [
+    'Dienstregeling van deze halte',
+    'Abfahrten an dieser Haltestelle anzeigen',
+  ],
+  'Montrer sur la carte': ['Tonen op de kaart', 'Auf der Karte anzeigen'],
+  'Infos voyage': ['Reisinformatie', 'Reiseinformationen'],
+  'Consulter les horaires': ['Dienstregeling bekijken', 'Fahrplan ansehen'],
+  'Choisis deux lieux différents.': [
+    'Kies twee verschillende plaatsen.',
+    'Wähle zwei verschiedene Orte.',
+  ],
+  'Suivre ce véhicule': ['Dit voertuig volgen', 'Diesem Fahrzeug folgen'],
+  'Déjà passé': ['Al voorbij', 'Bereits vorbei'],
+  'Position du réseau': ['Positie van de vervoerder', 'Position des Betreibers'],
+  'Suivi en direct': ['Live volgen', 'Live-Verfolgung'],
+  Belgique: ['België', 'Belgien'],
+  'Réseau belge': ['Belgisch netwerk', 'Belgisches Netz'],
+  'Carte des transports en Belgique': [
+    'Kaart van het openbaar vervoer in België',
+    'Karte des öffentlichen Verkehrs in Belgien',
+  ],
+  'Gare, arrêt ou ligne': ['Station, halte of lijn', 'Bahnhof, Haltestelle oder Linie'],
+  'Trains, bus, trams et métros': [
+    'Treinen, bussen, trams en metro’s',
+    'Züge, Busse, Straßen- und U-Bahnen',
+  ],
+  'Autour de la carte': ['In dit gebied', 'In diesem Gebiet'],
+  Réseaux: ['Vervoerders', 'Verkehrsunternehmen'],
+  'Tous les réseaux': ['Alle vervoerders', 'Alle Netze'],
+  'Modes de transport': ['Vervoermiddelen', 'Verkehrsmittel'],
+  Train: ['Trein', 'Zug'],
+  Bus: ['Bus', 'Bus'],
+  Tram: ['Tram', 'Tram'],
+  Métro: ['Metro', 'U-Bahn'],
+  'Arrêts à proximité': ['Haltes in de buurt', 'Haltestellen in der Nähe'],
+  'Aucun arrêt à proximité.': ['Geen haltes in de buurt.', 'Keine Haltestelle in der Nähe.'],
+  'Rechercher dans toute la Belgique': ['Zoeken in heel België', 'In ganz Belgien suchen'],
+  'Voir les départs': ['Vertrektijden bekijken', 'Abfahrten anzeigen'],
+  'Lignes et arrêts': ['Lijnen en haltes', 'Linien und Haltestellen'],
+  'Tracé indicatif': ['Schematische route', 'Schematischer Verlauf'],
+  Prévu: ['Gepland', 'Planmäßig'],
+  'Retard de {0} min': ['{0} min vertraging', '{0} Min. Verspätung'],
+  'En avance de {0} min': ['{0} min vroeger', '{0} Min. früher'],
+  'Voie {0}': ['Spoor {0}', 'Gleis {0}'],
+  'Quai {0}': ['Perron {0}', 'Steig {0}'],
+  'Nouvelle voie': ['Spoorwijziging', 'Gleisänderung'],
+  'Horaires actualisés': ['Bijgewerkte tijden', 'Aktualisierte Zeiten'],
+  'Position transmise': ['Gemelde positie', 'Gemeldete Position'],
+  'D’après les horaires': ['Volgens de dienstregeling', 'Laut Fahrplan'],
+  'Aucun passage dans les prochaines 24 h.': [
+    'Geen doorkomst in de komende 24 uur.',
+    'Keine Abfahrt in den nächsten 24 Stunden.',
+  ],
+  'Plus tard': ['Later', 'Später'],
+  'Autres arrêts proches': ['Andere haltes in de buurt', 'Weitere Haltestellen in der Nähe'],
+  'Aller ici': ['Hierheen', 'Hierhin'],
+  'Voir le trajet': ['Rit bekijken', 'Fahrt ansehen'],
+  'Centrer sur le véhicule': ['Voertuig centreren', 'Auf das Fahrzeug zentrieren'],
+  'Voir le parcours en entier': ['Volledige route bekijken', 'Gesamte Strecke anzeigen'],
+  'Départs et destinations': ['Vertrektijden en bestemmingen', 'Abfahrten und Ziele'],
+  'Aucun départ pour cette ligne à cette date.': [
+    'Deze lijn rijdt niet op die datum.',
+    'An diesem Datum fährt diese Linie nicht.',
+  ],
+  'Rechercher une gare ou un arrêt': ['Zoek een station of halte', 'Bahnhof oder Haltestelle suchen'],
+  'Gare, arrêt ou adresse': ['Station, halte of adres', 'Bahnhof, Haltestelle oder Adresse'],
+  'Changement à pied': ['Te voet overstappen', 'Umstieg zu Fuß'],
+  'Trajet direct': ['Rechtstreeks', 'Direktverbindung'],
+  '1 changement': ['1 overstap', '1 Umstieg'],
+  '{0} changements': ['{0} overstappen', '{0} Umstiege'],
+  'Chercher un trajet': ['Route zoeken', 'Verbindung suchen'],
+  'Aucun trajet trouvé. Essaie une autre heure ou élargis les réseaux.': [
+    'Geen route gevonden. Probeer een ander tijdstip of kies meer vervoerders.',
+    'Keine Verbindung gefunden. Versuche eine andere Zeit oder wähle mehr Netze.',
+  ],
+  'Les temps de marche sont estimés. Vérifie les correspondances sur place.': [
+    'Wandeltijden zijn geschat. Controleer je aansluitingen ter plaatse.',
+    'Gehzeiten sind geschätzt. Prüfe deine Anschlüsse vor Ort.',
+  ],
+  'La suite du trajet': ['Verder reizen', 'Weiterfahrt'],
+  'Choisir un autre réseau': ['Andere vervoerder kiezen', 'Anderes Netz wählen'],
+  'Cette ligne uniquement': ['Alleen deze lijn', 'Nur diese Linie'],
+  'Effacer les filtres': ['Filters wissen', 'Filter löschen'],
+  'Horaires en cours de mise à jour.': [
+    'De dienstregelingen worden bijgewerkt.',
+    'Fahrpläne werden aktualisiert.',
+  ],
+  'Connexion nécessaire pour les autres réseaux. Le métro de Charleroi reste disponible.': [
+    'Voor de andere netten is internet nodig. De metro van Charleroi blijft beschikbaar.',
+    'Für weitere Netze ist Internet erforderlich. Die Metro Charleroi bleibt verfügbar.',
+  ],
+  'Aucune ligne ni aucun arrêt trouvé.': [
+    'Geen lijn of halte gevonden.',
+    'Keine Linie oder Haltestelle gefunden.',
+  ],
+  'Toutes les gares et tous les arrêts': ['Alle stations en haltes', 'Alle Bahnhöfe und Haltestellen'],
+  'Tu peux enregistrer une gare ou un arrêt avec l’étoile.': [
+    'Je kunt een station of halte met het sterretje opslaan.',
+    'Mit dem Stern kannst du einen Bahnhof oder eine Haltestelle speichern.',
+  ],
+  'Les horaires nationaux et les perturbations nécessitent une connexion.': [
+    'Voor nationale dienstregelingen en storingen is internet nodig.',
+    'Landesweite Fahrpläne und Störungen benötigen eine Internetverbindung.',
+  ],
+  'Lors d’une recherche, Haltigo Maps utilise les arrêts ou les points choisis pour calculer ton trajet. Ta position précise reste sur ton téléphone quand tu explores la carte.':
+    [
+      'Haltigo Maps berekent je route met de gekozen haltes of punten. Terwijl je de kaart verkent, blijft je exacte locatie op je telefoon.',
+      'Für die Routenberechnung nutzt Haltigo Maps deine gewählten Halte oder Orte. Beim Erkunden der Karte bleibt dein genauer Standort auf deinem Handy.',
+    ],
+  'Voir les autres réseaux': ['Andere vervoerders bekijken', 'Weitere Netze anzeigen'],
+  'Aperçu de la ligne': ['Lijnoverzicht', 'Linienübersicht'],
+  '{0} arrêts': ['{0} haltes', '{0} Haltestellen'],
+  'À l’heure': ['Op tijd', 'Pünktlich'],
+  'Réduire le panneau': ['Paneel verkleinen', 'Ansicht verkleinern'],
+  'Afficher les détails': ['Details tonen', 'Details anzeigen'],
   'Cabine indisponible. Vérifie ta connexion puis rouvre Haltigo Maps.': [
     'De stuurpost is niet beschikbaar. Controleer je verbinding en open Haltigo Maps opnieuw.',
     'Führerstand nicht verfügbar. Prüfe deine Verbindung und öffne Haltigo Maps erneut.',
@@ -434,7 +674,7 @@ export const messages = {
   'Démarrer la marche': ['Wandeling starten', 'Fußweg starten'],
   'Arrêter le suivi à pied': ['Wandelbegeleiding stoppen', 'Fußwegbegleitung beenden'],
   'Suivre ce métro': ['Deze metro volgen', 'Dieser Metro folgen'],
-  'Je suis à bord': ['Ik zit in de tram', 'Ich bin eingestiegen'],
+  'Je suis à bord': ['Ik ben ingestapt', 'Ich bin eingestiegen'],
   'Aperçu du suivi à bord': ['Ritbegeleiding bekijken', 'Vorschau der Fahrtbegleitung'],
   'Aucune marge à l’arrivée': ['Geen speling bij aankomst', 'Kein Zeitpuffer bei Ankunft'],
   'Moins de 1 min': ['Minder dan 1 min', 'Weniger als 1 Min.'],
@@ -521,7 +761,7 @@ export const messages = {
   'Accès à': ['Toegang tot', 'Zugang zu'],
   'sur Apple Plans': ['in Apple Kaarten', 'in Apple Karten'],
   'Accès ·': ['Toegang ·', 'Zugang ·'],
-  'Marge avant le métro': ['Tijd om in te stappen', 'Zeit zum Einsteigen'],
+  'Marge avant le départ': ['Tijd om in te stappen', 'Zeit zum Einsteigen'],
   Aucune: ['Geen', 'Keine'],
   'Alertes à distance indisponibles. Garde Haltigo Maps ouvert.': [
     'Meldingen op afstand zijn niet beschikbaar. Houd Haltigo Maps open.',
@@ -618,29 +858,19 @@ export const messages = {
   'Garder l’écran allumé': ['Scherm aanhouden', 'Bildschirm anlassen'],
   'Écran maintenu allumé': ['Scherm blijft aan', 'Bildschirm bleibt an'],
   'Carte hors connexion': ['Offlinekaart', 'Offlinekarte'],
-  'Enregistre les horaires, le plan et les rues proches des lignes pour tes prochains trajets.': [
-    'Bewaar de dienstregeling, de kaart en de straten langs de lijnen voor je volgende reizen.',
-    'Speichere Fahrplan, Karte und Straßen entlang der Linien für deine nächsten Fahrten.',
+  'Enregistre le métro de Charleroi et les rues autour des stations.': [
+    'Sla de metro van Charleroi en de straten rond de stations op.',
+    'Speichere die Metro von Charleroi und die Straßen rund um die Stationen.',
   ],
-  'Préparer hors ligne · 3 Mo': ['Offline opslaan · 3 MB', 'Offline speichern · 3 MB'],
+  'Enregistrer la carte de Charleroi': ['Kaart van Charleroi opslaan', 'Karte von Charleroi speichern'],
   'Préparation du plan et des chemins à pied…': [
     'Kaart en wandelroutes voorbereiden…',
     'Karte und Fußwege werden vorbereitet…',
   ],
-  'Plan, horaires et chemins à pied autour des lignes disponibles sur cet appareil.': [
-    'Kaart, dienstregeling en wandelroutes langs de lijnen zijn op dit toestel beschikbaar.',
-    'Karte, Fahrplan und Fußwege entlang der Linien sind auf diesem Gerät verfügbar.',
-  ],
-  'Carte locale active': ['Lokale kaart actief', 'Lokale Karte aktiv'],
-  'Mapbox actif': ['Mapbox actief', 'Mapbox aktiv'],
-  'Solde sur cet appareil · 24 h glissantes': [
-    'Resterend op dit toestel · laatste 24 uur',
-    'Auf diesem Gerät verbleibend · letzte 24 Std.',
-  ],
-  'Le serveur applique aussi une limite commune. Haltigo Maps garde le plan local si une limite est atteinte.':
+  'Les horaires du métro de Charleroi et les rues proches des stations sont disponibles hors connexion.':
     [
-      'De server hanteert ook een gezamenlijke limiet. Bij het bereiken van een limiet blijft de lokale kaart beschikbaar.',
-      'Auf dem Server gilt zusätzlich ein gemeinsames Limit. Bei Erreichen eines Limits bleibt die lokale Karte verfügbar.',
+      'De dienstregeling van de metro van Charleroi en de straten rond de stations zijn offline beschikbaar.',
+      'Die Fahrpläne der Metro von Charleroi und die Straßen um die Stationen sind offline verfügbar.',
     ],
   Trajets: ['Reizen', 'Reisen'],
   'À bord': ['Onderweg', 'Fahrt'],
@@ -653,7 +883,21 @@ export const messages = {
     'Draai tijdens gps-begeleiding de weergave en de kaart mee met je telefoon.',
     'Bei GPS-Führung Ansicht und Karte mit dem Telefon drehen.',
   ],
-  'Mapbox au démarrage': ['Mapbox bij het starten', 'Mapbox beim Start'],
+  'Carte détaillée en ligne': ['Gedetailleerde onlinekaart', 'Detaillierte Onlinekarte'],
+  'Mises à jour de l’application': ['App-updates', 'App-Updates'],
+  'Dernière position reçue à {0}.': [
+    'Laatste positie ontvangen om {0}.',
+    'Letzte Position um {0} empfangen.',
+  ],
+  'Le direct est momentanément indisponible. Les horaires restent visibles.': [
+    'Livegegevens zijn tijdelijk niet beschikbaar. De dienstregeling blijft zichtbaar.',
+    'Live-Daten sind vorübergehend nicht verfügbar. Der Fahrplan bleibt sichtbar.',
+  ],
+  'Un point sur la ligne indique un véhicule localisé par le réseau. Sans signal récent, sa position est estimée à partir des horaires.':
+    [
+      'Een stip op de lijn duidt een door de vervoerder gelokaliseerd voertuig aan. Zonder recent signaal wordt de positie geschat op basis van de dienstregeling.',
+      'Ein Punkt auf der Linie zeigt ein vom Betreiber geortetes Fahrzeug. Ohne aktuelles Signal wird seine Position anhand des Fahrplans geschätzt.',
+    ],
   'Carte 3D, adresses et marche. Désactive cette option pour économiser les données. Réactivation à la prochaine ouverture.':
     [
       '3D-kaart, adressen en wandelroutes. Schakel dit uit om data te besparen. Opnieuw inschakelen werkt vanaf de volgende keer dat je de app opent.',
@@ -961,45 +1205,8 @@ export const messages = {
   sous: ['onder', 'unter'],
   'État des flux': ['Status van de gegevens', 'Status der Datenquellen'],
   Indisponible: ['Niet beschikbaar', 'Nicht verfügbar'],
-  'Quota atteint': ['Limiet bereikt', 'Kontingent erreicht'],
-  'Clé refusée': ['Sleutel geweigerd', 'Schlüssel abgelehnt'],
   Positions: ['Posities', 'Positionen'],
   'Horaires ajustés': ['Aangepaste tijden', 'Aktualisierte Zeiten'],
-  'Un point indique une rame suivie par le TEC. Entre deux relevés, le mouvement sur la voie est estimé d’après sa vitesse, au plus jusqu’au prochain arrêt. En cas de signal figé entre deux stations, Haltigo Maps revient à une estimation. Les rames sans point suivent les horaires corrigés. Quand deux voies sont très proches, Haltigo Maps utilise aussi le rang de l’arrêt si le quai le confirme.':
-    [
-      'Een stip duidt een door de TEC gevolgde tram aan. Tussen twee metingen schatten we de beweging op het spoor volgens de snelheid, maximaal tot de volgende halte. Als het signaal tussen haltes niet meer verandert, schakelt Haltigo Maps over op een schatting. Trams zonder stip volgen de bijgewerkte dienstregeling. Waar twee sporen dicht bij elkaar liggen, gebruiken we ook de haltevolgorde als het perron dat bevestigt.',
-      'Ein Punkt kennzeichnet eine von TEC geortete Tram. Zwischen zwei Messungen wird die Bewegung anhand der Geschwindigkeit bis höchstens zur nächsten Haltestelle geschätzt. Bleibt das Signal zwischen zwei Haltestellen unverändert, wechselt Haltigo Maps zur Schätzung. Trams ohne Punkt folgen dem aktualisierten Fahrplan. Liegen zwei Gleise dicht beieinander, berücksichtigen wir auch die Reihenfolge der Haltestellen, wenn der Bahnsteig dazu passt.',
-    ],
-  'Accès Standard': ['Standaardtoegang', 'Standardzugang'],
-  'Appels sur 24 h ·': ['Aanvragen per 24 uur ·', 'Abfragen in 24 Std. ·'],
-  'Haltigo Maps vérifie les positions toutes les': [
-    'Haltigo Maps controleert de posities ongeveer om de',
-    'Haltigo Maps prüft die Positionen etwa alle',
-  ],
-  's environ, les horaires toutes les': ['s, de dienstregeling om de', 'Sek., den Fahrplan alle'],
-  's et les perturbations toutes les': ['s en de storingen om de', 'Sek. und Störungen alle'],
-  's. L’heure affichée change à chaque nouveau relevé du TEC.': [
-    's. De getoonde tijd verandert bij elke nieuwe TEC-meting.',
-    'Sek. Die angezeigte Zeit ändert sich bei jeder neuen TEC-Messung.',
-  ],
-  'Vérifications en pause pour respecter le quota.': [
-    'Controles gepauzeerd om binnen de limiet te blijven.',
-    'Abfragen zum Einhalten des Kontingents pausiert.',
-  ],
-  'Vérifications suspendues. Le TEC refuse la clé.': [
-    'Controles opgeschort. De TEC weigert de sleutel.',
-    'Abfragen ausgesetzt. TEC lehnt den Schlüssel ab.',
-  ],
-  'Ce compteur couvre les appels de cette installation. Haltigo Maps ralentit automatiquement à l’approche du plafond.':
-    [
-      'Deze teller omvat alle aanvragen van deze installatie. Haltigo Maps vertraagt automatisch als de limiet nadert.',
-      'Dieser Zähler umfasst die Anfragen dieser Installation. Haltigo Maps fragt automatisch seltener ab, wenn das Limit näher rückt.',
-    ],
-  'Accès anonyme avec rafraîchissement limité. Configure la clé personnelle sur le serveur pour un suivi régulier.':
-    [
-      'Anonieme toegang met beperkte updates. Stel de persoonlijke sleutel op de server in voor regelmatige updates.',
-      'Anonymer Zugang mit begrenzten Abfragen. Für regelmäßige Aktualisierungen muss der persönliche Schlüssel auf dem Server eingerichtet sein.',
-    ],
   'Carte et cabine': ['Kaart en stuurpost', 'Karte und Führerstand'],
   'En cas de coupure': ['Bij verbindingsverlies', 'Bei Verbindungsabbruch'],
   'Après une première visite complète, le site garde l’interface, le plan local et les horaires publiés sur cet appareil, si le navigateur le permet. Tu peux consulter les arrêts et calculer un trajet entre stations. Dans Paramètres → Carte, vérifie que les chemins à pied sont prêts avant de partir. Le direct, les perturbations et la recherche d’un numéro de maison nécessitent Internet.':
@@ -1076,10 +1283,6 @@ export const messages = {
     'Standort auf diesem Gerät nicht verfügbar.',
   ],
   'Précision ±': ['Nauwkeurigheid ±', 'Genauigkeit ±'],
-  'La localisation nécessite une page sécurisée ou localhost.': [
-    'Voor locatiebepaling heb je een beveiligde pagina of localhost nodig.',
-    'Die Ortung erfordert eine sichere Seite oder localhost.',
-  ],
   'GPS indisponible dans ce navigateur.': [
     'Gps niet beschikbaar in deze browser.',
     'GPS in diesem Browser nicht verfügbar.',
@@ -1183,18 +1386,7 @@ export const messages = {
     'Aktiviere Chrome-Benachrichtigungen in Android und versuche es erneut.',
   ],
   'Arrêt en attente': ['Wachten op stopzetting', 'Beenden ausstehend'],
-  'Capteurs actifs · analyse du mouvement.': [
-    'Sensoren actief · beweging wordt geanalyseerd.',
-    'Sensoren aktiv · Bewegung wird analysiert.',
-  ],
-  'Peu de vibrations · calcul sur ce téléphone.': [
-    'Weinig trillingen · berekend op deze telefoon.',
-    'Wenig Vibration · Berechnung auf diesem Telefon.',
-  ],
-  'Mouvement détecté · calcul sur ce téléphone.': [
-    'Beweging gedetecteerd · berekend op deze telefoon.',
-    'Bewegung erkannt · Berechnung auf diesem Telefon.',
-  ],
+  'Aide au suivi activée.': ['Extra reisbegeleiding actief.', 'Unterstützung bei der Fahrt aktiviert.'],
   'Recherche des capteurs…': ['Sensoren zoeken…', 'Sensoren werden gesucht…'],
   'Capteurs en pause.': ['Sensoren gepauzeerd.', 'Sensoren pausiert.'],
   'Aucune mesure reçue. Touche pour réessayer.': [
@@ -1573,10 +1765,7 @@ export const messages = {
   'Langue de l’application': ['Taal van de app', 'App-Sprache'],
   'Langue de l’appareil': ['Taal van het toestel', 'Gerätesprache'],
   'Langue enregistrée': ['Taal opgeslagen', 'Sprache gespeichert'],
-  'Les métros de Charleroi en 3D, leurs prochains passages et ton itinéraire à pied.': [
-    'De metro van Charleroi in 3D, de volgende ritten en je wandelroute.',
-    'Die Metro Charleroi in 3D, nächste Fahrten und dein Fußweg.',
-  ],
+  'Transports en Belgique': ['Openbaar vervoer in België', 'Nah- und Fernverkehr in Belgien'],
   'Accès à la station': ['Toegang tot de halte', 'Zugang zur Haltestelle'],
   'Haltigo Maps hors connexion': ['Haltigo Maps offline', 'Haltigo Maps offline'],
   'Reconnecte-toi à Internet pour retrouver le direct et les alertes.': [
@@ -1624,8 +1813,8 @@ export const messages = {
   'Diminuer les heures': ['Uur verlagen', 'Stunden verringern'],
   'Augmenter les minutes': ['Minuten verhogen', 'Minuten erhöhen'],
   'Diminuer les minutes': ['Minuten verlagen', 'Minuten verringern'],
-  'Itinéraires, horaires et suivi des trams de Charleroi arrêt par arrêt.': [
-    'Routes, dienstregelingen en trams in Charleroi volgen van halte tot halte.',
-    'Routen, Fahrpläne und die Fahrt der Straßenbahnen in Charleroi von Haltestelle zu Haltestelle.',
+  'Itinéraires, départs et perturbations des trains, bus, trams et métros en Belgique.': [
+    'Routes, vertrektijden en storingen van treinen, bussen, trams en metro’s in België.',
+    'Routen, Abfahrten und Störungen bei Zügen, Bussen, Straßenbahnen und U-Bahnen in Belgien.',
   ],
 } as const satisfies Record<string, readonly [string, string]>

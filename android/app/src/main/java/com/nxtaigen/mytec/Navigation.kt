@@ -62,7 +62,7 @@ class Navigation(plan: Plan, val started: Long) {
         lastAnnounced = r.from
         warned = false
         tracker = RideTracker(r, at)
-        if (automatic) pending.add(Notice(tr("Montée détectée · {0}", r.line), tr("Direction {0}. Vérifie la rame.", r.pattern.direction), true))
+        if (automatic) pending.add(Notice(tr("Montée détectée · {0}", r.line), tr("Direction {0}. Vérifie la ligne.", r.pattern.direction), true))
     }
 
     private fun leave(at: Long) {
@@ -206,9 +206,9 @@ class Navigation(plan: Plan, val started: Long) {
             source, timing.depart(r.from), 0, ride = r, index = r.from,
             current = if (here) r.from else null, action = if (timing.disrupted) null else tr("Je suis à bord"),
             warning = when {
-                timing.disrupted -> tr("Choisis une autre rame dans ton itinéraire.")
-                departed -> tr("La rame semble déjà partie. Vérifie ton départ.")
-                !here -> tr("Rejoins la station. Le suivi à bord reste disponible manuellement.")
+                timing.disrupted -> tr("Choisis un autre départ dans ton itinéraire.")
+                departed -> tr("Le véhicule semble déjà parti. Vérifie ton départ.")
+                !here -> tr("Rejoins ton arrêt ou confirme ta montée à bord.")
                 else -> null
             }, short = if (delta > 30) minutes(delta) else r.line)
     }
@@ -235,7 +235,7 @@ class Navigation(plan: Plan, val started: Long) {
             val title = "$passed${r.stops[reached].station.name}$estimate"
             val text = when {
                 !atDestination -> tr("Prochain arrêt · {0}", next)
-                p.source.estimated -> tr("Arrivée prévue · vérifie la station avant de descendre")
+                p.source.estimated -> tr("Arrivée prévue · vérifie l’arrêt avant de descendre")
                 else -> tr("Descends ici · {0}", leaving)
             }
             pending.add(Notice(title, text, atDestination))
@@ -263,7 +263,7 @@ class Navigation(plan: Plan, val started: Long) {
         }
         return Frame(stage, title, detail, p.source, p.eta, progress, markers, r, p.previous, current,
             action = if (stage == Stage.ALIGHT) leaving else null,
-            warning = if (t.disrupted) tr("Service perturbé. Vérifie les annonces dans la rame.") else null,
+            warning = if (t.disrupted) tr("Service perturbé. Vérifie les annonces à bord.") else null,
             tunnel = p.tunnel, away = p.away, short = if (atDestination) r.line else minutes(p.eta - at))
     }
 
@@ -277,7 +277,7 @@ class Navigation(plan: Plan, val started: Long) {
             if (boarding!!.observe(at, fix, movement, train, timing)) board(at, true)
             else if (boarding!!.atStation && stage == Stage.WALK) {
                 stage = Stage.WAIT
-                pending.add(Notice("${r.first.station.name} · ${r.line}", tr("Rejoins le quai vers {0}", r.pattern.direction), true))
+                pending.add(Notice("${r.first.station.name} · ${r.line}", tr("Rejoins l’arrêt en direction de {0}", r.pattern.direction), true))
             } else if (stage == Stage.WAIT && !boarding!!.atStation && foot != null) stage = Stage.WALK
         }
         val frame = when (stage) {
@@ -305,7 +305,7 @@ class Navigation(plan: Plan, val started: Long) {
         }
         val warning = frame.warning ?: when {
             stage == Stage.WALK && timing != null && frame.eta != null && frame.eta > timing.depart(r!!.from) ->
-                tr("Départ difficile à rejoindre. Vérifie le tram suivant.")
+                tr("Vérifie si tu peux prendre le départ suivant.")
             else -> notice
         }
         return frame.copy(warning = warning, destinationTime = finalTime, deadline = plan.deadline).also { lastFrame = it }

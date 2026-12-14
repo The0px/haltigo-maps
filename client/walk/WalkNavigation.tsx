@@ -262,7 +262,7 @@ export function WalkNavigation({
             ) : (
               <>
                 <LocateFixed size={15} />
-                {gps ? 'GPS ± ' + gps.accuracy + ' m' : tr('GPS en pause')}
+                {tr(!gps ? 'GPS en pause' : gps.accuracy > 50 ? 'Position approximative' : 'GPS actif')}
               </>
             )}
           </div>

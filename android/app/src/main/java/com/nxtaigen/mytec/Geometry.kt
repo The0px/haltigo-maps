@@ -32,6 +32,7 @@ class Path(val points: List<Point>) {
         for (i in 1 until size) this[i] = this[i - 1] + points[i - 1].distance(points[i])
     }
     val total = metres.last()
+    fun metresAt(index: Int) = metres[index]
 
     fun at(offset: Double): Point {
         val i = metres.binarySearch(offset)

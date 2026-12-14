@@ -61,7 +61,7 @@ def copyNetwork = tasks.register('copyNetwork', Exec) {
     inputs.files(new File(repository, 'data/metro.json.gz'),
         new File(repository, 'data/rails.json'), new File(repository, 'data/scenery.json.gz'),
         new File(repository, 'data/foot.json.gz'),
-        rootProject.file('scripts/assets.ts'), rootProject.file('scripts/translations.ts'),
+        fileTree('src/main/java') { include '**/*.kt' }, rootProject.file('scripts/assets.ts'), rootProject.file('scripts/translations.ts'),
         new File(repository, 'client/map/railNetwork.ts'), fileTree(new File(repository, 'shared')))
     outputs.dir generated
     commandLine 'bun', 'android/scripts/assets.ts', generated
@@ -72,7 +72,7 @@ def webAssets = layout.buildDirectory.dir('frontend').get().asFile
 def buildWeb = tasks.register('buildWeb', Exec) {
     workingDir repository
     inputs.files(fileTree(new File(repository, 'client')), fileTree(new File(repository, 'shared')),
-        fileTree(new File(repository, 'data')) { include '*.json' },
+        fileTree(new File(repository, 'data')) { include '*.json', 'metro.json.gz' },
         new File(repository, 'vite.config.ts'), new File(repository, 'package.json'), new File(repository, 'bun.lock'))
     outputs.dir new File(webAssets, 'web')
     commandLine 'bun', 'run', 'build', '--outDir', new File(webAssets, 'web').absolutePath

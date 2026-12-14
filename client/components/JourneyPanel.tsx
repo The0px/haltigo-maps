@@ -305,7 +305,7 @@ function WalkingGuide({ state, now, gpsError }: { state: RouteState; now: number
           {p.atStation
             ? tr('à proximité')
             : meters(p.remaining) + (' ' + tr('· arrivée vers') + ' ') + clock(now + p.duration)}{' '}
-          · GPS ± {p.accuracy} m
+          {p.accuracy > 50 ? ' · ' + tr('Position approximative') : null}
         </small>
       </div>
     </div>

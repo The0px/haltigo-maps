@@ -1,6 +1,6 @@
 # Working on Haltigo Maps
 
-Haltigo Maps has a public web app and a publicly distributed Android app for the Charleroi light rail network. It helps a rider choose a line, walk to a station, catch a tram and arrive by a chosen time. Keep rider-facing text, voice guidance and notifications available in Belgian French, Dutch and German. Use `shared/messages.ts` for the web and shared labels, and `android/scripts/translations.ts` for additional native labels. Keep official station names unchanged. Write Git commit messages and pull requests in English without assistant attribution.
+Haltigo Maps serves Belgian public transport on the public web and Android. The national map covers SNCB/NMBS, TEC, STIB/MIVB and De Lijn. The Charleroi light rail view retains the detailed walking, metro and cab experience. Keep rider-facing text, voice guidance and notifications available in Belgian French, Dutch and German. Use `shared/messages.ts` for the shared labels and `android/scripts/translations.ts` for additional native labels. Use an operator's official translation when provided. Keep counters, diagnostics and implementation details out of passenger screens. Write Git commit messages and pull requests in English without assistant attribution.
 
 ## Run and verify
 
@@ -26,6 +26,8 @@ The official Android workflow publishes a signed APK on pushes to `main` except 
 
 | Concern                    | Starting points                                                                                                                                                                                                                                                                     |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| National network           | `client/transit/` contains the home screen, planner, departures, map layer and ride controls. `shared/transit.ts` defines the typed API and service progress.                                                                                                                       |
+| National schedules         | `server/transit/import.ts` builds one SQLite file per operator. The worker in `server/transit/worker.ts` handles schedule reads, search, realtime updates, geometry and routing. The planner supports forward and arrive-by searches.                                               |
 | Screens and state          | `client/App.tsx` coordinates planning, walking and riding. Reuse `client/components/Modal.tsx`, `client/components/MobileSheet.tsx` and the existing input components.                                                                                                              |
 | Routes and arrival times   | `client/routing.ts` combines walking legs and tram options. `shared/journey.ts` handles connections and deadlines. `shared/metro.ts` builds the timetable.                                                                                                                          |
 | Walking                    | `server/places.ts` uses Mapbox Directions for eligible walking legs, the graph in `shared/foot.ts` for nearby stations and offline navigation and OSRM as a fallback. `shared/walking.ts` measures progress. `client/walk/` renders the street view, plan, controls and voice cues. |
@@ -46,6 +48,12 @@ Keep shared calculations in `shared/` and reusable UI in `client/components/`. K
 
 ## Quick regression routes
 
+Test the national network using public stops. On a new local install `HALTIGO_REFRESH=1 bun start` downloads all four feeds and spends provider quota. Reuse existing indexes in `.cache/gtfs/` when available. `bun test tests/transit.test.ts tests/encoding.test.ts` uses temporary fixtures without the network.
+
+- Try a train from Charleroi-Central to Bruxelles-Midi, a bus to Charleroi Airport, a tram at Gent Sint-Pietersstation and a metro at Arts-Loi. Check French, Dutch and German, including alerts with missing translations.
+- For a weekday arrival, try Waterloo in Charleroi to Arts-Loi via train. Check every transfer and the final walk. Star a departure stop, disconnect and verify that only published times are offered. Check a cancelled service and an outdated estimate.
+- Open **Métro de Charleroi** for the following checks, then return to **Réseau belge**.
+
 1. Choose **Palais → Waterloo** and **Tout à pied**. Step through the first turn, switch to the plan and back, then seek to the entrance. Reverse the route and check the arrival at Palais. Use simulated positions for permission loss, rerouting and arrival.
 2. Choose **Waterloo → Fontaine** on **M2**. Check boarding, intermediate stops, arrival and the transition out of the ride. Use a service day covered by the fixture in `tests/network.ts` for deterministic tests.
 3. For an address-to-address journey, set **Arrivée** and check both walking legs. Verify that a missed tram updates the available options without erasing an active walk.
@@ -58,6 +66,7 @@ Use the built-in browser for Codex UI checks. Report which checks used a simulat
 
 - Keep Apple Maps credentials on the server. Use `server/appleMaps.ts` only for the public stop and entrance coordinates from `shared/stationAccess.ts`. Restrict short-lived browser tokens to the app domain and display Apple results only on the isolated Apple map in `client/plans/`. Never store them, pass them to the router or use them as building geometry.
 - Keep Mapbox optional and limited to Standard, selected walking legs and one Search Box forward call after typing pauses. Use a display token restricted to the Haltigo Maps HTTPS origin and a separate server-only API token. Never expose a development token in production. Preserve the device and server budgets in `shared/mapBudget.ts` and the private SQLite ledger across updates. No client-side budget can cap a Mapbox invoice. Fall back to the local OSM and SPW plan on failure.
+- Use `server/encoding.ts` for text compression, preserve `Vary: Accept-Encoding` and test identity as well as gzip. Keep public assets and dynamic requests separate. Never cache national requests in the service worker. Explicitly starred stops can retain up to 32 scheduled departures for one day without live data.
 - Keep the service worker allowlist in sync with Vite. Only the public app shell, anonymous timetable, public footpath graph and local scenery belong in the offline cache. Test a warm offline reload, reconnection, a failed install and a newer timetable. Keep requests for live data, user locations, provider tiles, credentials, searches and walking legs out of the cache.
 - Confirm the stop sequence against the platform ID before using it as a tie-breaker in web and native train tracking.
 

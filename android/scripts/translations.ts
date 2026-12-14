@@ -7,15 +7,7 @@ const native = {
     'Open Haltigo Maps en geef toegang tot je locatie om te starten.',
     'Öffne Haltigo Maps und erlaube den Standortzugriff zum Starten.',
   ],
-  'Démarrage…': ['Starten…', 'Startet…'],
-  'Position en attente': ['Wachten op locatie', 'Standort ausstehend'],
-  'activité non autorisée': ['activiteit niet toegestaan', 'Aktivität nicht erlaubt'],
-  'marche détectée': ['stappen gedetecteerd', 'Gehen erkannt'],
-  'véhicule détecté': ['voertuig gedetecteerd', 'Fahrzeug erkannt'],
-  'activité en écoute': ['activiteitsherkenning aan', 'Aktivitätserkennung aktiv'],
-  'activité indisponible': ['activiteit niet beschikbaar', 'Aktivität nicht verfügbar'],
   accéléromètre: ['versnellingsmeter', 'Beschleunigungssensor'],
-  pas: ['stappen', 'Schritte'],
   'Installe une voix française hors connexion dans Android.': [
     'Installeer in Android een Nederlandse stem voor offlinegebruik.',
     'Installiere unter Android eine deutsche Offline-Stimme.',
@@ -64,7 +56,6 @@ const native = {
     'Start nicht möglich. Prüfe Standort und Abfahrt.',
   ],
   'Position du téléphone': ['Locatie van je telefoon', 'Telefonstandort'],
-  'Rame localisée par le TEC': ['Tram gelokaliseerd door de TEC', 'Tram von TEC geortet'],
   'Estimation avec les capteurs': ['Schatting met sensoren', 'Schätzung mit Sensoren'],
   'En attente de localisation': ['Wachten op locatie', 'Warten auf Standort'],
   'Dernière position connue': ['Laatst bekende locatie', 'Letzter bekannter Standort'],
@@ -73,10 +64,6 @@ const native = {
     'Ende der Fahrt mit Haltigo Maps',
   ],
   'Montée détectée · {0}': ['Instappen gedetecteerd · {0}', 'Einstieg erkannt · {0}'],
-  'Direction {0}. Vérifie la rame.': [
-    'Richting {0}. Controleer je tram.',
-    'Richtung {0}. Prüfe deine Tram.',
-  ],
   'ta destination': ['je bestemming', 'deinem Ziel'],
   'Hors de l’itinéraire': ['Buiten de route', 'Abseits der Route'],
   'Marche vers {0}': ['Wandel naar {0}', 'Gehe zu {0}'],
@@ -97,27 +84,11 @@ const native = {
   'Départ imminent': ['Vertrek zo meteen', 'Abfahrt in Kürze'],
   'Départ dans {0}': ['Vertrek over {0}', 'Abfahrt in {0}'],
   '{0} · vers {1}': ['{0} · richting {1}', '{0} · Richtung {1}'],
-  'Choisis une autre rame dans ton itinéraire.': [
-    'Kies een andere tram voor je reis.',
-    'Wähle eine andere Tram für deine Fahrt.',
-  ],
-  'La rame semble déjà partie. Vérifie ton départ.': [
-    'De tram lijkt al vertrokken. Controleer je vertrek.',
-    'Die Tram scheint schon abgefahren zu sein. Prüfe deine Abfahrt.',
-  ],
-  'Rejoins la station. Le suivi à bord reste disponible manuellement.': [
-    'Ga naar de halte. Je kunt de ritbegeleiding nog handmatig starten.',
-    'Gehe zur Haltestelle. Du kannst die Fahrtbegleitung weiterhin manuell starten.',
-  ],
   'Changer de tram': ['Overstappen', 'Tram wechseln'],
   'Continuer à pied': ['Te voet verdergaan', 'Zu Fuß weiter'],
   'Terminer le trajet': ['Reis beëindigen', 'Fahrt beenden'],
   Après: ['Na', 'Nach'],
   'Prochain arrêt · {0}': ['Volgende halte · {0}', 'Nächste Haltestelle · {0}'],
-  'Arrivée prévue · vérifie la station avant de descendre': [
-    'Verwachte aankomst · controleer de halte voor je uitstapt',
-    'Erwartete Ankunft · prüfe vor dem Aussteigen die Haltestelle',
-  ],
   'Descends ici · {0}': ['Stap hier uit · {0}', 'Hier aussteigen · {0}'],
   'Prépare-toi à descendre': ['Maak je klaar om uit te stappen', 'Zum Aussteigen bereit machen'],
   'Prochain arrêt · {0}{1}': ['Volgende halte · {0}{1}', 'Nächste Haltestelle · {0}{1}'],
@@ -126,15 +97,10 @@ const native = {
   'Descends à {0}': ['Stap uit bij {0}', 'Bei {0} aussteigen'],
   'La position s’éloigne de la ligne': ['Je beweegt weg van de lijn', 'Du entfernst dich von der Linie'],
   'Puis {0} · {1}': ['Daarna {0} · {1}', 'Dann {0} · {1}'],
-  'Service perturbé. Vérifie les annonces dans la rame.': [
-    'Verstoorde dienst. Luister naar de aankondigingen in de tram.',
-    'Betrieb gestört. Achte auf die Ansagen in der Tram.',
-  ],
   'Fin du guidage': ['Einde van de begeleiding', 'Ende der Führung'],
-  'Rejoins le quai vers {0}': ['Ga naar het perron richting {0}', 'Gehe zum Bahnsteig Richtung {0}'],
-  'Départ difficile à rejoindre. Vérifie le tram suivant.': [
-    'Dit vertrek wordt krap. Controleer de volgende tram.',
-    'Diese Abfahrt ist knapp. Prüfe die nächste Tram.',
+  'Vérifie si tu peux prendre le départ suivant.': [
+    'Kijk of je de volgende rit kunt nemen.',
+    'Prüfe, ob du die nächste Verbindung nehmen kannst.',
   ],
   'Les notifications sont désactivées.': [
     'Meldingen zijn uitgeschakeld.',
@@ -218,7 +184,6 @@ const native = {
     'Het toegangsplan is niet beschikbaar. De dienstregeling blijft beschikbaar.',
     'Der Zugangsplan ist nicht verfügbar. Die Fahrpläne bleiben zugänglich.',
   ],
-  'Position ± {0} m': ['Locatie ± {0} m', 'Standort ± {0} m'],
   'Correspondance · {0}': ['Overstap · {0}', 'Umstieg · {0}'],
   'Direction {0}': ['Richting {0}', 'Richtung {0}'],
   'Rejoins {0}': ['Ga naar {0}', 'Gehe zu {0}'],
@@ -226,20 +191,16 @@ const native = {
   '{0} arrêt restant': ['Nog {0} halte', 'Noch {0} Haltestelle'],
   '{0} arrêts restants': ['Nog {0} haltes', 'Noch {0} Haltestellen'],
 } as const
-const shared = [
-  'Réessayer',
-  'Fermer',
-  'Annuler',
-  'Station indiquée',
-  'Estimation horaire',
-  'Tu es arrivé',
-  'Arrêt non desservi',
-  'Je suis à bord',
-  'Dans {0}',
-  'estimation',
-  'min',
-] as const satisfies readonly (keyof typeof messages)[]
-export const nativeMessages: Record<string, readonly [string, string]> = {
-  ...Object.fromEntries(shared.map((key) => [key, messages[key]])),
-  ...native,
+// Keep navigation phrases in sync with the Android sources. A newly
+// introduced message without both translations must fail the build.
+const keys = new Set<string>()
+for (const file of new Bun.Glob('android/app/src/main/java/**/*.kt').scanSync('.')) {
+  const code = await Bun.file(file).text()
+  for (const match of code.matchAll(/\b(?:tr|localized)\(\s*"([^"]+)"/g)) keys.add(match[1])
+}
+export const nativeMessages: Record<string, readonly [string, string]> = {}
+for (const key of [...keys].sort()) {
+  const pair = native[key as keyof typeof native] ?? messages[key as keyof typeof messages]
+  if (!pair?.[0] || !pair[1]) throw new Error('Missing Dutch or German guidance for ' + key)
+  nativeMessages[key] = pair
 }

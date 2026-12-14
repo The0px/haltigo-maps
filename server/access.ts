@@ -66,23 +66,22 @@ export function acceptsOrigin(req: Request, origin: string, dev: boolean) {
 
 // Keep a bounded, short-lived budget for expensive requests. Live data is shared
 // across clients and already has a separate provider quota.
+const limits = new Map([
+  ['/api/transit', 100],
+  ['/api/transit/plan', 12],
+  ['/api/mapbox', 8],
+  ['/api/walk', 120],
+  ['/api/search', 45],
+  ['/api/push', 30],
+  ['/api/plans', 15],
+  ['/api/passages', 15],
+])
 export class RequestBudget {
   private buckets = new Map<string, number>()
   private minute = -1
 
   allows(path: string, address: string, now = Date.now()) {
-    const limit =
-      path === '/api/mapbox'
-        ? 8
-        : path === '/api/walk'
-          ? 120
-          : path === '/api/search'
-            ? 45
-            : path === '/api/push'
-              ? 30
-              : path === '/api/plans' || path === '/api/passages'
-                ? 15
-                : 0
+    const limit = limits.get(path)
     if (!limit) return true
     const minute = Math.floor(now / 60000)
     if (minute !== this.minute) {

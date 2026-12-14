@@ -23,13 +23,13 @@ function reason(e: GeolocationPositionError) {
 export const asPlace = (fix: Fix): Place => ({
   name: tr('Ma position'),
   coord: fix.coord,
-  detail: tr('Précision ±') + ' ' + Math.round(fix.accuracy) + ' m',
+  detail: tr(fix.accuracy > 50 ? 'Position approximative' : 'Position du téléphone'),
   source: 'gps',
 })
 export function locate() {
   return new Promise<Fix>((resolve, reject) => {
     if (!navigator.geolocation || !window.isSecureContext)
-      return reject(new Error(tr('La localisation nécessite une page sécurisée ou localhost.')))
+      return reject(new Error(tr('Position indisponible sur cet appareil.')))
     navigator.geolocation.getCurrentPosition(
       (p) => resolve(fixFor(p)),
       (e) => reject(new Error(reason(e))),
