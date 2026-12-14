@@ -1,5 +1,7 @@
 import { startLanguage, useLanguage } from '../language'
-import { tr } from '../../shared/i18n'
+import { setLanguage, tr } from '../../shared/i18n'
+import { searchRequest } from './protocol'
+import { PlaceSearch } from './PlaceSearch'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MapPinned, TramFront, X } from 'lucide-react'
@@ -221,4 +223,37 @@ function Page() {
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<Page />)
+const root = createRoot(document.getElementById('root')!)
+if (search.get('search') === '1') {
+  // Wait for the initiating app. Search text must never appear in a URL.
+  function receive(event: MessageEvent) {
+    if (
+      framed ? event.origin !== location.origin || event.source !== window.parent : event.source !== null
+    )
+      return
+    const config = searchRequest(event.data)
+    if (!config) return
+    window.removeEventListener('message', receive)
+    clearTimeout(deadline)
+    stopLanguage()
+    setLanguage(config.language)
+    document.documentElement.lang = config.language
+    document.title = tr('Apple Plans')
+    root.render(<PlaceSearch config={config} />)
+  }
+  window.addEventListener('message', receive)
+  const deadline = window.setTimeout(
+    () =>
+      root.render(
+        <header>
+          {tr('Apple Plans est indisponible')}
+          {!framed && (
+            <a href="/" aria-label={tr('Retour à Haltigo Maps')}>
+              <X size={23} />
+            </a>
+          )}
+        </header>,
+      ),
+    6500,
+  )
+} else root.render(<Page />)

@@ -105,6 +105,7 @@ describe('Plan d’accès limité aux arrêts TEC', () => {
     const { payload } = await jwtVerify(session.token!, publicKey, { currentDate: new Date(clock) })
     expect(payload).toMatchObject({ scope: 'mapkit_js', origin: 'tram.example.org', exp: morning + 600 })
     expect(JSON.stringify(session).includes('PRIVATE KEY')).toBeFalse()
+    expect(await service.handle({ search: true }, network.stations)).toEqual({ token: session.token! })
     expect(paths).toEqual([])
     const result = await Promise.all(
       [0, 1].map((entry) => service.handle({ ...request, entry }, network.stations)),
@@ -121,6 +122,10 @@ describe('Plan d’accès limité aux arrêts TEC', () => {
     for (const input of [
       {},
       { station: 'constructor' },
+      { search: true, query: 'Bruxelles-Midi' },
+      { search: true, station: waterloo.id },
+      { search: true, coord: at },
+      { search: 'true' },
       { ...request, coord: at },
       { ...request, entry: 3 },
       { ...request, entry: -1 },
@@ -129,6 +134,9 @@ describe('Plan d’accès limité aux arrêts TEC', () => {
     ])
       await expect(service.handle(input, network.stations)).rejects.toMatchObject({ status: 400 })
     await expect(service.handle(request, network.stations)).rejects.toMatchObject({ status: 503 })
+    await expect(service.handle({ search: true }, network.stations)).rejects.toMatchObject({
+      status: 503,
+    })
     expect(calls).toBe(0)
     expect(appleConfig({})).toBeUndefined()
     expect(plansHeaders['Permissions-Policy']).toContain('geolocation=()')

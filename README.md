@@ -233,7 +233,7 @@ Le service worker `alerts.js` remplace la version de base une fois l’installat
 
 | Service             | Appareil sur 24 h | Appareil sur 32 jours | VPS sur 24 h | VPS sur 32 jours |
 | ------------------- | ----------------: | --------------------: | -----------: | ---------------: |
-| Ouvertures de carte |                20 |                   250 |           60 |              900 |
+| Ouvertures de carte |                30 |                   375 |           90 |            1 350 |
 | Chemins à pied      |                40 |                   500 |           80 |            1 500 |
 | Recherches          |                80 |                   900 |          150 |            3 000 |
 
@@ -245,7 +245,9 @@ Au démarrage du serveur public, le journal indique si la carte est disponible, 
 
 ## Vie privée et limites
 
-- Le plan d’accès isolé utilise [Apple Plans](https://developer.apple.com/documentation/applemapsserverapi/) uniquement à la demande. Le serveur accepte un identifiant de station TEC et un indice d’entrée. Il transmet à Apple les coordonnées publiques de l’accès sélectionné pour obtenir une rue proche. Le navigateur reçoit un jeton MapKit JS temporaire limité au domaine. Les réponses géographiques d’Apple ne sont ni stockées ni reprises dans le routage ou les modèles 3D.
+- Dans les champs de départ et d’arrivée, **Apple Plans** ouvre une carte séparée. Saisis trois caractères ou plus, puis sélectionne un lieu et un arrêt. Si une recherche de quatre caractères ou plus ne donne rien, Haltigo réessaie une fois avec le nom de la ville de la carte. Pour aller jusqu’à une adresse avec la marche finale, utilise la recherche habituelle.
+- Les suggestions et lieux [MapKit JS](https://developer.apple.com/documentation/mapkitjs/search/autocomplete) restent sur la carte Apple. Apple reçoit le texte saisi dans cette fenêtre, y compris celui repris à l’ouverture, et la zone de la carte. La recherche d’arrêts demande uniquement une maille publique de 0,05° au serveur Haltigo, puis classe les arrêts sur l’appareil à moins de 3 km à vol d’oiseau. En vue métro, les entrées sont comparées sur l’appareil. Seul l’identifiant d’un arrêt choisi et vérifié dans les horaires rejoint le trajet.
+- Le serveur signe les jetons MapKit JS temporaires limités au domaine. Il ne reçoit aucun texte de recherche Apple. Le plan d’accès accepte aussi un identifiant de station TEC et un indice d’entrée pour demander une rue proche à [Apple Maps Server API](https://developer.apple.com/documentation/applemapsserverapi/). Les réponses géographiques d’Apple ne sont ni stockées ni reprises dans le routage ou les modèles 3D.
 - Le rendu utilise [Mapbox Earcut](https://github.com/mapbox/earcut) localement pour les surfaces 3D et [Maki](https://github.com/mapbox/maki) pour les pictogrammes. La licence ISC d’Earcut figure dans `client/public/earcut-license.txt`. Les suggestions utilisent une sélection des équivalences de rues de [Mapbox Geocoder Abbreviations 4.6.15](https://www.npmjs.com/package/@mapbox/geocoder-abbreviations/v/4.6.15) et un classement adapté de [Carmen 34.1.4](https://www.npmjs.com/package/@mapbox/carmen/v/34.1.4), avec les licences MIT et BSD dans `client/public/geocoding-licenses.txt`.
 
 - Ton navigateur conserve les arrêts favoris, leurs prochains horaires prévus et les paramètres de trajet, de carte et de suivi à bord. Les recherches récentes restent en mémoire pendant la session. Haltigo Maps n’enregistre pas de trace GPS sur disque.

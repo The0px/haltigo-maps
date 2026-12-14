@@ -1,3 +1,4 @@
+import { stopResponse, type PlansSearch, type PlansStop } from './plans/protocol'
 import { receiveNativeLanguage } from './language'
 import { languages, type Language, type LanguageSetting } from '../shared/i18n'
 import { useSyncExternalStore } from 'react'
@@ -86,6 +87,7 @@ type Command =
   | ReturnType<typeof transitCommand>
   | { type: 'permission'; permission: 'locate' | 'motion' | 'notify' }
   | { type: 'language'; setting: LanguageSetting }
+  | PlansSearch
   | { type: 'plans'; station: string; line?: string }
   | { type: 'wake'; enabled: boolean }
   | { type: 'preferences'; voice?: boolean; sensors?: boolean; stops?: boolean }
@@ -140,12 +142,14 @@ function back() {
 export function connectAndroid() {
   if (!isAndroid()) return
   window.HaltigoNative!.onmessage = (event) => {
-    let message: NativeState | { type: 'back' | 'showTrip' }
+    let message: NativeState | PlansStop | { type: 'back' | 'showTrip' }
     try {
       message = JSON.parse(event.data)
     } catch {
       return
     }
+    if (stopResponse(message))
+      window.dispatchEvent(new CustomEvent('haltigo-plans-stop', { detail: message }))
     if (message?.type === 'back') back()
     if (message?.type === 'showTrip') window.dispatchEvent(new Event('haltigo-trip'))
     if (message?.type !== 'state') return

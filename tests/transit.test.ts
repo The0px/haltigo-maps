@@ -10,6 +10,7 @@ import { lookupNames } from '../server/transit/stations'
 import { buildFeed, stopLabel } from '../server/transit/import'
 import { Belgium, Schedule, station } from '../server/transit/network'
 import {
+  publicStops,
   searchNetwork,
   timetable,
   lineView,
@@ -24,6 +25,7 @@ import { alignPlatform, throughPlatform, trainGeometry } from '../server/transit
 import { nowSeconds, localTime, plusDay } from '../shared/time'
 import { setLanguage } from '../shared/i18n'
 import {
+  stopTile,
   applyProgress,
   displayedCoord,
   movingService,
@@ -120,6 +122,33 @@ afterAll(() => {
 })
 
 describe('Horaires belges', () => {
+  test('le plan récupère une zone publique puis uniquement un arrêt du réseau choisi', () => {
+    const tile = stopTile([4.3367, 50.8355])
+    expect(tile).toEqual(stopTile([4.343, 50.838]))
+    const input = { action: 'stops', language: 'nl', tile }
+    expect(networksFor(parseQuery(input, now), now)).toEqual([])
+    const stops = publicStops(net, { tile }, 'nl')
+    expect(stops.find((s) => s.operator === 'sncb')?.name).toBe('Brussel-Zuid')
+    expect(stops.some((s) => s.operator === 'stib')).toBeTrue()
+    const rail = publicStops(net, { tile, mode: 'train' }, 'de')
+    expect(rail.map((s) => s.name)).toEqual(['Brüssel-Süd'])
+    const stop = rail[0].id
+    expect(publicStops(net, { stop }, 'fr')[0]?.name).toBe('Bruxelles-Midi')
+    expect(publicStops(net, { stop, operator: 'stib' }, 'fr')).toEqual([])
+    expect(publicStops(net, { stop: 'unknown' }, 'fr')).toEqual([])
+    expect(networksFor(parseQuery({ action: 'stops', language: 'fr', stop }, now), now)).toEqual([])
+    for (const extra of [
+      { tile: [4.3367, 50.8355] },
+      { tile: [-1, 1900] },
+      { tile: [80] },
+      { tile: [80, 1000, 3] },
+      { query: 'Bruxelles' },
+      { stop },
+      { coord: [4.343, 50.838] },
+    ]) {
+      expect(() => parseQuery({ ...input, ...extra }, now)).toThrow()
+    }
+  })
   test('groupe les quais, les traductions et les arrêts publiés, sans confondre les identifiants', () => {
     expect(stopLabel('CHARLEROI Gare Centrale - Quai 04 (M)')).toBe('CHARLEROI Gare Centrale')
     expect(stopLabel('Gent Sint-Pietersstation perron 3')).toBe('Gent Sint-Pietersstation')

@@ -191,7 +191,7 @@ export function About({ tt, now, back, offline }: InfoProps) {
         </p>
         <p>
           {tr(
-            'Le plan d’accès charge Apple Plans uniquement quand tu l’ouvres. Apple reçoit la zone consultée et les coordonnées publiques de l’entrée ou de l’arrêt pour retrouver la rue. Haltigo Maps ne lui transmet ni ta position GPS ni ton trajet.',
+            'Apple Plans se charge à ta demande. Apple reçoit la zone affichée, les recherches faites dans sa fenêtre et les accès publics consultés. Haltigo reçoit une zone approximative pour trouver les arrêts. Seul l’arrêt choisi sert au trajet. Ton GPS et ton itinéraire ne sont pas envoyés à Apple.',
           )}
         </p>
         <p>

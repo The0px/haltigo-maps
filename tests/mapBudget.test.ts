@@ -74,14 +74,17 @@ describe('Plafonds Mapbox', () => {
       const b = serverMapBudget(path)
       try {
         expect(statSync(path).mode & 0o777).toBe(0o600)
-        for (let i = 0; i < mapLimits.map.server[0]; i++)
-          expect((i % 2 ? a : b).take('map', epoch)).toBe(true)
+        // The previous release allowed 60 openings before switching to the local map.
+        for (let i = 0; i < 60; i++) expect((i % 2 ? a : b).take('map', epoch)).toBe(true)
       } finally {
         a.close()
         b.close()
       }
       const restored = serverMapBudget(path)
       try {
+        expect(restored.available('map', epoch)).toBe(true)
+        for (let i = 60; i < 90; i++) expect(restored.take('map', epoch)).toBe(true)
+        expect(restored.available('map', epoch)).toBe(false)
         expect(restored.take('map', epoch)).toBe(false)
         expect(restored.take('search', epoch)).toBe(true)
         expect(restored.take('directions', epoch)).toBe(true)

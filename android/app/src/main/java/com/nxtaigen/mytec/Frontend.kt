@@ -168,12 +168,20 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
 
     // Keep the vendor map in a different renderer document. It has neither
     // the native message listener nor access to files, sensors or the phone's GPS.
-    @SuppressLint("SetJavaScriptEnabled")
     fun openPlans(id: String, line: String?) {
-        if (plans != null || paused || web == null) return
         val target = "$ORIGIN/plans.html".toUri().buildUpon().appendQueryParameter("station", id)
         if (line != null) target.appendQueryParameter("line", line)
-        val address = target.build().toString()
+        presentPlans(target.build().toString())
+    }
+
+    fun searchPlans(message: JSONObject) {
+        val seed = plansRequest(message) ?: return
+        presentPlans(SEARCH_PLANS, seed)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun presentPlans(address: String, seed: String? = null) {
+        if (plans != null || paused || web == null) return
         val view = WebView(activity)
         plans = view
         view.settings.apply {
@@ -186,6 +194,14 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
         view.webViewClient = object : WebViewClient() {
+            private var initial = seed
+            override fun onPageFinished(v: WebView, url: String) {
+                val data = initial ?: return
+                if (v !== plans || url != SEARCH_PLANS || v.url != SEARCH_PLANS) return
+                initial = null
+                runCatching { v.postWebMessage(WebMessage(data), ORIGIN.toUri()) }.onFailure { fail() }
+            }
+
             private fun fail() {
                 if (view === plans) {
                     closePlans()
@@ -197,6 +213,18 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
                 val url = request.url
                 if (!request.isForMainFrame) return url.secureHost()?.endsWith(".apple-mapkit.com") != true
                 if (url.toString() == address) return false
+                if (address == SEARCH_PLANS && v === plans && v.url == address && request.hasGesture() &&
+                    request.method == "GET" && !request.isRedirect && url.haltigo()) {
+                    val id = plansStop(url.toString())
+                    if (id != null) {
+                        parent.post {
+                            if (view === plans && !paused && closePlans()) {
+                                send(JSONObject().put("type", "plansStop").put("id", id))
+                            }
+                        }
+                        return true
+                    }
+                }
                 if (url.toString() == "$ORIGIN/") parent.post { if (view === plans) closePlans() }
                 else if (request.hasGesture() && url.secureHost() in setOf("www.apple.com", "maps.apple.com", "legal.apple.com"))
                     activity.open(android.content.Intent(android.content.Intent.ACTION_VIEW, url))

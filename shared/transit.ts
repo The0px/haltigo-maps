@@ -200,7 +200,17 @@ export interface AreaResult {
   stops: TransitStop[]
   vehicles: MovingService[]
 }
+// Address search can request a public area of stops without sharing a precise position.
+export type StopTile = [column: number, row: number]
+const cellsPerDegree = 20
+export function stopTile([lon, lat]: Coord): StopTile {
+  return [Math.round(lon * cellsPerDegree), Math.round(lat * cellsPerDegree)]
+}
+export function tileCenter([x, y]: StopTile): Coord {
+  return [x / cellsPerDegree, y / cellsPerDegree]
+}
 export interface TransitRequests {
+  stops: [TransitFilter & ({ tile: StopTile } | { stop: string }), TransitStop[]]
   sources: [{}, DataSource[]]
   search: [TransitFilter & { query: string; near?: Coord; stopsOnly?: boolean }, SearchResult]
   board: [TransitFilter & { stop: string; line?: string; at: number }, BoardResult]

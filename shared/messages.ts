@@ -893,6 +893,38 @@ export const messages = {
   'Calcul…': ['Berekenen…', 'Berechnung…'],
   'Plan d’accès': ['Toegangsplan', 'Zugangsplan'],
   'Plan d’accès au tram': ['Toegangsplan voor de tram', 'Zugang zur Tram'],
+  'Apple Plans': ['Apple Kaarten', 'Apple Karten'],
+  'Adresse ou lieu en Belgique': ['Adres of plaats in België', 'Adresse oder Ort in Belgien'],
+  'Chercher une adresse ou un lieu avec Apple Plans': [
+    'Een adres of plaats zoeken met Apple Kaarten',
+    'Eine Adresse oder einen Ort mit Apple Karten suchen',
+  ],
+  'Impossible de sélectionner cet arrêt. Réessaie.': [
+    'Deze halte kon niet worden gekozen. Probeer het opnieuw.',
+    'Diese Haltestelle konnte nicht ausgewählt werden. Versuche es erneut.',
+  ],
+  'Écris au moins 3 caractères pour trouver un lieu, puis choisis un arrêt proche.': [
+    'Typ minstens 3 tekens om een plaats te vinden en kies dan een halte in de buurt.',
+    'Gib mindestens 3 Zeichen ein, um einen Ort zu finden. Wähle dann eine Haltestelle in der Nähe.',
+  ],
+  'Apple reçoit ta recherche. Seul l’arrêt choisi sert au trajet.': [
+    'Apple ontvangt je zoekopdracht. Alleen de gekozen halte wordt voor de route gebruikt.',
+    'Apple erhält deine Suchanfrage. Nur die gewählte Haltestelle wird für die Route verwendet.',
+  ],
+  'Choisis un arrêt proche': ['Kies een halte in de buurt', 'Wähle eine Haltestelle in der Nähe'],
+  'Distances à vol d’oiseau': ['Afstand in vogelvlucht', 'Entfernung in Luftlinie'],
+  'La recherche a échoué. Réessaie dans un instant.': [
+    'Zoeken is mislukt. Probeer het zo opnieuw.',
+    'Die Suche ist fehlgeschlagen. Versuche es gleich noch einmal.',
+  ],
+  'Recherche des arrêts proches…': [
+    'Haltes in de buurt zoeken…',
+    'Haltestellen in der Nähe werden gesucht…',
+  ],
+  'Aucun arrêt à moins de 3 km avec ce choix de transport.': [
+    'Geen halte binnen 3 km voor deze vervoerskeuze.',
+    'Im Umkreis von 3 km gibt es keine Haltestelle für diese Verkehrsmittel.',
+  ],
   'Accès à la station sur Apple Plans': [
     'Toegang tot de halte in Apple Kaarten',
     'Zugang zur Haltestelle in Apple Karten',
@@ -1370,10 +1402,10 @@ export const messages = {
       '. De alternatieve kaart gebruikt OpenFreeMap. De site bewaart geen zoekopdrachten, reizen, gps-posities, tokens of livegegevens in de cache.',
       '. Die alternative Karte nutzt OpenFreeMap. Suchanfragen, Fahrten, GPS-Positionen, Tokens und Live-Antworten werden nicht im Website-Cache gespeichert.',
     ],
-  'Le plan d’accès charge Apple Plans uniquement quand tu l’ouvres. Apple reçoit la zone consultée et les coordonnées publiques de l’entrée ou de l’arrêt pour retrouver la rue. Haltigo Maps ne lui transmet ni ta position GPS ni ton trajet.':
+  'Apple Plans se charge à ta demande. Apple reçoit la zone affichée, les recherches faites dans sa fenêtre et les accès publics consultés. Haltigo reçoit une zone approximative pour trouver les arrêts. Seul l’arrêt choisi sert au trajet. Ton GPS et ton itinéraire ne sont pas envoyés à Apple.':
     [
-      'Het toegangsplan laadt Apple Kaarten pas als je het opent. Apple ontvangt het kaartgebied en de openbare coördinaten van de ingang of halte om de straat te vinden. Haltigo Maps deelt je gps-positie of reis niet met Apple.',
-      'Der Zugangsplan lädt Apple Karten erst beim Öffnen. Apple erhält den angezeigten Bereich und die öffentlichen Koordinaten des Eingangs oder der Haltestelle zur Straßensuche. Haltigo Maps übermittelt weder deinen GPS-Standort noch deine Route an Apple.',
+      'Apple Kaarten wordt alleen op jouw verzoek geladen. Apple ontvangt het kaartgebied, zoekopdrachten in dat venster en de bekeken openbare ingangen. Haltigo ontvangt een ruime zone om haltes te vinden. Alleen de gekozen halte wordt voor de route gebruikt. Je gps-positie en route worden niet naar Apple gestuurd.',
+      'Apple Karten wird nur auf Wunsch geladen. Apple erhält den angezeigten Bereich, Suchanfragen in diesem Fenster und die angezeigten öffentlichen Eingänge. Haltigo erhält ein ungefähres Gebiet, um Haltestellen zu finden. Nur die gewählte Haltestelle wird für die Route verwendet. Deine GPS-Position und Route werden nicht an Apple gesendet.',
     ],
   'Le suivi GPS et l’analyse des mouvements se font sur ton appareil. Dans l’application Android, le guidage démarré peut continuer écran verrouillé. La boussole à pied fonctionne aussi en aperçu si tu l’actives. Le cap reste sur ton téléphone. Haltigo Maps ne conserve aucune trace GPS ni mesure des capteurs. En cas de perte de signal, la progression calculée sur les rails reste une estimation. Tes stations favorites et tes paramètres restent sur ton appareil.':
     [

@@ -1298,6 +1298,7 @@ function Home({
                     ) : (
                       !mapOnly && (
                         <Planner
+                          line={line}
                           filters={filters}
                           tt={tt}
                           fields={fields}

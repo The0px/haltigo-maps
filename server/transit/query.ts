@@ -1,7 +1,14 @@
 import { inBelgium } from '../../shared/geo'
 import { isLanguage } from '../../shared/i18n'
 import { today, plusDay } from '../../shared/time'
-import { operators, operatorModes, modes, type Operator, type TransitQuery } from '../../shared/transit'
+import {
+  tileCenter,
+  operators,
+  operatorModes,
+  modes,
+  type Operator,
+  type TransitQuery,
+} from '../../shared/transit'
 import { PublicError } from '../places'
 
 const id = (x: unknown) =>
@@ -32,6 +39,19 @@ export function parseQuery(body: unknown, now: number): TransitQuery {
     case 'sources':
       ok = true
       break
+    case 'stops': {
+      const byId = 'stop' in q
+      const keys = ['action', 'language', 'operator', 'mode', byId ? 'stop' : 'tile']
+      ok =
+        Object.keys(q).every((k) => keys.includes(k)) &&
+        (byId
+          ? id(q.stop)
+          : Array.isArray(q.tile) &&
+            q.tile.length === 2 &&
+            q.tile.every(Number.isSafeInteger) &&
+            inBelgium(tileCenter(q.tile)))
+      break
+    }
     case 'search':
       ok = typeof q.query === 'string' && q.query.length <= 120 && (!q.near || inBelgium(q.near))
       break
@@ -79,6 +99,7 @@ export function parseQuery(body: unknown, now: number): TransitQuery {
 export function networksFor(q: TransitQuery, now: number): Operator[] {
   if (
     q.action === 'sources' ||
+    q.action === 'stops' ||
     q.action === 'search' ||
     ('at' in q && q.at != null && Math.abs(q.at - now) > 36_000)
   )

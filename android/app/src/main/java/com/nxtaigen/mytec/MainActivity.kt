@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
                 publish(true)
             }
             "exit" -> moveTaskToBack(true)
+            "plansSearch" -> screen.searchPlans(data)
             "plans" -> {
                 val id = data.optString("station")
                 if (repo.timetable?.stations?.containsKey(id) == true)

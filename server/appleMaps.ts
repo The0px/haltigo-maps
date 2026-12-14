@@ -145,6 +145,21 @@ export class AppleMaps {
     return this.pending
   }
   async handle(input: unknown, stations: Record<string, Station>) {
+    // MapKit JS sends the user's text straight to Apple. This endpoint only
+    // issues the same short-lived, origin-bound display token as the access map.
+    if (
+      input &&
+      typeof input === 'object' &&
+      'search' in input &&
+      input.search === true &&
+      Object.keys(input).length === 1
+    ) {
+      try {
+        return { token: await this.webToken() }
+      } catch {
+        throw unavailable()
+      }
+    }
     const { station: id, entry } = (input ?? {}) as { station?: string; entry?: number }
     if (
       typeof id !== 'string' ||

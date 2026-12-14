@@ -6,6 +6,7 @@ import { nowSeconds } from '../shared/time'
 
 import { api } from './api'
 import { isAndroid } from './android'
+import { metroDirectory } from './metroDirectory'
 export { api } from './api'
 export function useClock(period = 1000) {
   const [now, setNow] = useState(nowSeconds)
@@ -69,7 +70,6 @@ export function watchLive(
   void update()
 }
 
-declare const __METRO_DIRECTORY__: Pick<Network, 'stations' | 'routes' | 'version' | 'published'>
 export function useNetwork(regional = false, loadingLocal = false) {
   const now = useClock(regional ? 0 : 30000)
   const [detail, detailRequested] = useState(false)
@@ -153,7 +153,7 @@ export function useNetwork(regional = false, loadingLocal = false) {
     if (net) return new Timetable(net, live, nowSeconds())
     if (regional)
       return new Timetable(
-        { ...__METRO_DIRECTORY__, calendar: {}, platforms: {}, patterns: [], shapes: {}, trips: [] },
+        { ...metroDirectory(), calendar: {}, platforms: {}, patterns: [], shapes: {}, trips: [] },
         undefined,
         now,
       )

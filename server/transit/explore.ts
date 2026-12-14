@@ -2,6 +2,7 @@ import type { Language } from '../../shared/i18n'
 import { distance, normalize } from '../../shared/geo'
 import { nowSeconds } from '../../shared/time'
 import {
+  tileCenter,
   movingService,
   serviceProgress,
   type BoardResult,
@@ -70,6 +71,14 @@ function stopQuery(q: string) {
         : ''
     if (label) return { mode, label, words: label.split(' ') }
   }
+}
+export function publicStops(net: Belgium, input: TransitRequests['stops'][0], lang: Language) {
+  if ('stop' in input) {
+    const node = net.stops.get(input.stop)
+    return node && serves(node, input) ? [station(node, lang)] : []
+  }
+  // The furthest tile corner in Belgium is 3.4 km from its centre.
+  return net.nearby(tileCenter(input.tile), 6500, input).map(({ node }) => station(node, lang))
 }
 export function searchNetwork(
   net: Belgium,

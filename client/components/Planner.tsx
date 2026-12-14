@@ -1,3 +1,4 @@
+import { AppleSearchButton } from './PlansButton'
 import { placeLabels } from '../../shared/address'
 import { tr, locale, localizedMessage } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
@@ -91,6 +92,7 @@ type Props = {
   tt: Timetable
   fields: Fields
   filters: React.ReactNode
+  line?: string
   schedule?: () => void
   onFields: (v: Fields) => void
   onChoose: (f: Field, v: Place) => void
@@ -150,6 +152,7 @@ export function Planner({
   tt,
   fields,
   filters,
+  line,
   schedule,
   onFields,
   onChoose,
@@ -180,7 +183,12 @@ export function Planner({
     if (!active) return
     inputs.current[active]?.focus()
     const outside = (ev: PointerEvent) => {
-      if (!phoneLayout() && !box.current?.contains(ev.target as Node)) activate()
+      if (
+        !phoneLayout() &&
+        !document.getElementById('root')?.inert &&
+        !box.current?.contains(ev.target as Node)
+      )
+        activate()
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
@@ -306,18 +314,28 @@ export function Planner({
             role="listbox"
             aria-label={tr('Résultats de recherche')}
           >
-            {!searching && (
-              <div className="quick-picks">
-                <button onClick={() => onGps(active)}>
-                  <Navigation size={16} />
-                  {requesting ? tr('Localisation…') : tr('Ma position')}
-                </button>
-                <button onClick={() => onPick(active)}>
-                  <MapPinned size={17} />
-                  {tr('Sur la carte')}
-                </button>
-              </div>
-            )}
+            <div className="quick-picks plans-actions">
+              {!searching && (
+                <>
+                  <button onClick={() => onGps(active)}>
+                    <Navigation size={16} />
+                    {requesting ? tr('Localisation…') : tr('Ma position')}
+                  </button>
+                  <button onClick={() => onPick(active)}>
+                    <MapPinned size={17} />
+                    {tr('Sur la carte')}
+                  </button>
+                </>
+              )}
+              <AppleSearchButton
+                key={active}
+                local
+                line={line}
+                query={query}
+                stations={tt.data.stations}
+                choose={(station) => take(stationPlace(station))}
+              />
+            </div>
             {!searching && (
               <div className="suggest-label">
                 {recent.length ? tr('Récents et stations') : tr('Stations populaires')}

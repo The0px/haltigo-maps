@@ -82,9 +82,9 @@ main {
   bottom: 0;
   left: 14px;
   width: 4px;
-  height: 24px;
+  height: var(--length, 24px);
   border-radius: 3px;
-  background: #155ebd;
+  background: var(--pin, #155ebd);
   box-shadow: 0 0 0 1px white;
   transform-origin: 50% 100%;
   transform: rotate(var(--angle));
@@ -94,13 +94,13 @@ main {
   display: grid;
   place-items: center;
   position: absolute;
-  top: 1px;
+  top: calc(1px + var(--lift, 0px));
   left: calc(1px + var(--shift));
   width: 26px;
   height: 26px;
   border: 2px solid white;
   color: white;
-  background: #155ebd;
+  background: var(--pin, #155ebd);
   border-radius: 50%;
   font:
     700 14px Inter,

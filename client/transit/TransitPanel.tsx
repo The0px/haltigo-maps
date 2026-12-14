@@ -3,7 +3,8 @@ import { routeSegments } from '../../shared/routeShape'
 import type { Timetable } from '../../shared/metro'
 import { isCharleroi, metroService } from './metroService'
 import { useTunnel } from './useTunnel'
-import { cities, cityIds, cityName, localMap } from '../regions'
+import { AppleSearchButton } from '../components/PlansButton'
+import { cities, cityIds, cityName, homeFor, localMap } from '../regions'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
@@ -1000,6 +1001,15 @@ export function TransitPanel({
                     <Crosshair size={16} />
                     {gps ? tr('Localisation en cours…') : tr('Ma position')}
                   </button>
+                )}
+                {input && (
+                  <AppleSearchButton
+                    key={input}
+                    query={text}
+                    city={nearbyCity ?? preferences.homeCity ?? homeFor(language())}
+                    filter={filter}
+                    choose={pick}
+                  />
                 )}
                 {!!active && (
                   <button className="be-quiet" onClick={() => changeFilter({})}>

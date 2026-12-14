@@ -1,7 +1,7 @@
 // An extra day at the edges covers 31-day billing periods across time zones.
 // Search Box uses /forward with auto_complete, billed per request.
 export const mapLimits = {
-  map: { device: [20, 250], server: [60, 900] },
+  map: { device: [30, 375], server: [90, 1350] },
   directions: { device: [40, 500], server: [80, 1500] },
   search: { device: [80, 900], server: [150, 3000] },
 } as const

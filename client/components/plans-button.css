@@ -29,6 +29,7 @@
   flex: 1;
   min-height: 0;
   display: flex;
+  flex-direction: column;
   padding: 0;
   overflow: hidden;
 }
@@ -36,6 +37,7 @@
   flex: 1;
   width: 100%;
   min-width: 0;
+  min-height: 0;
   border: 0;
   height: 100%;
 }
@@ -55,4 +57,31 @@
   html body .modal.plans-modal .modal-header {
     padding-block: clamp(5px, 1.4dvh, 12px);
   }
+}
+.plans-feedback {
+  display: block;
+  font-size: 13px;
+  padding: 10px 14px;
+  background: #fff4cd;
+  color: #5c4500;
+  border-radius: 12px;
+}
+.plans-modal .plans-feedback {
+  margin: 8px;
+}
+.quick-picks.plans-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.quick-picks.plans-actions button {
+  min-height: 44px;
+  flex-basis: 100px;
+  padding-inline: 5px;
+}
+.quick-picks.plans-actions svg {
+  flex: none;
+}
+.quick-picks .plans-local {
+  color: #155eb8;
+  background: #eff5ff;
 }

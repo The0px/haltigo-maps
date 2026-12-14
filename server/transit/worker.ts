@@ -3,7 +3,7 @@ import { operators, type Operator, type TransitQuery } from '../../shared/transi
 import { nowSeconds } from '../../shared/time'
 import { Belgium, Schedule } from './network'
 import { RealtimeFeed, type Channel } from './realtime'
-import { area, lineView, searchNetwork, timetable, viewTrip, tripProgress } from './explore'
+import { publicStops, area, lineView, searchNetwork, timetable, viewTrip, tripProgress } from './explore'
 import { connections } from './router'
 import { feedPath } from './schema'
 import { clearGeometry } from './geometry'
@@ -39,6 +39,8 @@ function answer(q: TransitQuery) {
   switch (q.action) {
     case 'sources':
       return net.agencies.map((a) => a.book.source)
+    case 'stops':
+      return publicStops(net, q, q.language)
     case 'search':
       return searchNetwork(net, q, q.language)
     case 'board': {
