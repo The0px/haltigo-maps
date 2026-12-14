@@ -13,6 +13,7 @@ export type RideSettings = {
 }
 export type MapSettings = {
   threeD: boolean
+  mapbox: boolean
   tunnelMode: boolean
   stationLabels: boolean
   reduceMotion: boolean
@@ -56,6 +57,7 @@ export function preferencesFor(tt: Timetable, raw: unknown = {}): Preferences {
     sensors: values.sensors !== false,
     walkCompass: values.walkCompass !== false,
     threeD: values.threeD !== false,
+    mapbox: values.mapbox !== false,
     tunnelMode: values.tunnelMode !== false,
     stationLabels: values.stationLabels !== false,
     reduceMotion: values.reduceMotion === true,

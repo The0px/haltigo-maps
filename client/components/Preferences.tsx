@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import {
   Activity,
+  Download,
+  CheckCircle2,
   Bell,
   BellRing,
   Clock3,
@@ -8,6 +10,7 @@ import {
   Eye,
   Footprints,
   MapPin,
+  Layers3,
   MonitorSmartphone,
   Moon,
   LockKeyhole,
@@ -43,6 +46,9 @@ import { useSlide } from '../motion'
 import { useVoice, voiceAvailable } from '../voice'
 import { Modal, useModal } from './Modal'
 import { ChoiceField } from './ChoiceField'
+import { prepareOffline, useOfflineState } from '../offline'
+import { remainingToday } from '../map/budget'
+import { useStandard } from '../map/standard'
 import './preferences.css'
 
 function Switch({
@@ -332,6 +338,47 @@ export function RideControls({
   )
 }
 
+function OfflineAccess() {
+  const status = useOfflineState()
+  if (status === 'unsupported') return null
+  return (
+    <section className="map-allowance offline-access" aria-live="polite">
+      <strong>
+        {status === 'ready' ? <CheckCircle2 size={16} /> : <Download size={16} />}Carte hors connexion
+      </strong>
+      {status === 'ready' ? (
+        <span>Plan, horaires et chemins à pied autour des lignes disponibles sur cet appareil.</span>
+      ) : status === 'pending' ? (
+        <span>Préparation du plan et des chemins à pied…</span>
+      ) : (
+        <>
+          <span>
+            Enregistre les horaires, le plan et les rues proches des lignes pour tes prochains trajets.
+          </span>
+          <button type="button" className="soft-btn" onClick={() => prepareOffline(true)}>
+            Préparer hors ligne · 3 Mo
+          </button>
+        </>
+      )}
+    </section>
+  )
+}
+
+function MapAllowance() {
+  const standard = useStandard()
+  return (
+    <div className="map-allowance">
+      <strong>{standard ? 'Mapbox actif' : 'Carte locale active'}</strong>
+      <span>Solde sur cet appareil · 24 h glissantes</span>
+      <span>{remainingToday()}</span>
+      <span>
+        Le serveur applique aussi une limite commune. MyTEC garde le plan local si une limite est
+        atteinte.
+      </span>
+    </div>
+  )
+}
+
 const sections = ['Trajets', 'Carte', 'À bord'] as const
 export function PreferencesModal({
   tt,
@@ -441,6 +488,15 @@ export function PreferencesModal({
         )}
         {section === 'Carte' && (
           <>
+            <OfflineAccess />
+            <Switch
+              label="Mapbox au démarrage"
+              icon={Layers3}
+              active={draft.mapbox}
+              detail="Carte 3D, adresses et marche. Désactive cette option pour économiser les données. Réactivation à la prochaine ouverture."
+              toggle={() => change({ mapbox: !draft.mapbox })}
+            />
+            {draft.mapbox && <MapAllowance />}
             <Switch
               label="Noms des stations"
               icon={Eye}

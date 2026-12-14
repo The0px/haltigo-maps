@@ -44,15 +44,17 @@ export class RequestBudget {
 
   allows(path: string, address: string, now = Date.now()) {
     const limit =
-      path === '/api/walk'
-        ? 120
-        : path === '/api/search'
-          ? 45
-          : path === '/api/push'
-            ? 30
-            : path === '/api/plans' || path === '/api/passages'
-              ? 15
-              : 0
+      path === '/api/mapbox'
+        ? 8
+        : path === '/api/walk'
+          ? 120
+          : path === '/api/search'
+            ? 45
+            : path === '/api/push'
+              ? 30
+              : path === '/api/plans' || path === '/api/passages'
+                ? 15
+                : 0
     if (!limit) return true
     const minute = Math.floor(now / 60000)
     if (minute !== this.minute) {

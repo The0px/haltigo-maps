@@ -862,9 +862,6 @@ html[data-phone] {
     .result {
       padding: 14px 0;
     }
-    .result-copy small {
-      white-space: normal;
-    }
     .suggest-label {
       margin: 18px 0 5px;
       font-size: 14px;

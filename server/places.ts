@@ -1,5 +1,8 @@
-import type { Coord, Place, Walk, WalkSummary } from '../shared/types'
-import { distance, inBelgium, normalize } from '../shared/geo'
+import type { Coord, Place, PlaceKind, Walk, WalkSummary } from '../shared/types'
+import { distance, inBelgium } from '../shared/geo'
+import { addressQuery, placeLabels, searchCenter } from '../shared/address'
+import { destinations, geocodeText } from '../shared/destinations'
+import type { MapboxService } from './mapbox'
 import { localWalk, walkSeconds, type FootQuery } from './foot'
 import { isWalkingPace } from '../shared/walking'
 export { walkSeconds, type FootQuery } from './foot'
@@ -13,7 +16,6 @@ export class PublicError extends Error {
   }
 }
 
-const center: Coord = [4.444, 50.412]
 const agent = 'MyTEC-Charleroi/1.0 (personal pedestrian trip planner, Belgium)'
 type Geometry = { coordinates: Coord }
 interface AddressPart {
@@ -54,40 +56,90 @@ function cached<I, O>(fn: (input: I) => Promise<O>, size: number, ttl: number) {
 }
 
 export function icarPlace(c: Candidate): Place[] {
-  const coord = (c.house ?? c.street)?.geometry?.coordinates
+  const home = c.house?.geometry?.coordinates
+  const coord = inBelgium(home) ? home : c.street?.geometry?.coordinates
+  const approximate = !!c.house?.name && !inBelgium(home)
   if (!c.street?.name || !inBelgium(coord)) return []
   return [
     {
       name: [c.street.name, c.house?.name].filter(Boolean).join(' '),
-      detail: [c.zone?.ident, c.zone?.name || c.city?.name].filter(Boolean).join(' '),
+      detail: [
+        approximate ? 'Numéro non localisé' : '',
+        [c.zone?.ident, c.zone?.name || c.city?.name].filter(Boolean).join(' '),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      kind: c.house?.name ? 'address' : 'street',
+      ...(approximate ? { approximate: true } : {}),
       coord,
       source: 'icar',
     },
   ]
 }
+function photonKind(p: PhotonFeature['properties']): PlaceKind {
+  if (p.osm_key === 'shop') return p.osm_value === 'mall' ? 'mall' : 'shop'
+  if (p.osm_key === 'railway' || p.osm_key === 'public_transport') return 'transport'
+  if (p.type === 'street' || p.osm_key === 'highway') return 'street'
+  if (['city', 'district', 'locality', 'county', 'state'].includes(p.type)) return 'locality'
+  if (!p.name && p.housenumber) return 'address'
+  if (['hospital', 'pharmacy', 'clinic'].includes(p.osm_value)) return 'health'
+  if (['museum', 'cinema', 'theatre', 'library'].includes(p.osm_value)) return 'culture'
+  if (['school', 'university', 'college'].includes(p.osm_value)) return 'education'
+  if (['cafe', 'restaurant', 'fast_food'].includes(p.osm_value)) return 'food'
+  if (p.osm_value === 'park') return 'park'
+  return 'building'
+}
+
 export function photonPlace({ properties: p, geometry }: PhotonFeature): Place[] {
-  if (!inBelgium(geometry?.coordinates) || p.countrycode !== 'BE') return []
+  if (!inBelgium(geometry?.coordinates) || p?.countrycode !== 'BE') return []
+  // Bus platforms are frequently named after the building across the road.
+  // The actual tram stations are already supplied by the TEC timetable.
+  if (p.osm_value === 'bus_stop' || (p.osm_key === 'public_transport' && p.osm_value === 'platform'))
+    return []
   const street = [p.street, p.housenumber].filter(Boolean).join(' ')
   const name = p.name || street
   if (!name) return []
   const city = p.city || p.locality || p.county || p.state
-  const detail = [street && street !== name ? street : '', [p.postcode, city].filter(Boolean).join(' ')]
+  const kind = photonKind(p)
+  const category = !['street', 'address', 'locality', 'building'].includes(kind) ? placeLabels[kind] : ''
+  const detail = [
+    category,
+    street && street !== name ? street : '',
+    [p.postcode, city === name ? '' : city].filter(Boolean).join(' '),
+  ]
     .filter(Boolean)
     .join(' · ')
-  return [{ name, detail, coord: geometry.coordinates, source: 'photon' }]
+  return [
+    { name, detail: detail || placeLabels[kind], coord: geometry.coordinates, source: 'photon', kind },
+  ]
 }
-export const search = cached(
+export async function search(query: string, provider?: MapboxService) {
+  if (provider) {
+    try {
+      const matches = await provider.find(query)
+      if (matches.length) {
+        const combined = destinations(query, matches)
+        if (combined.some((p) => !p.approximate)) return combined
+      }
+    } catch {
+      /* Continue with Belgian public data. */
+    }
+  }
+  return publicSearch(query)
+}
+
+const publicSearch = cached(
   async (query: string) => {
-    const q = query
-      .trim()
-      .replace(/^(\d{1,3}[a-z]?)\s*,?\s+([^,\d]+)(.*)$/i, '$2 $1 $3')
-      .replace(/\s+/g, ' ')
-    const icar = new URLSearchParams({ address: q, crs: 'EPSG:4326', lang: 'fr' })
+    const q = addressQuery(query)
+    if (q.text.length < 3) return []
+    const local = destinations(query)
+    const icar = new URLSearchParams({ address: geocodeText(q, local), crs: 'EPSG:4326', lang: 'fr' })
     const photon = new URLSearchParams({
-      q,
-      lat: String(center[1]),
-      lon: String(center[0]),
+      q: q.expanded,
+      lat: String(searchCenter[1]),
+      lon: String(searchCenter[0]),
       bbox: '2.45,49.45,6.45,51.55',
+      countrycode: 'BE',
       lang: 'fr',
       limit: '12',
       zoom: '12',
@@ -95,41 +147,19 @@ export const search = cached(
     const responses = await Promise.allSettled([
       json<{ candidates: Candidate[] }>(
         'https://geoservices.wallonie.be/geocodeWS/geocode?' + icar,
-        4500,
+        3300,
       ).then((r) => r.candidates?.flatMap(icarPlace) ?? []),
-      json<{ features: PhotonFeature[] }>('https://photon.komoot.io/api/?' + photon, 4500).then((r) =>
+      json<{ features: PhotonFeature[] }>('https://photon.komoot.io/api/?' + photon, 3300).then((r) =>
         r.features.flatMap(photonPlace),
       ),
     ])
-    if (responses.every((r) => r.status === 'rejected'))
+    if (responses.every((r) => r.status === 'rejected') && !local.length)
       throw new PublicError('Recherche indisponible. Choisis un point sur la carte.', 503)
-    const options = responses.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
-    const terms = normalize(q)
-      .split(' ')
-      .filter((t) => t.length > 2 || /^\d+$/.test(t))
-    function score(p: Place) {
-      const words = normalize(p.name + ' ' + p.detail)
-      const hits = terms.reduce((s, t) => s + (words.includes(t) ? 1 : 0), 0)
-      return (
-        hits * 10 +
-        (p.source === 'icar' && /\d/.test(p.name) ? 3 : 0) -
-        Math.log(1 + distance(p.coord, center) / 2000)
-      )
-    }
-    const places: Place[] = []
-    for (const option of options.sort((a, b) => score(b) - score(a))) {
-      if (
-        places.some(
-          (p) => normalize(p.name) === normalize(option.name) && distance(p.coord, option.coord) < 180,
-        )
-      )
-        continue
-      places.push(option)
-    }
-    return places.slice(0, 7)
+    const remote = responses.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+    return remote.length ? destinations(query, remote) : local
   },
   64,
-  15 * 60000,
+  5 * 60000,
 )
 
 type StepRaw = {
@@ -160,24 +190,87 @@ function waitSlot() {
 const urlCoords = (points: Coord[]) =>
   points.map((pair) => pair.map((v) => v.toFixed(6)).join(',')).join(';')
 const root = 'https://routing.openstreetmap.de/routed-foot/'
-export const walk = cached(
-  async ({ origin, points, mode, pace }: FootQuery): Promise<Walk | (WalkSummary | null)[]> => {
-    if (
-      !inBelgium(origin) ||
-      !Array.isArray(points) ||
-      !points.length ||
-      points.length > 12 ||
-      (mode === 'route' && points.length !== 1) ||
-      !points.every(inBelgium) ||
-      !['route', 'from', 'to'].includes(mode)
+export async function walk(
+  { origin, points, mode, pace }: FootQuery,
+  provider?: MapboxService,
+): Promise<Walk | (WalkSummary | null)[]> {
+  if (
+    !inBelgium(origin) ||
+    !Array.isArray(points) ||
+    !points.length ||
+    points.length > 12 ||
+    (mode === 'route' && points.length !== 1) ||
+    !points.every(inBelgium) ||
+    !['route', 'from', 'to'].includes(mode)
+  )
+    throw new PublicError('Coordonnées de marche invalides.')
+  if (points.some((p) => distance(origin, p) > 60000))
+    throw new PublicError(
+      'Ce point se trouve à plus de 60 km de la station. Choisis un point de départ plus proche.',
     )
-      throw new PublicError('Coordonnées de marche invalides.')
-    if (points.some((p) => distance(origin, p) > 60000))
-      throw new PublicError(
-        'Ce point se trouve à plus de 60 km de la station. Choisis un point de départ plus proche.',
-      )
-    if (pace !== undefined && !isWalkingPace(pace)) throw new PublicError('Allure de marche invalide.')
-    const request = { origin, points, mode, pace }
+  if (pace !== undefined && !isWalkingPace(pace)) throw new PublicError('Allure de marche invalide.')
+  const request = { origin, points, mode, pace }
+  if (mode === 'route' && provider) {
+    try {
+      const data = await provider.directions<RouteData>(urlCoords([origin, points[0]]))
+      if (data) {
+        const route = decodeRoute(data, pace, 'mapbox')
+        if (distance(origin, route.path[0]) <= 50 && distance(points[0], route.path.at(-1)!) <= 50)
+          return route
+      }
+    } catch {
+      /* The local graph remains available for gaps in coverage. */
+    }
+  }
+  return publicWalk(request)
+}
+
+function decodeRoute(d: RouteData, pace: FootQuery['pace'], source: 'osrm' | 'mapbox'): Walk {
+  const route = d.routes?.[0]
+  if (
+    !route ||
+    !Number.isFinite(route.duration) ||
+    route.duration <= 0 ||
+    !Number.isFinite(route.distance) ||
+    route.distance <= 0 ||
+    !Array.isArray(route.geometry?.coordinates) ||
+    route.geometry.coordinates.length < 2 ||
+    !route.geometry.coordinates.every(inBelgium) ||
+    !route.legs?.length ||
+    d.waypoints?.some((w) => w.distance > (source === 'mapbox' ? 50 : 350))
+  )
+    throw new PublicError('Aucun chemin piéton trouvé. Essaie un point proche de la rue.', 422)
+  const steps = route.legs.flatMap((l) => l.steps)
+  if (
+    !steps.length ||
+    steps.some(
+      (s) =>
+        s.mode !== 'walking' ||
+        !inBelgium(s.maneuver?.location) ||
+        !Number.isFinite(s.distance) ||
+        s.distance < 0,
+    )
+  )
+    throw new PublicError('Itinéraire piéton non disponible.', 422)
+  return {
+    distance: route.distance,
+    duration: walkSeconds(route.duration, pace),
+    source,
+    startGap: d.waypoints?.[0]?.distance,
+    endGap: d.waypoints?.[1]?.distance,
+    path: route.geometry.coordinates,
+    steps: steps.map((s) => ({
+      type: s.maneuver.type,
+      modifier: s.maneuver.modifier,
+      name: s.name,
+      distance: s.distance,
+      coord: s.maneuver.location,
+    })),
+  }
+}
+
+const publicWalk = cached(
+  async (request: FootQuery): Promise<Walk | (WalkSummary | null)[]> => {
     const result = await localWalk(request)
     if (result) return result
     try {
@@ -207,27 +300,7 @@ async function remoteWalk({
       root + 'route/v1/foot/' + coords + '?geometries=geojson&overview=full&steps=true',
       9000,
     )
-    const route = d.routes?.[0]
-    if (!route || d.waypoints?.some((w) => w.distance > 350))
-      throw new PublicError('Aucun chemin piéton trouvé. Essaie un point proche de la rue.', 422)
-    const steps = route.legs.flatMap((l) => l.steps)
-    if (steps.some((s) => s.mode !== 'walking'))
-      throw new PublicError('Itinéraire piéton non disponible.', 422)
-    return {
-      distance: route.distance,
-      duration: walkSeconds(route.duration, pace),
-      source: 'osrm',
-      startGap: d.waypoints?.[0]?.distance,
-      endGap: d.waypoints?.[1]?.distance,
-      path: route.geometry.coordinates,
-      steps: steps.map((s) => ({
-        type: s.maneuver.type,
-        modifier: s.maneuver.modifier,
-        name: s.name,
-        distance: s.distance,
-        coord: s.maneuver.location,
-      })),
-    }
+    return decodeRoute(d, pace, 'osrm')
   }
   const indexes = points.map((_, i) => i + 1).join(';')
   const d = await json<TableData>(

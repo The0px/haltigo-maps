@@ -2,6 +2,24 @@ const surface = 'https://geoportail.wallonie.be/catalogue/5a4c28fe-d30c-493e-861
 const relief =
   'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM'
 
+export function MapCredits() {
+  return (
+    <>
+      <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noreferrer">
+        © Mapbox
+      </a>
+      {' · '}
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+        © OpenStreetMap
+      </a>
+      {' · '}
+      <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noreferrer">
+        Améliorer la carte
+      </a>
+    </>
+  )
+}
+
 export function CityCredits({ cab = false }: { cab?: boolean }) {
   return (
     <>
@@ -28,10 +46,11 @@ export function CitySources() {
   return (
     <>
       <p>
-        La carte et la cabine partagent les mêmes bâtiments. Le tracé des voies, les tunnels, les viaducs
-        et les contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des
-        façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou
-        les horaires en aperçu.
+        Quand Mapbox Standard est disponible, la carte et la marche partagent sa vue 3D. Le plan local et
+        la cabine utilisent les bâtiments de MyTEC. Le tracé des voies, les tunnels, les viaducs et les
+        contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des façades
+        et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les
+        horaires en aperçu.
       </p>
       <p>
         MyTEC estime les hauteurs et les pentes des toits à partir des données du Service public de
@@ -62,13 +81,14 @@ export function CitySources() {
         . Là où les données manquent, les volumes sont approximatifs.
       </p>
       <p>
-        À pied, MyTEC privilégie les chemins et passages piétons cartographiés. Les bords de voirie du
-        PICC aident à estimer la position du trottoir. Si elle reste inconnue, le tracé peut suivre l’axe
-        de la rue. Fie-toi aux aménagements sur place pour traverser.
+        À pied, MyTEC privilégie les chemins et passages piétons cartographiés. Pour le calcul local, les
+        bords de voirie du PICC aident à estimer la position du trottoir. Si elle reste inconnue, le
+        tracé peut suivre l’axe de la rue. Fie-toi aux aménagements sur place pour traverser.
       </p>
       <p>
         MyTEC utilise les outils libres Earcut et Maki de Mapbox pour les surfaces 3D et les pictogrammes
-        des stations.
+        des stations. Pour la recherche locale, MyTEC associe les rues et lieux publics d’OpenStreetMap
+        aux abréviations de Mapbox et à un classement adapté de Carmen.
       </p>
       <p>
         Le relief à l’horizon de la cabine provient du modèle{' '}

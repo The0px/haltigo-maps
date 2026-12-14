@@ -489,7 +489,7 @@ function Home({
     setFields((v) => ({ ...v, [f]: p }))
     setActive(undefined)
     setPicking(undefined)
-    if (p.source !== 'gps')
+    if (p.source !== 'gps' && p.source !== 'mapbox')
       setRecent((v) => [p, ...v.filter((t) => t.name !== p.name || t.detail !== p.detail)].slice(0, 5))
     if (f === 'origin') {
       const near = tt.closest(p.coord, line)[0]
@@ -1412,7 +1412,7 @@ function Home({
           {!onboard && mapVisible && (
             <div data-map-surface="" className="top-controls">
               <TimeChip
-                {...{ at, now, connected }}
+                {...{ at, now, connected, offline }}
                 preview={timed}
                 onClick={phone || (!homePage && current !== 'routes') ? timeButton : undefined}
               />

@@ -1,6 +1,6 @@
 import { AmbientLight, Camera, DirectionalLight, Matrix4, Scene, Vector3, WebGLRenderer } from 'three'
 import {
-  MercatorCoordinate,
+  type MercatorCoordinate,
   type Map as GlMap,
   type CustomLayerInterface,
   type CustomRenderMethodInput,
@@ -31,7 +31,7 @@ type Model = Motion & {
   y: number
 }
 
-// MapLibre supplies the camera, but train motion never invalidates the city.
+// The active map supplies the camera, but train motion never invalidates the city.
 // The transparent canvas sits between the map and its clickable HTML labels.
 export class Trams implements CustomLayerInterface {
   readonly id = 'trams'
@@ -45,11 +45,16 @@ export class Trams implements CustomLayerInterface {
   private models = new Map<string, Model>()
   private assets = new TramModels()
   private parallel = false
-  private center = MercatorCoordinate.fromLngLat([4.445, 50.412])
-  private unit = this.center.meterInMercatorCoordinateUnits()
-  private transform = new Matrix4()
-    .makeTranslation(this.center.x, this.center.y, 0)
-    .scale(new Vector3(this.unit, -this.unit, this.unit))
+  private readonly center: MercatorCoordinate
+  private readonly unit: number
+  private readonly transform: Matrix4
+  constructor(private readonly coordinate: typeof MercatorCoordinate) {
+    this.center = coordinate.fromLngLat([4.445, 50.412])
+    this.unit = this.center.meterInMercatorCoordinateUnits()
+    this.transform = new Matrix4()
+      .makeTranslation(this.center.x, this.center.y, 0)
+      .scale(new Vector3(this.unit, -this.unit, this.unit))
+  }
   private selected?: string
   private layout?: (vehiclesOnly?: boolean) => void
   private ready = false
@@ -175,8 +180,8 @@ export class Trams implements CustomLayerInterface {
     return m?.visible ? m.pose?.coord : undefined
   }
 
-  render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput) {
-    const matrix = input.defaultProjectionData.mainMatrix
+  render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput | ArrayLike<number>) {
+    const matrix = 'defaultProjectionData' in input ? input.defaultProjectionData.mainMatrix : input
     const { clientWidth: width, clientHeight: height } = this.map.getContainer()
     if (!width || !height) return
     const density = window.devicePixelRatio
@@ -248,7 +253,7 @@ export class Trams implements CustomLayerInterface {
       if (this.dirty || !m.samples || m.samples.scale !== scale || m.samples.lane !== laneScale) {
         // The entire remaining arc fits in a box around its destination
         // padded by its length. Cull before solving any bogies or folds.
-        const end = MercatorCoordinate.fromLngLat(m.to.coord)
+        const end = this.coordinate.fromLngLat(m.to.coord)
         const travel = time < m.time + m.duration ? m.to.offset - m.from.offset : 0
         const shown = includeTram(
           view,
@@ -285,7 +290,7 @@ export class Trams implements CustomLayerInterface {
       if (pose === m.pose) continue
       m.pose = pose
       redraw = true
-      const c = MercatorCoordinate.fromLngLat(pose.coord)
+      const c = this.coordinate.fromLngLat(pose.coord)
       m.x = (c.x - this.center.x) / this.unit
       m.y = (this.center.y - c.y) / this.unit
     }

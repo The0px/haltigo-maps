@@ -1,4 +1,5 @@
 import type { Map as GlMap } from 'maplibre-gl'
+import { standardOf } from './standard'
 
 // A style can be loaded while all its vector tiles are still blank. Listen
 // after drawRails has submitted its data. Custom city meshes have a separate
@@ -17,9 +18,8 @@ export function firstFrame(
       !stopped &&
       !document.hidden &&
       !map.isMoving() &&
-      !!map.getSource('base') &&
+      (!!standardOf(map) || (!!map.getSource('base') && map.isSourceLoaded('base'))) &&
       !!map.getSource('rails') &&
-      map.isSourceLoaded('base') &&
       map.isSourceLoaded('rails') &&
       map.areTilesLoaded() &&
       overlaysReady()

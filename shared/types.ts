@@ -108,11 +108,29 @@ export interface LiveStatus {
 }
 export type LiveReply = LiveStatus | (LiveStatus & Live)
 
+export type PlaceKind =
+  | 'street'
+  | 'address'
+  | 'building'
+  | 'mall'
+  | 'shop'
+  | 'food'
+  | 'culture'
+  | 'civic'
+  | 'health'
+  | 'education'
+  | 'sport'
+  | 'park'
+  | 'transport'
+  | 'landmark'
+  | 'locality'
 export interface Place {
   name: string
   detail: string
   coord: Coord
-  source: 'icar' | 'photon' | 'gps' | 'pin' | 'station'
+  source: 'icar' | 'photon' | 'osm' | 'gps' | 'pin' | 'station' | 'mapbox'
+  kind?: PlaceKind
+  approximate?: boolean
   station?: string
 }
 export type WalkingPace = 'relaxed' | 'normal' | 'brisk'
@@ -128,7 +146,7 @@ export interface Step {
   coord: Coord
 }
 export interface Walk extends WalkSummary {
-  source?: 'local' | 'osrm'
+  source?: 'local' | 'osrm' | 'mapbox'
   startGap?: number
   endGap?: number
   // Nearby public streets for the guidance inset. Pairs of endpoints in microdegrees.

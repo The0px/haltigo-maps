@@ -9,21 +9,44 @@
   background: #e8ebe7;
   overflow: hidden;
 }
-.map-host .maplibregl-canvas-container {
+.map-host .map-scene,
+.map-host :is(.maplibregl-canvas-container, .mapboxgl-canvas-container) {
   position: absolute;
   inset: 0;
 }
-.map-host.maplibregl-map {
+.map-host .map-scene.mapboxgl-map,
+.map-host .map-scene.maplibregl-map {
   font: inherit;
 }
 /* Gestures on the map and its floating controls belong to the map. The
    planner, timetables, and dialogs retain the browser's reading zoom. */
 .map-shell,
 .map-host,
-.map-host .maplibregl-canvas-container,
+.map-host :is(.maplibregl-canvas-container, .mapboxgl-canvas-container),
 .map-shell .markers,
 .map-shell button {
   touch-action: none;
+}
+.map-host .map-scene.mapboxgl-map {
+  position: absolute;
+}
+.map-host .mapboxgl-ctrl-bottom-left {
+  left: calc(var(--map-left, 0px) + 6px);
+  bottom: 6px;
+}
+@media (max-width: 760px), (max-height: 580px) {
+  .map-host .mapboxgl-ctrl-bottom-left {
+    left: auto;
+    right: max(5px, env(safe-area-inset-right));
+    bottom: var(--edge, 0px);
+  }
+  .map-host .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl {
+    margin: 0;
+  }
+  .map-shell:has(.mapboxgl-map) .credits {
+    max-width: calc(100% - 96px);
+    font-size: clamp(9px, 2.4vw, 10px);
+  }
 }
 .tram-canvas {
   position: absolute;

@@ -203,15 +203,29 @@ export function About({ tt, now, back, offline, polling }: InfoProps & { polling
         )}
         <h3>Carte et cabine</h3>
         <CitySources />
+        <h3>En cas de coupure</h3>
+        <p>
+          Après une première visite complète, le site garde l’interface, le plan local et les horaires
+          publiés sur cet appareil, si le navigateur le permet. Tu peux consulter les arrêts et calculer
+          un trajet entre stations. Dans Paramètres → Carte, vérifie que les chemins à pied sont prêts
+          avant de partir. Le direct, les perturbations et la recherche d’un numéro de maison nécessitent
+          Internet.
+        </p>
         <h3>Vie privée</h3>
         <p>
-          La recherche envoie le texte saisi à ICAR (SPW) et à Photon. Le serveur MyTEC calcule les
-          chemins à pied autour de Charleroi. Si le réseau de rues ne couvre pas le trajet, les
-          coordonnées nécessaires sont envoyées au{' '}
+          Les premières suggestions proviennent d’un index local. À partir de trois caractères, une pause
+          dans la saisie peut envoyer le texte à Mapbox ou aux services ICAR (SPW) et Photon. Quand le
+          fond Mapbox est actif, Mapbox reçoit les zones affichées et les extrémités des chemins à pied à
+          calculer. Tu peux le couper dans Paramètres → Carte.
+        </p>
+        <p>
+          MyTEC dispose aussi de son propre réseau piéton autour de Charleroi. S’il ne couvre pas le
+          chemin demandé, les coordonnées nécessaires sont envoyées au{' '}
           <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noreferrer">
             service OSRM de FOSSGIS
           </a>
-          . Les fonds de carte sont chargés auprès d’OpenFreeMap.
+          . Le fond alternatif utilise OpenFreeMap. Le cache du site exclut les recherches, les trajets,
+          les positions GPS, les jetons et les réponses en direct.
         </p>
         <p>
           Le plan d’accès charge Apple Plans uniquement quand tu l’ouvres. Apple reçoit la zone consultée

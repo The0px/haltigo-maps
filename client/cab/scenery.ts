@@ -329,7 +329,8 @@ export function streamTown(
   let queue: [number, boolean][] = []
   let previousTile: number | undefined
   let closed = false,
-    requested = false
+    requested = false,
+    unavailable = false
   function remove(mesh: Mesh) {
     mesh.removeFromParent()
     mesh.geometry.dispose()
@@ -344,7 +345,11 @@ export function streamTown(
           refresh()
         })
         .catch(() => {
-          if (!closed) noCity()
+          if (!closed) {
+            unavailable = true
+            noCity()
+            refresh()
+          }
         })
     }
     if (!town) return false
@@ -374,6 +379,10 @@ export function streamTown(
   }
   return {
     buildings,
+    get ready() {
+      // The queue is consumed from its detailed, nearest end first.
+      return unavailable || (!!town && !queue.at(-1)?.[1])
+    },
     update,
     dispose() {
       closed = true

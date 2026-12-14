@@ -36,7 +36,7 @@ export function DirectionIcon({ step, size }: { step?: Step; size: number }) {
   return <Icon size={size} strokeWidth={2.8} aria-hidden />
 }
 
-type Props = {
+export type StreetProps = {
   course: StreetCourse
   motion: Motion
   compass?: WalkBearing
@@ -62,7 +62,7 @@ export function Street({
   reduced,
   failure,
   partial,
-}: Props) {
+}: StreetProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const sign = useRef<HTMLDivElement>(null)
   const state = useRef({ active, motion, compass })
@@ -80,6 +80,7 @@ export function Street({
     const element = canvas.current!,
       marker = sign.current!
     let closed = false
+    let painted = false
     setLoading(true)
     partial(false)
     void import('./world')
@@ -101,11 +102,14 @@ export function Street({
               look.tilt,
               compass?.angle,
             )
+            if (!closed && !painted && world.ready) {
+              painted = true
+              setLoading(false)
+            }
             return loading || now < movement.start + movement.ms || !!rotating
           },
         )
         view.current?.show(state.current.active)
-        setLoading(false)
       })
       .catch(() => {
         if (!closed) failure('failed')
@@ -117,7 +121,12 @@ export function Street({
     }
   }, [course, reduced, failure, partial, turn])
   return (
-    <div className="walking-street" aria-hidden={!active || undefined} inert={!active}>
+    <div
+      className="walking-street"
+      aria-busy={loading || undefined}
+      aria-hidden={!active || undefined}
+      inert={!active}
+    >
       <canvas
         ref={canvas}
         tabIndex={0}
@@ -136,6 +145,7 @@ export function Street({
         data-end={step?.type === 'arrive' || undefined}
         data-silent={!ready || undefined}
       >
+        <span>Entrée</span>
         <DirectionIcon step={step} size={29} />
       </div>
       {turned && (

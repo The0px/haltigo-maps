@@ -15,14 +15,22 @@ import {
   TramFront,
   X,
 } from 'lucide-react'
-import { Map as GlMap, LngLatBounds, setWorkerUrl, type MapMouseEvent } from 'maplibre-gl'
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import 'maplibre-gl/dist/maplibre-gl.css'
+import type { Map as GlMap, MapMouseEvent } from 'maplibre-gl'
 import './map.css'
 import { cityStyle } from './style'
-import { CityLayer } from './cityLayer'
+import type { CityLayer } from './cityLayer'
 import { firstFrame } from './firstFrame'
-import { CityCredits } from '../city/Credits'
+import {
+  cameraTools,
+  loadLocal,
+  enableStandard,
+  guiding,
+  loadStandard,
+  standardOf,
+  startStandard,
+  styleStandard,
+} from './standard'
+import { CityCredits, MapCredits } from '../city/Credits'
 import { CityTour, visitCamera, type VisitView } from './CityTour'
 import { stationSequence } from './visit'
 import { Trams } from './train'
@@ -35,7 +43,6 @@ import type { Rail, RailNetwork } from './railNetwork'
 import { color, headsign, type Timetable, type Train } from '../../shared/metro'
 import type { Coord, Line, Place, Station } from '../../shared/types'
 
-setWorkerUrl(workerUrl)
 const HOME: Coord = [4.445, 50.4107]
 export type Focus = {
   points: Coord[]
@@ -102,10 +109,11 @@ function moveTo(
       ...view,
     })
   } else if (focus.points.length) {
+    const { LngLatBounds } = cameraTools(map)
     const bounds = new LngLatBounds()
     for (const p of focus.points) bounds.extend(p)
     map.setPadding(area)
-    map.fitBounds(bounds, {
+    map.fitBounds([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], {
       padding: {
         top: phone ? 36 : 90,
         right: phone ? 68 : 100,
@@ -200,7 +208,7 @@ export function MetroMap(props: Props) {
   // once at the final size, unless the rider moved the map by hand.
   function syncCamera(m: GlMap) {
     const { screen, onboard, settings, focus } = current.current
-    if (screen === 'panel') return
+    if (screen === 'panel' || guiding(m)) return
     const { clientWidth: width, clientHeight: height } = m.getContainer()
     if (!width || !height) return
     const prev = camera.current
@@ -263,56 +271,153 @@ export function MetroMap(props: Props) {
     if (vehiclesOnly && fleet.current) moveVehicles(map, fleet.current, markers.current)
     else layout(map)
   }
+  type LocalView = { sdk: Awaited<ReturnType<typeof loadLocal>>; style?: ReturnType<typeof cityStyle> }
+  const [local, setLocal] = useState<LocalView>()
+  const [engine, setEngine] = useState<Awaited<ReturnType<typeof loadStandard>>>()
+  const [saved, setSaved] = useState(() => !navigator.onLine)
+
   useEffect(() => {
+    let closed = false
+    const offline = () => {
+      closed = true
+      setSurface(null)
+      setEngine(false)
+      setSaved(true)
+    }
+    const online = () => setSaved(false)
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', online)
+    if (!settings.mapbox || !navigator.onLine) {
+      setEngine(false)
+    } else {
+      void loadStandard().then((provider) => {
+        if (!closed) setEngine(provider)
+      })
+    }
+    return () => {
+      closed = true
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', online)
+    }
+  }, [settings.mapbox])
+  useEffect(() => {
+    if (engine !== false) return
+    let closed = false
+    void loadLocal()
+      .then(async (sdk) => {
+        const style = saved ? await sdk.savedStyle() : undefined
+        if (!closed) setLocal({ sdk, style })
+      })
+      .catch(() => {
+        if (closed) return
+        setError(true)
+        current.current.onFirstMap?.()
+      })
+    return () => {
+      closed = true
+    }
+  }, [engine, saved])
+  useEffect(() => {
+    if (engine === undefined || (!engine && !local)) return
+    const cached = !!local?.style
+    basePaint.current = false
+    setBaseReady(true)
+    const host = holder.current!
+    const container = document.createElement('div')
+    container.className = 'map-scene'
+    host.append(container)
+    const options = {
+      center: HOME,
+      zoom: startZoom(host, current.current),
+      ...mapView(current.current.settings.threeD),
+      minZoom: 9,
+      locale: {
+        'Map.Title': 'Métro de Charleroi',
+        'Map.Description': 'Sélectionne une station ou une rame pour voir ses horaires.',
+      },
+    }
     let m: GlMap
     try {
-      m = new GlMap({
-        container: holder.current!,
-        style: cityStyle(),
-        center: HOME,
-        zoom: startZoom(holder.current!, current.current),
-        ...mapView(settings.threeD),
-        minZoom: 9,
-        maxZoom: 21.3,
-        maxPitch: 70,
-        attributionControl: false,
-        trackResize: false,
-        renderWorldCopies: false,
-        canvasContextAttributes: { antialias: true },
-        maxBounds: [
-          [2.24, 49.16],
-          [6.79, 51.72],
-        ],
-        locale: {
-          'Map.Title': 'Métro de Charleroi',
-          'Map.Description': 'Sélectionne une station ou une rame pour voir ses horaires.',
-        },
-      })
+      m = engine
+        ? startStandard(engine, container, options)
+        : new local!.sdk.Map({
+            ...options,
+            container,
+            style: local?.style ?? cityStyle(),
+            maxZoom: 21.3,
+            maxPitch: 70,
+            attributionControl: false,
+            trackResize: false,
+            renderWorldCopies: false,
+            canvasContextAttributes: { antialias: true },
+            maxBounds: [
+              [2.24, 49.16],
+              [6.79, 51.72],
+            ],
+          })
     } catch {
+      container.remove()
+      if (engine) return setEngine(false)
       setError(true)
       current.current.onFirstMap?.()
       return
     }
+    let drawn = false
+    const fallback = (refused = false) => {
+      if ((drawn && !refused) || cached) return
+      setSurface(null)
+      if (engine) setEngine(false)
+      if (!engine || !refused) setSaved(true)
+    }
+    const timeout = cached ? undefined : window.setTimeout(() => fallback(), engine ? 10000 : 5500)
+    // An idle event is also emitted when every tile failed. Never declare a
+    // usable map just because the renderer ran out of requests.
+    m.on('idle', () => {
+      if (drawn || !basePaint.current) return
+      drawn = true
+      window.clearTimeout(timeout)
+      if (engine) enableStandard(m)
+    })
+    const lifetime = engine
+      ? window.setTimeout(
+          () => {
+            setSurface(null)
+            setEngine(false)
+          },
+          11 * 3600 * 1000,
+        )
+      : undefined
     m.setPadding(safeArea(m.getContainer(), current.current))
     const pick = (ev: MapMouseEvent) => {
-      if (current.current.pinMode) setPicked([ev.lngLat.lng, ev.lngLat.lat])
+      if (!guiding(m) && current.current.pinMode) setPicked([ev.lngLat.lng, ev.lngLat.lat])
     }
     m.on('click', pick)
-    m.on('dragstart', pan)
+    m.on('dragstart', () => {
+      if (!guiding(m)) pan()
+    })
     m.on('zoomstart', (ev) => {
       if (ev.originalEvent) pan()
     })
     m.on('move', () => {
-      if (!fleet.current) layout(m)
+      if (!guiding(m) && !fleet.current) layout(m)
     })
-    m.on('rotate', () => setBearing(m.getBearing()))
-    m.on('pitchend', () => setThreeD(m.getPitch() > 5))
+    m.on('rotate', () => {
+      if (!guiding(m)) setBearing(m.getBearing())
+    })
+    m.on('pitchend', () => {
+      if (!guiding(m)) setThreeD(m.getPitch() > 5)
+    })
     m.on('error', (e) => {
+      if (engine) {
+        const { status } = e.error as Error & { status?: number }
+        if (status === 401 || status === 403 || status === 429) fallback(true)
+        return
+      }
       if ('sourceId' in e && e.sourceId === 'base' && !m.isSourceLoaded('base')) setBaseReady(false)
     })
     m.on('sourcedata', (e) => {
-      if (e.sourceId !== 'base') return
-      if (e.tile) basePaint.current = true
+      if (e.sourceId !== (engine ? 'composite' : 'base')) return
+      if (e.tile && e.tile.state === 'loaded') basePaint.current = true
       if (e.isSourceLoaded && basePaint.current) setBaseReady(true)
     })
     m.on('webglcontextlost', () => {
@@ -323,17 +428,19 @@ export function MetroMap(props: Props) {
       setSurface(null)
     })
     m.on('style.load', () => {
-      try {
-        const districts = new CityLayer()
-        m.addLayer(districts, 'major-labels')
-        city.current = districts
-      } catch {
-        // The vector map and clickable trams work without the extra city meshes.
-      }
+      if (cached) basePaint.current = true
+      if (!engine)
+        try {
+          const districts = new local!.sdk.CityLayer()
+          m.addLayer(districts, cached ? undefined : 'major-labels')
+          city.current = districts
+        } catch {
+          // The vector map and clickable trams work without the extra city meshes.
+        }
       // The serialized style already includes the GeoJSON sources on restoration.
       if (!m.getSource('rails')) attachRails(m)
       try {
-        const trams = new Trams()
+        const trams = new Trams(cameraTools(m).MercatorCoordinate)
         m.addLayer(trams)
         fleet.current = trams
         setError(false)
@@ -351,12 +458,16 @@ export function MetroMap(props: Props) {
     observer.observe(m.getContainer())
     return () => {
       observer.disconnect()
+      window.clearTimeout(timeout)
+      window.clearTimeout(lifetime)
       clearTunnel.current = undefined
       m.remove()
+      setSurface(null)
+      container.remove()
       fleet.current = undefined
       city.current = undefined
     }
-  }, [])
+  }, [engine, local])
   useLayoutEffect(() => {
     city.current?.setHidden(!!props.tunnel || screen === 'panel')
   }, [screen, surface, props.tunnel])
@@ -368,9 +479,11 @@ export function MetroMap(props: Props) {
     clearTunnel.current = props.tunnel ? tunnelStyle(map, props.tunnel, cityStyle().layers) : undefined
   }, [surface, props.tunnel])
   useLayoutEffect(() => {
-    if (map && !props.tunnel)
-      map.setLayoutProperty('buildings', 'visibility', threeD ? 'visible' : 'none')
-  }, [surface, threeD, props.tunnel])
+    if (!map || guiding(map)) return
+    const standard = standardOf(map)
+    if (standard) styleStandard(standard, threeD, !!props.tunnel)
+    else if (!props.tunnel) map.setLayoutProperty('buildings', 'visibility', threeD ? 'visible' : 'none')
+  }, [surface, threeD, props.tunnel, props.suspended])
   useEffect(() => {
     if (!map) return
     drawRails(map, railData.sections, line, highlights)
@@ -384,7 +497,7 @@ export function MetroMap(props: Props) {
   }, [surface, props.onFirstMap, screen])
   useLayoutEffect(() => {
     if (map) syncCamera(map)
-  }, [surface, focus, screen, onboard, settings.threeD, props.pinMode, line])
+  }, [surface, focus, screen, onboard, settings.threeD, props.pinMode, line, props.suspended])
   useLayoutEffect(() => {
     obstacles.current = undefined
     if (!map || screen === 'desktop' || screen === 'panel') return
@@ -717,14 +830,24 @@ export function MetroMap(props: Props) {
         </button>
       </div>
       <div className="credits">
-        <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">
-          OpenFreeMap
-        </a>{' '}
-        ·{' '}
-        <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">
-          OpenMapTiles
-        </a>{' '}
-        · <CityCredits />
+        {engine ? (
+          <MapCredits />
+        ) : local?.style ? (
+          <>
+            <span>Plan local</span> · <CityCredits />
+          </>
+        ) : (
+          <>
+            <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">
+              OpenFreeMap
+            </a>{' '}
+            ·{' '}
+            <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">
+              OpenMapTiles
+            </a>{' '}
+            · <CityCredits />
+          </>
+        )}
       </div>
     </div>
   )

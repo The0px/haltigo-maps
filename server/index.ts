@@ -4,6 +4,7 @@ import { refresh, cachedNetwork, bundledNetwork } from './import'
 import { liveReply, liveService } from './live'
 import { PushService } from './push'
 import { AndroidRelease } from './androidRelease'
+import { createMapbox } from './mapbox'
 import { AppleMaps, appleConfig, plansHeaders } from './appleMaps'
 import { Timetable } from '../shared/metro'
 import { nextTrams } from '../shared/plans'
@@ -56,6 +57,7 @@ function respond(value: unknown, status = 200) {
 export async function serve(port: number, dev = false) {
   const access = accessPolicy(Bun.env, dev)
   const budget = new RequestBudget()
+  const mapbox = createMapbox(Bun.env, access.publicOrigin)
   const plans = new AppleMaps(appleConfig(Bun.env, access.publicOrigin))
   const android = new AndroidRelease(resolve(import.meta.dir, '../.cache/android-version'))
   let state = await loadNetwork()
@@ -137,8 +139,9 @@ export async function serve(port: number, dev = false) {
           if (req.method === 'GET') {
             if (path === '/api/push/key') return respond({ publicKey: push!.publicKey })
             void sync()
-            if (path === '/api/scenery') {
-              const file = Bun.file(resolve(import.meta.dir, '../data/scenery.json.gz'))
+            if (path === '/api/scenery' || path === '/api/foot') {
+              const source = path === '/api/foot' ? 'foot' : 'scenery'
+              const file = Bun.file(resolve(import.meta.dir, '../data/' + source + '.json.gz'))
               return new Response(file, {
                 headers: {
                   ...baseHeaders,
@@ -151,7 +154,12 @@ export async function serve(port: number, dev = false) {
             if (path === '/api/network') {
               const gzip = req.headers.get('accept-encoding')?.includes('gzip')
               const r = new Response(gzip ? new Uint8Array(state.bytes) : state.raw, {
-                headers: { ...baseHeaders, 'Content-Type': 'application/json', Vary: 'Accept-Encoding' },
+                headers: {
+                  ...baseHeaders,
+                  'Content-Type': 'application/json',
+                  Vary: 'Accept-Encoding',
+                  'Cache-Control': 'private, max-age=60',
+                },
               })
               if (gzip) r.headers.set('Content-Encoding', 'gzip')
               return r
@@ -181,6 +189,9 @@ export async function serve(port: number, dev = false) {
               return respond({ passages: nextTrams(tt, station, nowSeconds(), data.line) })
             }
             if (path === '/api/plans') return respond(await plans.handle(data, state.network.stations))
+            const sameSite = !access.publicOrigin || req.headers.get('origin') === access.publicOrigin
+            if (path === '/api/mapbox') return respond(sameSite ? (mapbox?.open() ?? {}) : {})
+            const provider = data.mapbox === true && sameSite ? mapbox : undefined
             if (path === '/api/search') {
               if (
                 typeof data.query !== 'string' ||
@@ -188,9 +199,9 @@ export async function serve(port: number, dev = false) {
                 data.query.length > 175
               )
                 throw new PublicError('Précise ton adresse.')
-              return respond(await search(data.query.trim()))
+              return respond(await search(data.query.trim(), provider))
             }
-            if (path === '/api/walk') return respond(await walk(data))
+            if (path === '/api/walk') return respond(await walk(data, provider))
           }
           return respond({ message: 'Requête inconnue' }, 404)
         }
@@ -207,7 +218,7 @@ export async function serve(port: number, dev = false) {
               ? 'private, max-age=31536000, immutable'
               : 'private, no-cache',
             'Content-Security-Policy':
-              "default-src 'self'; connect-src 'self' https://tiles.openfreemap.org; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+              "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://tiles.openfreemap.org https://api.mapbox.com https://events.mapbox.com; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
             ...(path === '/plans.html' ? plansHeaders : {}),
           },
         })

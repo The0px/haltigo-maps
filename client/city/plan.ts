@@ -1,4 +1,5 @@
 import { api } from '../data'
+import { offlineFiles } from '../offlineFiles'
 import { origin, scale } from './space'
 
 export type Kind =
@@ -52,7 +53,7 @@ export function checkProjection(data: Scenery) {
 
 // One immutable plan, including when switching between the two WebGL views.
 export function cityPlan() {
-  pending ??= api<Scenery>('scenery?v=7')
+  pending ??= api<Scenery>(offlineFiles.streets)
     .then((data) => {
       checkProjection(data)
       return data

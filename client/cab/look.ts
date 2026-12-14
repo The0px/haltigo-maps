@@ -20,7 +20,7 @@ export function easeGaze(from: Gaze, to: Gaze, t: number) {
 // One render clock handles both head movement and the route. An idle,
 // paused cab stops painting once the user has let go.
 export function cabLook(
-  canvas: HTMLCanvasElement,
+  canvas: HTMLElement,
   request: () => void,
   changed: (v: boolean) => void,
   reduced: boolean,

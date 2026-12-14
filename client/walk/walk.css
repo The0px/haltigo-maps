@@ -32,8 +32,75 @@
   cursor: grab;
   touch-action: none;
 }
-.walking-street canvas:active {
+.walking-street canvas:active,
+.walking-look:active {
   cursor: grabbing;
+}
+.walking-base,
+.walking-base .map-scene.mapboxgl-map,
+.walking-look {
+  position: absolute;
+  inset: 0;
+}
+.walking-look {
+  touch-action: none;
+  cursor: grab;
+  outline-offset: -4px;
+}
+.walking-base :is(.markers, .tram-canvas) {
+  display: none;
+}
+.walking-base .mapboxgl-ctrl-bottom-left {
+  bottom: calc(var(--sheet, 176px) + 54px);
+  left: var(--pad);
+  right: auto;
+}
+.walking-expand {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  color: var(--ink);
+  background: white;
+  font-weight: 740;
+  border-radius: 22px;
+  box-shadow: var(--float);
+}
+.walking-puck:not([hidden]) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 21px;
+  height: 21px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: #1665f5;
+  box-shadow:
+    0 0 0 13px #1764e529,
+    0 3px 7px #08338d59;
+  pointer-events: none;
+}
+.walking-ui[data-standard] .walking-current {
+  max-width: calc(100% - 194px);
+}
+@media (orientation: landscape) and (max-height: 580px) {
+  .walking-ui[data-standard] .walking-expand {
+    left: var(--pad);
+    bottom: calc(var(--pad) + 42px);
+  }
+  .walking-ui[data-standard] .walking-mode {
+    left: var(--pad);
+    bottom: var(--pad);
+  }
+  .walking-base .mapboxgl-ctrl-bottom-left {
+    left: auto;
+    right: var(--pad);
+    bottom: calc(var(--sheet, 146px) + 5px);
+  }
 }
 .walking-street canvas:focus-visible {
   outline: 3px solid #1855fb;
@@ -84,8 +151,23 @@
   pointer-events: none;
   filter: drop-shadow(0 3px 6px #0922463d);
 }
+.walking-sign[hidden],
+.walking-sign:not([data-door]) span,
+.walking-sign[data-door] svg,
 .walking-sign[data-silent] {
   display: none;
+}
+.walking-sign[data-door] span {
+  padding: 8px 14px;
+  color: white;
+  font-size: 15px;
+  font-weight: 750;
+  background: #12684f;
+  border: 3px solid white;
+  border-radius: 22px;
+}
+.walking-street[aria-busy] canvas {
+  visibility: hidden;
 }
 .walking-sign svg {
   stroke-width: 2.8;
@@ -119,7 +201,7 @@
   padding: max(var(--pad), env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right))
     max(var(--pad), env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
 }
-.walking-ui[data-map] {
+.walking-ui[data-map]:not([data-standard]) {
   background: #edf0e9;
   pointer-events: auto;
 }
@@ -783,7 +865,7 @@ button.walking-orientation {
   height: max(146cqw, 146cqh);
   top: 57%;
 }
-.walking-ui[data-map] {
+.walking-ui[data-map]:not([data-standard]) {
   touch-action: none;
   overflow: hidden;
 }

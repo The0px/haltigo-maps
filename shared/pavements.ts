@@ -1,5 +1,5 @@
-import { bearing, clamp, distance, mix, move, turnAngle } from '../shared/geo'
-import type { Coord } from '../shared/types'
+import { bearing, clamp, distance, mix, move, turnAngle } from './geo'
+import type { Coord } from './types'
 
 // Positive values measure the offset from a road centre to a walking line,
 // in decimetres and in the direction of the way. A negative value marks an

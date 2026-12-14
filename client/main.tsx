@@ -1,4 +1,5 @@
 import { connectAndroid, isAndroid } from './android'
+import { registerCache } from './offline'
 import { bindGestures } from './gestures'
 import { registerInstall } from './install'
 import { createRoot } from 'react-dom/client'
@@ -11,6 +12,4 @@ if (import.meta.hot) import.meta.hot.dispose(unbind)
 if (isAndroid()) connectAndroid()
 else registerInstall()
 createRoot(document.getElementById('root')!).render(<App />)
-if (!isAndroid() && 'serviceWorker' in navigator && window.isSecureContext) {
-  void navigator.serviceWorker.register('/alerts.js', { updateViaCache: 'none' }).catch(() => undefined)
-}
+if (!isAndroid()) registerCache()

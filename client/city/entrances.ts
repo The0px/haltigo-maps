@@ -12,7 +12,13 @@ const sides = [-1, 1]
 // A few strokes, in a 6 × 8 grid, are sufficient at street scale.
 // Each inscription goes into the building mesh, with no textures or DOM labels.
 const strokes: Record<string, string[]> = {
+  ' ': [],
   A: ['003860', '1353'],
+  C: ['671806021061'],
+  G: ['6718060210606434'],
+  H: ['0800', '6860', '0464'],
+  U: ['080210506268'],
+  V: ['083068'],
   E: ['68080060', '0454'],
   I: ['3830'],
   L: ['080060'],
@@ -23,7 +29,15 @@ const strokes: Record<string, string[]> = {
   T: ['0868', '3830'],
   W: ['0810355068'],
 }
-function letters(g: Batch, f: Frame, word: string, span: number, h: number, ink: string, thick: number) {
+export function letters(
+  g: Batch,
+  f: Frame,
+  word: string,
+  span: number,
+  h: number,
+  ink: string,
+  thick: number,
+) {
   const pitch = span / word.length
   for (const [index, c] of [...word].entries()) {
     const x = (index + 0.5 - word.length / 2) * pitch

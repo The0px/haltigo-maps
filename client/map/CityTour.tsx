@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight, Clock3, X } from 'lucide-react'
-import { Marker, type Map as GlMap } from 'maplibre-gl'
+import type { Map as GlMap } from 'maplibre-gl'
+import { cameraTools } from './standard'
 import type { Station, Coord } from '../../shared/types'
 import { distance } from '../../shared/geo'
 import { accessPoints, stationAccess } from '../../shared/stationAccess'
@@ -68,6 +69,7 @@ export function CityTour({ map, visit, step, close, open, suspended }: Props) {
         'aria-label',
         entrances ? 'Entrée piétonne ' + (i + 1) : 'Arrêt TEC ' + station.name,
       )
+      const { Marker } = cameraTools(map)
       return new Marker({ element, anchor: 'bottom' }).setLngLat(point).addTo(map)
     })
     return () => {

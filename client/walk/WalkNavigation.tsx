@@ -22,7 +22,9 @@ import {
 import type { Fix } from '../../shared/tracking'
 import { arrivalMinute, clock, duration, meters } from '../../shared/time'
 import type { WalkingPace } from '../../shared/types'
-import { CityCredits } from '../city/Credits'
+import { CityCredits, MapCredits } from '../city/Credits'
+import { useStandard } from '../map/standard'
+import { MapboxStreet } from './MapboxStreet'
 import type { ViewFailure } from '../city/viewport'
 import { Badge } from '../components/Common'
 import { AndroidJourney } from '../components/AndroidJourney'
@@ -93,6 +95,23 @@ export function WalkNavigation({
   const gapAtStart = progress?.source === 'approach'
   const map = display !== 'street' || !!failure || gapAtStart
   const following = map && display !== 'overview' && !gapAtStart
+  const sharedMap = useStandard()
+  const [unavailable, fallback] = useState(false)
+  const standard = unavailable ? undefined : sharedMap
+  const streetProps = {
+    course,
+    motion: player.motion,
+    compass: compass.bearing,
+    turned,
+    turn,
+    step: cue.next,
+    ready,
+    reduced,
+  }
+  const endpoints = {
+    origin: progress?.source === 'approach' && !gpsError ? fix?.coord : undefined,
+    goal: (walk.endGap ?? 0) > 30 ? plan.target : undefined,
+  }
   useWakeLock(keepAwake && live && !done)
   const trip = access.selected
   const connection = live
@@ -139,20 +158,18 @@ export function WalkNavigation({
       control={control}
       fullscreen
     >
-      <Street
-        course={course}
-        motion={player.motion}
-        compass={compass.bearing}
-        turned={turned}
-        turn={turn}
-        step={cue.next}
-        active={!map}
-        ready={ready}
-        reduced={reduced}
-        failure={setFailure}
-        partial={setPartial}
-      />
-      <div className="walking-ui" data-map={map || undefined}>
+      {standard ? (
+        <MapboxStreet
+          {...streetProps}
+          {...endpoints}
+          mode={!map ? 'street' : following ? 'follow' : 'overview'}
+          view={standard}
+          fallback={fallback}
+        />
+      ) : (
+        <Street {...streetProps} active={!map} failure={setFailure} partial={setPartial} />
+      )}
+      <div className="walking-ui" data-map={map || undefined} data-standard={standard ? '' : undefined}>
         <header className="walking-head">
           <div className="walking-direction" data-waiting={!ready || undefined}>
             <div className="walking-arrow">
@@ -276,7 +293,17 @@ export function WalkNavigation({
               </button>
             )}
           </div>
-          {map ? (
+          {standard ? (
+            !map && (
+              <button
+                className="walking-expand"
+                aria-label="Agrandir le plan"
+                onClick={() => setDisplay('follow')}
+              >
+                <Maximize2 size={16} /> Plan
+              </button>
+            )
+          ) : map ? (
             <div
               className="walking-overview"
               data-follow={following || undefined}
@@ -290,8 +317,7 @@ export function WalkNavigation({
                 following={following}
                 located={ready}
                 offset={position}
-                origin={progress?.source === 'approach' && !gpsError ? fix?.coord : undefined}
-                goal={(walk.endGap ?? 0) > 30 ? plan.target : undefined}
+                {...endpoints}
               />
               {!following && <span className="walking-north">N</span>}
             </div>
@@ -322,14 +348,22 @@ export function WalkNavigation({
             </div>
           )}
           <div className="walk-attribution">
-            {map
-              ? walk.source === 'local'
-                ? 'MyTEC'
-                : 'OSRM'
-              : partial
-                ? 'Décor partiel'
-                : 'Reconstitution 3D'}{' '}
-            · <CityCredits cab={!map} />
+            {standard ? (
+              <MapCredits />
+            ) : (
+              <>
+                {map
+                  ? walk.source === 'local'
+                    ? 'MyTEC'
+                    : walk.source === 'mapbox'
+                      ? 'Mapbox'
+                      : 'OSRM'
+                  : partial
+                    ? 'Décor partiel'
+                    : 'Reconstitution 3D'}{' '}
+                · <CityCredits cab={!map} />
+              </>
+            )}
           </div>
           <footer className="walking-dock">
             {preview && leg === 'direct' && (

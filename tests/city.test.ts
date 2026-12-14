@@ -157,8 +157,9 @@ describe('Plan commun à la carte et à la cabine', () => {
       }
     }
   })
-  test('les douze repères se retrouvent à la même adresse dans les deux projections', () => {
-    expect(new Set(landmarks.map((l) => l.name)).size).toBe(12)
+  test('les repères se retrouvent à la même adresse dans les deux projections', () => {
+    expect(new Set(landmarks.map((l) => l.name)).size).toBe(landmarks.length)
+    expect(landmarks.some((l) => l.name === 'Rive Gauche')).toBe(true)
     for (const { at, draw, mapOnly } of landmarks) {
       const [x, z] = location(coordinates(at))
       expect(x).toBeCloseTo(at.x, 5)

@@ -2,8 +2,9 @@ import type { Batch } from './batch'
 import { blocksPath, offset, place, point, type Clearance, type Frame, type Vec } from './space'
 import { providence, piges } from './viaduct'
 import { palaisEntrance, waterlooEntrances } from './entrances'
-import { palaisAccess, waterlooAccess } from './access'
+import { palaisAccess, waterlooAccess, shoppingCentre } from './access'
 import { replacedTowers } from './industry'
+import { riveGauche } from './riveGauche'
 
 const stone = '#ebd6bc',
   slate = '#51607c',
@@ -760,6 +761,14 @@ export const landmarks: Landmark[] = [
     zoom: 17.3,
     bearing: 168,
     replaces: [77, 13],
+  },
+  {
+    name: 'Rive Gauche',
+    at: shoppingCentre,
+    draw: riveGauche,
+    zoom: 17.76,
+    bearing: -65,
+    replaces: 2,
   },
   {
     name: 'Centre Albert',

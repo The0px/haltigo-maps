@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { distance } from '../shared/geo'
 import { connections, type Access, type Journey } from '../shared/journey'
 import type { Timetable } from '../shared/metro'
-import type { Coord, Line, Place, Walk, WalkSummary, WalkingPace } from '../shared/types'
-import { api } from './data'
+import type { Coord, Line, Place, Walk, WalkingPace } from '../shared/types'
+import { footRequest } from './footRequest'
+import { requestMapService } from './map/standard'
 import { footPoint, stationReference } from './city/access'
 import type { Fix } from '../shared/tracking'
 import { walkProgress, type WalkProgress } from '../shared/walking'
@@ -61,8 +62,7 @@ export async function access(
     return [{ station: all[0], distance: 0, duration: 0 }]
   }
   const stops = all.filter((s) => distance(place.coord, s.coord) < nearest + 1600).slice(0, 7)
-  const result = await api<(WalkSummary | null)[]>(
-    'walk',
+  const result = await footRequest(
     {
       origin: footPoint(place, all[0].coord),
       points: stops.map((s) => footPoint(s, place.coord)),
@@ -77,8 +77,32 @@ export async function access(
   if (!candidates.length) throw new Error('Aucune station accessible à pied depuis ce point.')
   return candidates.filter((c) => c.duration <= candidates[0].duration + 1200)
 }
-export const route = (origin: Coord, end: Coord, signal: AbortSignal, pace: WalkingPace = 'normal') =>
-  api<Walk>('walk', { origin, points: [end], mode: 'route', pace }, signal)
+export async function route(
+  origin: Coord,
+  end: Coord,
+  signal: AbortSignal,
+  pace: WalkingPace = 'normal',
+) {
+  signal.throwIfAborted()
+  const mapbox = await requestMapService('directions')
+  return footRequest({ origin, points: [end], mode: 'route', pace }, signal, mapbox)
+}
+
+// A local matrix finds candidate platforms without spending one request per
+// stop. The chosen walk can take longer. Use it for both sides of a deadline.
+export function atWalkingPace(choices: Access[], id?: string, path?: Walk) {
+  if (
+    !id ||
+    !path ||
+    !choices.some(
+      (c) => c.station.id === id && (c.distance !== path.distance || c.duration !== path.duration),
+    )
+  )
+    return choices
+  return choices
+    .map((c) => (c.station.id === id ? { ...c, distance: path.distance, duration: path.duration } : c))
+    .sort((a, b) => a.duration - b.duration)
+}
 
 export function useRoutes(
   tt: Timetable,
@@ -209,11 +233,16 @@ export function useRoutes(
       endCoord && arriveCoord && endWalk ? route(arriveCoord, endCoord, c.signal, pace) : undefined,
     ]).then(([toStation, fromStation]) => {
       if (c.signal.aborted) return
-      setDetails({
-        toStation: toStation.status === 'fulfilled' ? toStation.value : undefined,
-        fromStation: fromStation.status === 'fulfilled' ? fromStation.value : undefined,
-        key,
-      })
+      const before = toStation.status === 'fulfilled' ? toStation.value : undefined
+      const after = fromStation.status === 'fulfilled' ? fromStation.value : undefined
+      setDetails({ toStation: before, fromStation: after, key })
+      if (!walking)
+        setPair((prev) => {
+          if (!prev || prev !== pair) return prev
+          const start = atWalkingPace(prev.start, accessPoint?.station.id, before)
+          const end = atWalkingPace(prev.end, selected?.end.station.id, after)
+          return start === prev.start && end === prev.end ? prev : { start, end }
+        })
       const missing =
         toStation.status === 'rejected' && fromStation.status === 'rejected'
           ? 'Les deux chemins à pied sont indisponibles'

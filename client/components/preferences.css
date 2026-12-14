@@ -1,6 +1,39 @@
 .preferences-modal {
   width: min(100%, 436px);
 }
+.map-allowance {
+  background: var(--soft, #f4f6f7);
+  color: var(--muted, #5b6372);
+  display: grid;
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 12px 15px;
+  border-radius: 15px;
+}
+.map-allowance strong {
+  color: var(--ink);
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+.map-allowance span:last-child {
+  margin-top: 5px;
+}
+.offline-access {
+  background: #e9f6f1;
+  color: #315a4b;
+  margin-bottom: 6px;
+}
+.offline-access strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #0f654c;
+}
+.offline-access .soft-btn {
+  margin-top: 8px;
+  min-height: 44px;
+  background: white;
+}
 .preferences-modal .preference-sections {
   --segments: 3;
   margin-bottom: 5px;

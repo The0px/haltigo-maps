@@ -60,6 +60,7 @@ def copyNetwork = tasks.register('copyNetwork', Exec) {
     workingDir repository
     inputs.files(new File(repository, 'data/metro.json.gz'),
         new File(repository, 'data/rails.json'), new File(repository, 'data/scenery.json.gz'),
+        new File(repository, 'data/foot.json.gz'),
         rootProject.file('scripts/assets.ts'),
         new File(repository, 'client/map/railNetwork.ts'), fileTree(new File(repository, 'shared')))
     outputs.dir generated

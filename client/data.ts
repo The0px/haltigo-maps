@@ -32,6 +32,11 @@ export function watchLive(
   async function update() {
     host.clearTimeout(timer)
     if (signal.aborted || host.document.hidden || running) return
+    if (host.document.defaultView?.navigator.onLine === false) {
+      revision = ''
+      fail()
+      return
+    }
     running = true
     let delay = 20_000
     try {
@@ -46,6 +51,7 @@ export function watchLive(
       revision = data.revision
       if (Number.isFinite(data.nextPollMs)) delay = Math.max(500, data.nextPollMs)
     } catch {
+      revision = ''
       if (!signal.aborted) fail()
     } finally {
       running = false
@@ -60,7 +66,7 @@ export function watchLive(
 export function useNetwork(now: number) {
   const [net, setNet] = useState<Network>()
   const [error, setError] = useState('')
-  const [offline, setOffline] = useState(false)
+  const [offline, setOffline] = useState(() => navigator.onLine === false)
   const [live, setLive] = useState<Live>()
   const [polling, setPolling] = useState<Polling>()
   const [attempt, retry] = useState(0)
@@ -77,8 +83,9 @@ export function useNetwork(now: number) {
         const network = await api<Network>(
           wanted ? 'network?published=' + wanted : 'network',
           undefined,
-          controller.signal,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(16000)]),
         )
+        if (controller.signal.aborted || network.published < stamp) return
         stamp = network.published
         setNet(network)
         if (published > stamp && published > wanted) window.setTimeout(load, 0)
@@ -89,16 +96,25 @@ export function useNetwork(now: number) {
         loading = false
       }
     }
+    function unavailable() {
+      setOffline(true)
+      setLive(undefined)
+      setPolling(undefined)
+    }
+    const { signal } = controller
+    window.addEventListener('offline', unavailable, { signal })
+    window.addEventListener('online', () => retry((n) => n + 1), { signal })
     void load()
     watchLive(
       (data) => {
+        if (navigator.onLine === false) return unavailable()
         published = Math.max(published, data.published)
         if (published > stamp) void load()
         if ('vehicles' in data) setLive(data)
         setPolling(data.polling)
         setOffline(false)
       },
-      () => setOffline(true),
+      unavailable,
       controller.signal,
     )
     return () => {

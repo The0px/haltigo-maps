@@ -50,7 +50,7 @@ if (allowed.some((p) => !requested.includes(p)) || requested.some((p) => !allowe
 const files = run('unzip', '-Z1', apk).toString().trim().split('\n')
 if (files.some((f) => /(^|\/)\.env|\.p12$|\.keystore$|password$|\.jks$|\.pem$/i.test(f)))
   throw Error('Unexpected private file')
-for (const name of ['metro.json', 'geometry.json', 'scenery.json']) {
+for (const name of ['metro.json', 'geometry.json', 'scenery.json', 'foot.json']) {
   const packed = run('unzip', '-p', apk, 'assets/' + name)
   if (digest(packed) !== digest(await Bun.file('android/app/build/timetable/' + name).bytes()))
     throw Error('Stale or transformed timetable asset')

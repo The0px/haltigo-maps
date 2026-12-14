@@ -1,7 +1,18 @@
 import type { Coord, Place, Station } from '../../shared/types'
 import { distance } from '../../shared/geo'
+import { coordinates, offset, place } from './space'
 import { stationAccess } from '../../shared/stationAccess'
 export { stationEntrances, palaisAccess, waterlooAccess } from '../../shared/stationAccess'
+
+// The façade faces Place Verte. The approach is on the footway, with
+// a separate sight line to the recessed doors under the glass corner.
+export const shoppingCentre = place(-304, 502, -65)
+export const placeVerte = (block = shoppingCentre) => offset(block, 52.46, 0, -52.98)
+const doors = offset(placeVerte(), 50, 0, 6.55)
+const approach = coordinates(offset(doors, 0, 0, -5.27))
+export function shoppingDoor(target: Coord, end: Coord) {
+  if (distance(target, approach) < 1 && distance(end, approach) < 3) return coordinates(doors)
+}
 
 function nearest(id: string | undefined, point: Coord) {
   const doors = id && stationAccess(id)

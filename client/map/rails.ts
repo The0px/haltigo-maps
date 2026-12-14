@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection, LineString } from 'geojson'
 import type { GeoJSONSource, LayerSpecification, Map as GlMap } from 'maplibre-gl'
+import { standardOf } from './standard'
 import type { Coord, Line } from '../../shared/types'
 import { color } from '../../shared/metro'
 import { lineGap, lineOffset, type Rail, type Segment } from './railNetwork'
@@ -160,6 +161,10 @@ export function tunnelStyle(map: GlMap, rail: Rail, base: LayerSpecification[]) 
   for (const [start, end] of rail.tunnels ?? [])
     data.features.push(feature(rail.path.slice(start, end), {}))
   map.getSource<GeoJSONSource>('tunnels')?.setData(data)
+  if (standardOf(map))
+    return () => {
+      map.getSource<GeoJSONSource>('tunnels')?.setData(empty())
+    }
   const restore: (() => void)[] = []
   for (const layer of base) {
     const id = layer.id

@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpDown,
+  Building2,
+  GraduationCap,
+  Hospital,
+  Landmark,
+  Map,
+  ShoppingBag,
+  Store,
+  Trees,
+  Utensils,
   Check,
   ChevronRight,
   Circle,
@@ -18,7 +27,7 @@ import {
 import type { Line, Place, Station, Walk, WalkingPace } from '../../shared/types'
 import { normalize } from '../../shared/geo'
 import { type Timetable } from '../../shared/metro'
-import { api } from '../data'
+import { useDestinations } from '../useDestinations'
 import { route } from '../routing'
 import { footPoint } from '../city/access'
 import { phoneLayout } from '../mobile'
@@ -35,16 +44,40 @@ export const stationPlace = (s: Station): Place => ({
 })
 export function stationOptions(stations: Station[], query: string, favorites: string[]) {
   const q = normalize(query)
+  const terms = q.split(' ')
   const priority = (s: Station) =>
     (normalize(s.name) === q ? 100 : normalize(s.name).startsWith(q) && q ? 30 : 0) +
     (favorites.includes(s.id) ? 12 : 0) +
     s.lines.length +
     (s.name === 'Gare Centrale' ? 3 : 0)
   return stations
-    .filter((s) =>
-      q.split(' ').every((t) => normalize(s.name + ' ' + s.city + ' ' + s.lines.join(' ')).includes(t)),
-    )
+    .filter((s) => {
+      // A two-letter prefix like "Ri" should not bury Rive Gauche under
+      // stations that happen to contain those letters inside a word.
+      const fields = ' ' + normalize(s.name + ' ' + s.city + ' ' + s.lines.join(' '))
+      return terms.every((t) => fields.includes(/^[a-z]{1,2}$/.test(t) ? ' ' + t : t))
+    })
     .sort((a, b) => priority(b) - priority(a) || a.name.localeCompare(b.name, 'fr'))
+}
+const placeIcons = {
+  mall: ShoppingBag,
+  shop: Store,
+  street: Map,
+  address: MapPin,
+  building: Building2,
+  health: Hospital,
+  food: Utensils,
+  culture: Landmark,
+  education: GraduationCap,
+  civic: Landmark,
+  sport: Building2,
+  landmark: Landmark,
+  transport: MapPin,
+  park: Trees,
+  locality: MapPin,
+}
+function placeKey(p: Place) {
+  return p.station || p.name + '|' + p.coord.join(',')
 }
 type Props = {
   tt: Timetable
@@ -87,17 +120,13 @@ export function Planner({
   requesting,
 }: Props) {
   const [query, setQuery] = useState('')
-  const [options, setOptions] = useState<Place[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [choice, choose] = useState(-1)
+  const { options, busy, error } = useDestinations(!!active, query)
+  const [selected, select] = useState<string>()
   const box = useRef<HTMLDivElement>(null)
   const inputs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({})
   const activate = (field?: Field) => {
     setQuery('')
-    setOptions([])
-    setError('')
-    choose(-1)
+    select(undefined)
     setActive(field)
   }
   useEffect(() => {
@@ -109,37 +138,16 @@ export function Planner({
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [active])
-  useEffect(() => {
-    const q = query.trim()
-    setOptions([])
-    setError('')
-    choose(-1)
-    if (q.length < 3 || !active) {
-      setBusy(false)
-      return
-    }
-    setBusy(true)
-    const c = new AbortController()
-    const timer = setTimeout(async () => {
-      try {
-        const r = await api<Place[]>('search', { query: q }, c.signal)
-        if (!c.signal.aborted) setOptions(r)
-      } catch (e) {
-        if (!c.signal.aborted) setError((e as Error).message)
-      } finally {
-        if (!c.signal.aborted) setBusy(false)
-      }
-    }, 480)
-    return () => {
-      clearTimeout(timer)
-      c.abort()
-    }
-  }, [query, active])
   const stations = stationOptions(Object.values(tt.data.stations), query, favorites)
-  const local = stations.slice(0, query ? 5 : 3).map(stationPlace)
-  const results = query
-    ? [...local, ...options]
+  const searching = !!query.trim()
+  const local = stations.slice(0, searching ? 5 : 3).map(stationPlace)
+  const matches = options.filter(
+    (p) => p.kind !== 'transport' || !local.some((s) => normalize(s.name) === normalize(p.name)),
+  )
+  const results = searching
+    ? [...local, ...matches]
     : [...recent.slice(0, 3), ...local.filter((s) => !recent.some((p) => s.station === p.station))]
+  const choice = selected ? results.findIndex((p) => placeKey(p) === selected) : -1
   function take(p: Place) {
     if (!active) return
     onChoose(active, p)
@@ -167,7 +175,8 @@ export function Planner({
           enterKeyHint="search"
           spellCheck={false}
           role="combobox"
-          aria-controls="suggestions"
+          aria-autocomplete="list"
+          aria-controls={open ? 'suggestions' : undefined}
           aria-expanded={open}
           aria-activedescendant={open && choice >= 0 ? 'option-' + choice : undefined}
           placeholder={origin ? 'Adresse de départ' : 'Où vas-tu ?'}
@@ -185,15 +194,14 @@ export function Planner({
                 results.length - 1,
                 Math.max(0, choice + (e.key === 'ArrowDown' ? 1 : -1)),
               )
-              choose(i)
+              select(results[i] ? placeKey(results[i]) : undefined)
               document.getElementById('option-' + i)?.scrollIntoView({ block: 'nearest' })
             }
             if (e.key === 'Enter') {
               e.preventDefault()
               if (!open) activate(kind)
-              else if (results[choice < 0 ? 0 : choice] && (query || choice >= 0))
-                take(results[choice < 0 ? 0 : choice])
-              else if (query.length < 3) setError('Saisis une adresse ou une station.')
+              else if (choice >= 0) take(results[choice])
+              else if (!selected && searching && results[0]) take(results[0])
             }
           }}
           onFocus={() => {
@@ -202,7 +210,10 @@ export function Planner({
           onClick={() => {
             if (!open) activate(kind)
           }}
-          onChange={(e) => setQuery(e.currentTarget.value)}
+          onChange={(e) => {
+            select(undefined)
+            setQuery(e.currentTarget.value)
+          }}
         />
         {place || open ? (
           <button
@@ -267,7 +278,7 @@ export function Planner({
             role="listbox"
             aria-label="Résultats de recherche"
           >
-            {!query && (
+            {!searching && (
               <div className="quick-picks">
                 <button onClick={() => onGps(active)}>
                   <Navigation size={16} />
@@ -279,7 +290,7 @@ export function Planner({
                 </button>
               </div>
             )}
-            {!query && (
+            {!searching && (
               <div className="suggest-label">
                 {recent.length ? 'Récents et stations' : 'Stations populaires'}
                 {recent.length > 0 && <button onClick={onClear}>Effacer</button>}
@@ -287,16 +298,17 @@ export function Planner({
             )}
             {results.map((p, i) => {
               const station = p.station ? tt.data.stations[p.station] : undefined
+              const Icon = p.kind ? (placeIcons[p.kind] ?? MapPin) : MapPin
               return (
                 <button
                   id={'option-' + i}
-                  key={p.name + i}
+                  key={placeKey(p)}
                   role="option"
                   aria-selected={choice === i}
                   className="result"
                   onClick={() => take(p)}
                 >
-                  <span className="result-icon">
+                  <span className={'result-icon' + (p.kind === 'mall' ? ' shopping' : '')}>
                     {station ? (
                       favorites.includes(station.id) ? (
                         <Star size={17} />
@@ -304,12 +316,12 @@ export function Planner({
                         <TramFront size={17} />
                       )
                     ) : (
-                      <MapPin size={17} />
+                      <Icon size={17} />
                     )}
                   </span>
                   <span className="result-copy">
                     <strong>{p.name}</strong>
-                    <small>{p.detail}</small>
+                    <small>{p.detail.replace(/\b(\d{4}) /g, '$1\u00a0')}</small>
                   </span>
                   {station ? (
                     <div className="mini-badges">
@@ -323,20 +335,27 @@ export function Planner({
                 </button>
               )
             })}
-            {busy && (
-              <p className="search-status">
-                <Search size={14} /> Recherche d’adresses…
+            {busy && !results.length && (
+              <p className="search-status" role="status">
+                <Search size={14} />{' '}
+                {/\b\d{1,3}[a-z]?\b/i.test(query)
+                  ? 'Vérification du numéro…'
+                  : 'Recherche d’adresses et de lieux…'}
               </p>
             )}
-            {!busy && query && !results.length && !error && (
+            {!busy && searching && !results.length && !error && (
               <p className="search-status">
-                {query.length < 3
-                  ? 'Saisis au moins 3 caractères pour une adresse.'
+                {query.trim().length < 3
+                  ? 'Continue à écrire pour élargir la recherche.'
                   : 'Aucun lieu trouvé. Essaie avec la commune.'}
               </p>
             )}
-            {error && <p className="search-status">{error}</p>}
-            {query && (
+            {error && !local.length && (
+              <p className="search-status" role="status">
+                {matches.length ? 'Suggestions locales uniquement.' : error}
+              </p>
+            )}
+            {searching && (
               <button className="from-map" onClick={() => onPick(active)}>
                 <MapPinned size={16} />
                 Choisir un point sur la carte

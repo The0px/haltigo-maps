@@ -185,12 +185,14 @@ export function TimeChip({
   now,
   preview,
   connected,
+  offline,
   onClick,
 }: {
   at: number
   now: number
   preview: boolean
   connected: boolean
+  offline: boolean
   onClick?: () => void
 }) {
   const contents = (
@@ -208,7 +210,7 @@ export function TimeChip({
         <>
           <span className={'signal ' + (connected ? 'online' : '')} />
           <span>
-            <b>{connected ? 'En direct' : 'Sans direct'}</b>
+            <b>{offline ? 'Hors ligne' : connected ? 'En direct' : 'Sans direct'}</b>
             <em>·</em>
             {clock(at)}
           </span>

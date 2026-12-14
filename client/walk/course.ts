@@ -4,7 +4,7 @@ import { meters } from '../../shared/time'
 import type { Coord, Line, Step, Walk } from '../../shared/types'
 import { walkCourse, walkReading, type WalkCourse } from '../../shared/walking'
 import { location } from '../city/space'
-import { entryAt } from '../city/access'
+import { entryAt, shoppingDoor } from '../city/access'
 
 export type Leg = 'toStation' | 'fromStation'
 export type OpenWalk = (leg: Leg, live: boolean) => void
@@ -23,7 +23,8 @@ export type WalkPlan = {
 
 export function streetCourse(walk: Walk, plan: WalkPlan) {
   const course = walkCourse(walk)
-  const door = entryAt(plan.stationId, walk.path.at(-1)!)
+  const end = walk.path.at(-1)!
+  const door = plan.stationId ? entryAt(plan.stationId, end) : shoppingDoor(plan.target, end)
   return { ...course, door }
 }
 export type StreetCourse = ReturnType<typeof streetCourse>
@@ -32,10 +33,10 @@ export function walkView(course: StreetCourse, offset: number) {
   const { path, door } = course
   const heading = walkHeading(path, offset)
   const point = path.at(offset)
-  const t = door ? clamp(1 - (path.total - offset) / 3, 0, 1) : 0
+  const t = door ? clamp(1 - (path.total - offset) / 8, 0, 1) : 0
   const look = t * t * (3 - 2 * t)
   const angle = door ? heading + turnAngle(heading, bearing(point, door)) * look : heading
-  return { point, angle, pitch: 0.14 - 0.125 * look }
+  return { point, angle, look }
 }
 
 // Average the bearings of the next few metres on an unwrapped circle.

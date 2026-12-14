@@ -22,6 +22,8 @@ import { approachStreets, footClearance, routeRibbon } from './geometry'
 
 export const mobileWalkBudget = { pixels: 780000, maxRatio: 1.5, minRatio: 0.75 }
 const visibleRange = 185
+export const walkFov = (aspect: number) => clamp(99 - 28 * aspect, 57, 90)
+const landscapeFactor = (aspect: number) => clamp(aspect - 1, 0, 1)
 
 // Keep the bottom of the view in front of the walker's feet. A touch drag
 // may tilt the camera, but raising the phone never pitches it into the road.
@@ -33,7 +35,9 @@ export function positionWalker(
   tilt: number,
   phoneHeading?: number,
 ) {
-  const { point, angle, pitch } = walkView(course, offset)
+  const { point, angle, look } = walkView(course, offset)
+  // On a wide screen, leave space above the entrance for the turn banner.
+  const pitch = 0.14 - (0.125 + 0.105 * landscapeFactor(camera.aspect)) * look
   const [x, z] = location(point)
   const heading = ((phoneHeading ?? angle) * Math.PI) / 180
   const fov = (camera.fov * Math.PI) / 180
@@ -86,7 +90,7 @@ export function walkWorld(
     ratio = 0
     if (!w || !h) return
     camera.aspect = w / h
-    camera.fov = clamp(99 - 28 * camera.aspect, 57, 90)
+    camera.fov = walkFov(camera.aspect)
     camera.updateProjectionMatrix()
   }
   function draw(offset: number, quality: number, yaw: number, tilt: number, phoneHeading?: number) {
@@ -109,6 +113,9 @@ export function walkWorld(
     terrain.move(x, z)
     ribbon.material.uniforms.positionOnRoute.value = offset
     const pending = town.update(x, z, performance.now() + 2.5)
+    // Keep the previous frame when seeking across town. A blank field
+    // between two street scenes makes the route look as if it disappeared.
+    if (!town.ready) return pending
     // Blocks use world coordinates and never move. Their boxes are much
     // tighter than spheres for long streets, especially in portrait mode.
     frustum.setFromProjectionMatrix(
@@ -127,10 +134,14 @@ export function walkWorld(
     // Project the junction itself. Hide it when looking away or standing on
     // it so a marker behind the camera never appears on the opposite street.
     const { untilTurn } = walkReading(course, offset)
-    const [u, v] = location(path.at(offset + untilTurn))
-    marker.set(u, 0.04, v).project(camera)
+    const door =
+      path.total - offset < 14 && offset + untilTurn >= path.total - 0.4 ? course.door : undefined
+    sign.toggleAttribute('data-door', !!door)
+    const [u, v] = location(door ?? path.at(offset + untilTurn))
+    const heightOnDoor = door ? 0.84 * landscapeFactor(camera.aspect) : 0
+    marker.set(u, 0.04 + heightOnDoor, v).project(camera)
     const visible =
-      untilTurn > 2.1 &&
+      (!!door || untilTurn > 2.1) &&
       untilTurn < 95 &&
       marker.z > 0 &&
       marker.z < 1 &&
@@ -155,6 +166,9 @@ export function walkWorld(
   return {
     resize,
     draw,
+    get ready() {
+      return town.ready
+    },
     restore() {
       ratio = 0
     },

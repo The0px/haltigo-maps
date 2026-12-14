@@ -16,17 +16,19 @@ import java.io.InputStream
 
 private const val ENTRY = "$ORIGIN/android"
 private const val TILES = "tiles.openfreemap.org"
-private const val POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-    "connect-src 'self' https://$TILES; img-src 'self' data: blob: https://$TILES; " +
+private const val POLICY = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
+    "connect-src 'self' https://$TILES https://api.mapbox.com https://events.mapbox.com; " +
+    "img-src 'self' data: blob: https://$TILES; " +
     "worker-src 'self' blob:; font-src 'self'; manifest-src 'self'; base-uri 'none'; " +
     "frame-src 'none'; form-action 'none'; object-src 'none'"
 private val headers = mapOf("X-Content-Type-Options" to "nosniff", "Cache-Control" to "no-store",
-    "Content-Security-Policy" to POLICY, "Referrer-Policy" to "no-referrer")
+    "Content-Security-Policy" to POLICY, "Referrer-Policy" to "strict-origin-when-cross-origin")
 private val types = mapOf("js" to "application/javascript", "css" to "text/css",
     "woff2" to "font/woff2", "woff" to "font/woff", "png" to "image/png", "svg" to "image/svg+xml",
     "mp3" to "audio/mpeg", "webmanifest" to "application/manifest+json", "webp" to "image/webp", "json" to "application/json")
 private val asset = Regex("/(?:assets/)?[a-zA-Z0-9_-][a-zA-Z0-9_.-]*")
-private val endpoints = setOf("/api/live", "/api/search", "/api/walk")
+private val attributionHosts = setOf("www.mapbox.com", "apps.mapbox.com", "www.openstreetmap.org")
+private val endpoints = setOf("/api/live", "/api/search", "/api/walk", "/api/mapbox")
 
 private fun Uri.secureHost() = if (scheme == "https" && userInfo == null && (port == -1 || port == 443))
     host?.lowercase() else null
@@ -62,7 +64,9 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
             if (url.toString() != ENTRY || request.method != "GET") return missing()
             return response("text/html", activity.assets.open("web/index.html"))
         }
-        if (url.secureHost() == TILES && request.method == "GET") return null
+        val host = url.secureHost()
+        if (request.method == "GET" && (host == TILES || host == "api.mapbox.com")) return null
+        if (request.method == "POST" && host == "events.mapbox.com" && path == "/events/v2") return null
         if (!url.mytec()) return missing()
         if (path in endpoints) return null
         if (request.method != "GET") return missing()
@@ -72,6 +76,7 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
             return response("application/json", ByteArrayInputStream(data))
         }
         if (path == "/api/scenery") return response("application/json", activity.assets.open("scenery.json"))
+        if (path == "/api/foot") return response("application/json", activity.assets.open("foot.json"))
         if (!asset.matches(path)) return missing()
         val type = types[path.substringAfterLast('.')] ?: return missing()
         return response(type, activity.assets.open("web$path"))
@@ -117,7 +122,12 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         } else activity.toast("Actualise Android System WebView pour le suivi écran verrouillé.")
 
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest) = true
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                if (request.isForMainFrame && request.hasGesture() && url.secureHost() in attributionHosts)
+                    activity.open(android.content.Intent(android.content.Intent.ACTION_VIEW, url))
+                return true
+            }
 
             override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? =
                 try { local(request) } catch (_: Exception) { missing() }
