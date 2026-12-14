@@ -6,6 +6,7 @@ import type {
   CustomRenderMethodInput,
 } from 'maplibre-gl'
 import { renderLoop, renderScale, watchContext } from '../render'
+import { canFrame } from './viewport'
 import { clipCamera, fitDepth, tramRegion, type Region, type Bounds } from './surface'
 
 // A transparent, cropped overlay shares the map camera. The map can stay
@@ -93,8 +94,9 @@ export abstract class VehicleCanvas implements CustomLayerInterface {
 
   render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput | ArrayLike<number>) {
     const matrix = 'defaultProjectionData' in input ? input.defaultProjectionData.mainMatrix : input
-    const { clientWidth: width, clientHeight: height } = this.map.getContainer()
-    if (!width || !height) return
+    const container = this.map.getContainer()
+    if (!canFrame(container)) return
+    const { clientWidth: width, clientHeight: height } = container
     const density = window.devicePixelRatio
     if (this.width !== width || this.height !== height || this.density !== density) {
       this.width = width

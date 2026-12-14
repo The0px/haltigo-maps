@@ -6,6 +6,7 @@ import { tr } from '../../shared/i18n'
 import { distance } from '../../shared/geo'
 import type { Coord } from '../../shared/types'
 import { cameraTools, guiding } from '../map/standard'
+import { canFrame } from '../map/viewport'
 import { fleetFor, fleetZoom, footprint } from '../map/fleet'
 import type { FleetLayer } from '../map/fleetLayer'
 import { intersects, markerObstacles } from '../map/markers'
@@ -200,8 +201,9 @@ export function TransitLayer({
       if (paused.current || guiding(map)) return
       const c = map.getCenter()
       const zoom = map.getZoom()
-      const { clientWidth: w, clientHeight: h } = map.getContainer()
-      if (!w || !h) return
+      const container = map.getContainer()
+      if (!canFrame(container)) return
+      const { clientWidth: w, clientHeight: h } = container
       const center = c.toArray()
       const reach = (x: number, y: number) => distance(center, map.unproject([x, y]).toArray())
       const sides = reach(w, h / 2)
@@ -214,12 +216,14 @@ export function TransitLayer({
         zoom: Math.round(zoom),
       })
     }
+    if (suspended) return
     map.on('moveend', changed)
-    changed()
+    // A settings change may have recentered the map while a dialog was open.
+    if (!map.isMoving()) changed()
     return () => {
       map.off('moveend', changed)
     }
-  }, [map])
+  }, [map, suspended])
   useLayoutEffect(() => {
     const routes = view.segments.length ? view.segments : (view.tracks ?? [])
     if (routes.length || map.getSource(source)) drawSource(map, routes, !view.segments.length)
@@ -362,6 +366,7 @@ export function TransitLayer({
     }
     redraw.current = layout
     function measure() {
+      if (!canFrame(container)) return
       blocked = markerObstacles(container, controls)
       w = container.clientWidth
       h = container.clientHeight

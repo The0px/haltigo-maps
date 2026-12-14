@@ -4,6 +4,14 @@ import type { PhoneView } from '../mobile'
 export type Layout = { screen: PhoneView; onboard: boolean }
 type MapSize = Pick<HTMLElement, 'clientWidth' | 'clientHeight'>
 
+// A tab switch, rotation or keyboard resize can temporarily leave a 1px
+// canvas. Keep the last complete frame until the controls and a route both fit.
+export function canFrame({ clientWidth, clientHeight }: MapSize, screen?: PhoneView) {
+  if (screen === 'panel') return false
+  if (screen === 'desktop') return clientWidth >= 640 && clientHeight >= 216
+  return clientWidth >= 140 && clientHeight >= 96
+}
+
 // The phone map occupies its own grid row. Only floating controls and the
 // rounded edge of the sheet overlap it, even with text zoom or a safe area.
 export function safeArea(container: MapSize, { screen, onboard }: Layout) {

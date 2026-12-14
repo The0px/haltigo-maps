@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { guardMapPinch } from '../client/gestures'
 import { phoneView, sheetGesture } from '../client/mobile'
-import { safeArea, startZoom, type Layout } from '../client/map/viewport'
+import { canFrame, safeArea, startZoom, type Layout } from '../client/map/viewport'
 
 const home = { phone: true, picking: false, home: true, minimized: false, searching: false }
 
@@ -77,6 +77,17 @@ describe('Cadrage du réseau', () => {
   const main: Layout = { screen: 'home', onboard: false }
   const ride: Layout = { screen: 'map', onboard: true }
   const frame = (clientWidth: number, clientHeight: number) => ({ clientWidth, clientHeight })
+
+  test('les tailles transitoires conservent le dernier cadrage utilisable', () => {
+    expect(canFrame(frame(1, 24))).toBe(false)
+    expect(canFrame(frame(0, 0), 'desktop')).toBe(false)
+    expect(canFrame(frame(390, 844), 'desktop')).toBe(false)
+    expect(canFrame(frame(390, 844), 'home')).toBe(true)
+    expect(canFrame(frame(980, 645), 'desktop')).toBe(true)
+    expect(canFrame(frame(1160, 748), 'panel')).toBe(false)
+    expect(canFrame(frame(394, 360), 'map')).toBe(true)
+    expect(canFrame(frame(320, 95), 'pick')).toBe(false)
+  })
 
   test('la hauteur de la carte tient déjà compte du panneau et de la barre système', () => {
     const portrait = frame(390, 647)

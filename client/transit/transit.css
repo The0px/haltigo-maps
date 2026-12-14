@@ -71,6 +71,8 @@
 }
 .be-compact > span:not(.be-badge) {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .be-compact {
   width: 100%;
@@ -81,7 +83,6 @@
 }
 .be-next {
   display: grid;
-  min-width: 0;
   gap: 3px;
   padding-bottom: 4px;
 }
@@ -91,9 +92,8 @@
 }
 .be-next strong {
   font-size: 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
+  text-wrap: pretty;
 }
 .be-compact > svg {
   transform: rotate(180deg);
@@ -718,7 +718,21 @@ html[data-phone] {
     overflow: hidden;
   }
   html[data-phone] .app[data-transit] .be-side[data-mini] {
-    justify-content: center;
+    justify-content: safe center;
+    overflow-y: auto;
+  }
+  .be-compact:has(.be-next) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px 6px;
+    .be-badge {
+      justify-self: start;
+      max-width: 100%;
+    }
+    .be-next {
+      grid-area: 2 / 1 / 3 / -1;
+      gap: 6px;
+    }
   }
   html[data-phone] .app[data-transit]:has(.be-side[data-mini]) {
     grid-template-columns: minmax(0, 1fr) clamp(176px, 26vw, 240px);

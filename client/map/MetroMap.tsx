@@ -43,7 +43,7 @@ import type { Drawing } from './motion'
 import { collectMarkers, layoutMarkers, markerObstacles, moveVehicles, type MarkerRef } from './markers'
 import { attachRails, drawRails, tunnelStyle, drawTunnels, type Highlight } from './rails'
 import type { MapSettings } from '../preferences'
-import { needsRecentering, safeArea, startZoom, type Layout } from './viewport'
+import { canFrame, needsRecentering, safeArea, startZoom, type Layout } from './viewport'
 import type { Rail, RailNetwork } from './railNetwork'
 import { color, headsign, type Timetable, type Train } from '../../shared/metro'
 import type { Coord, Line, Place, Station } from '../../shared/types'
@@ -96,6 +96,7 @@ function moveTo(
   layout: Layout,
   view?: ReturnType<typeof mapView>,
 ) {
+  if (!canFrame(map.getContainer(), layout.screen)) return
   const area = safeArea(map.getContainer(), layout)
   const phone = layout.screen !== 'desktop'
   const duration = settings.reduceMotion || focus.instant ? 0 : focus.tracking ? 320 : 650
@@ -244,9 +245,8 @@ export function MetroMap(props: Props) {
   // once at the final size, unless the rider moved the map by hand.
   function syncCamera(m: GlMap) {
     const { screen, onboard, settings, focus } = current.current
-    if (screen === 'panel' || guiding(m)) return
+    if (guiding(m) || !canFrame(m.getContainer(), screen)) return
     const { clientWidth: width, clientHeight: height } = m.getContainer()
-    if (!width || !height) return
     const prev = camera.current
     const resized = prev?.width !== width || prev.height !== height || prev.map !== m
     const switched = prev?.screen !== screen || prev.onboard !== onboard
@@ -443,7 +443,7 @@ export function MetroMap(props: Props) {
         document.hidden ||
         !hasTile ||
         guiding(m) ||
-        current.current.screen === 'panel',
+        !canFrame(m.getContainer(), current.current.screen),
       confirmed: () => {
         if (basePaint.current) return
         basePaint.current = true
@@ -453,9 +453,11 @@ export function MetroMap(props: Props) {
       },
       failed: fallback,
     })
+    let sized = false
     const resume = () => {
       if (switching) return
-      const hidden = document.hidden || current.current.screen === 'panel'
+      sized = canFrame(m.getContainer(), current.current.screen)
+      const hidden = document.hidden || !sized
       startup.pause(hidden)
       if (hidden) {
         window.clearTimeout(recovery)
@@ -554,7 +556,8 @@ export function MetroMap(props: Props) {
       setSurface({ map: m })
     })
     const observer = new ResizeObserver(() => {
-      if (camera.current?.map === m && current.current.screen !== 'panel') {
+      if (sized !== canFrame(m.getContainer(), current.current.screen)) resume()
+      if (sized && !guiding(m) && (camera.current?.map === m || m.getSource('rails'))) {
         syncCamera(m)
         layout(m)
       }
@@ -670,6 +673,7 @@ export function MetroMap(props: Props) {
       ),
     ]
     function measure() {
+      if (host.hasAttribute('data-guidance') || !canFrame(host, current.current.screen)) return
       obstacles.current = markerObstacles(host, controls)
       draw()
     }

@@ -1,4 +1,5 @@
 import { renderLoop, watchContext } from '../render'
+import { canFrame } from '../map/viewport'
 import { cabLook, type Gaze } from '../cab/look'
 
 type World = {
@@ -20,9 +21,10 @@ export function viewport<T extends World>(
 ) {
   let world: T
   let stopped = false,
-    visible = false
+    visible = false,
+    drawable = false
   const loop = renderLoop((now, quality) => {
-    if (!visible || stopped) return
+    if (!visible || !drawable || stopped) return
     try {
       const view = look.sample(now)
       return paint(world, now, quality, view) || view.returning
@@ -31,7 +33,7 @@ export function viewport<T extends World>(
     }
   })
   function request() {
-    if (!stopped && visible && !document.hidden) loop.request()
+    if (!stopped && visible && drawable && !document.hidden) loop.request()
     else loop.cancel()
   }
   function halt() {
@@ -48,7 +50,8 @@ export function viewport<T extends World>(
   turn(false)
   const look = cabLook(canvas, request, turn, reduced)
   const resize = () => {
-    world.resize(canvas.clientWidth, canvas.clientHeight)
+    drawable = canFrame(canvas)
+    if (drawable) world.resize(canvas.clientWidth, canvas.clientHeight)
     request()
   }
   const observer = new ResizeObserver(resize)
