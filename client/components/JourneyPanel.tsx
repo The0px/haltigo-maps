@@ -27,6 +27,7 @@ import type { RouteState } from '../routing'
 import { recentRides, requiresPreview, type Ride, stepText } from '../../shared/journey'
 import { ChoiceField } from './ChoiceField'
 import { VoiceTrial } from './RunPanel'
+import { androidAvailable, AndroidJourney } from './AndroidJourney'
 import { MarginPicker } from './Preferences'
 import { Badge, DepartureRow, Header } from './Common'
 import type { Fields } from './Planner'
@@ -374,6 +375,7 @@ export function JourneyPanel(props: Props) {
     preview,
   } = props
   const { selected: j, details, error, loading } = state
+  const native = androidAvailable() && !walking && !preview && !state.detailError && !error && !loading
   const { arriveBy } = timing
   const dest = fields.destination
   const start = fields.origin!
@@ -624,8 +626,16 @@ export function JourneyPanel(props: Props) {
       </div>
       {(walking || (!error && !loading && (first || details?.toStation))) && (
         <div className="bottom-actions">
+          {native && (
+            <AndroidJourney
+              rides={j?.rides}
+              before={details?.toStation}
+              after={details?.fromStation}
+              deadline={arriveBy}
+            />
+          )}
           {(walking || details?.toStation) && (
-            <button className={walking ? 'soft-btn' : 'primary'} onClick={beginWalk}>
+            <button className={walking || native ? 'soft-btn' : 'primary'} onClick={beginWalk}>
               {walking ? (
                 <>
                   <X size={16} />
@@ -639,9 +649,9 @@ export function JourneyPanel(props: Props) {
               )}
             </button>
           )}
-          {first && !error && (
+          {first && !error && (!native || !details?.toStation) && (
             <button
-              className={details?.toStation && !state.atStation ? 'soft-btn' : 'primary'}
+              className={native || (details?.toStation && !state.atStation) ? 'soft-btn' : 'primary'}
               onClick={() => board(first)}
             >
               <TramFront size={18} />

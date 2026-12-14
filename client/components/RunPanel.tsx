@@ -6,6 +6,7 @@ import { clock, dayLabel, duration } from '../../shared/time'
 import { motionReduced } from '../motion'
 import { ChoiceField } from './ChoiceField'
 import { Badge, Header } from './Common'
+import { AndroidJourney } from './AndroidJourney'
 
 export function StopList({
   visits,
@@ -236,6 +237,7 @@ export function RunPanel({
             </button>
             <VoiceTrial start={testVoice} />
           </div>
+          {!preview && <AndroidJourney rides={[ride]} />}
           <button className="primary" onClick={() => board(ride)}>
             <TramFront size={18} />
             {requiresPreview(ride, now, preview) ? 'Aperçu du suivi à bord' : 'Suivre à bord'}

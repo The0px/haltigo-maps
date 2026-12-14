@@ -1,0 +1,159 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional higher version, e.g. 0.2.0. Default is the next patch.'
+        required: false
+        type: string
+
+# Serialize version allocation and publishing. Retain all pending builds.
+concurrency:
+  group: mytec-android-release
+  queue: max
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'The0px/mytec' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      code: ${{ steps.release.outputs.code }}
+      sha: ${{ steps.verify.outputs.sha }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.14
+      - name: Choose an unused Android version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: bun android/scripts/version.ts
+      - name: Check shared route data and the Android handoff
+        if: steps.release.outputs.version
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run check
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.release.outputs.version
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test, lint and build without signing credentials
+        if: steps.release.outputs.version
+        working-directory: android
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -d "$ANDROID_HOME/build-tools/36.0.0" ]]; then
+            sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          fi
+          sh gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - name: Check the unsigned package and bundled timetable
+        if: steps.release.outputs.version
+        id: verify
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          for asset in metro.json geometry.json; do
+            unzip -p "$apk" "assets/$asset" | cmp - "android/app/build/timetable/$asset"
+          done
+          echo "sha=$(sha256sum "$apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: steps.release.outputs.version
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  release:
+    name: Sign and publish to the private repository
+    needs: build
+    if: needs.build.outputs.version != '' && github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: mytec-android
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      VERSION_CODE: ${{ needs.build.outputs.code }}
+    steps:
+      # No source checkout or Gradle tasks on the machine that receives signing secrets.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+      - name: Verify the build identity
+        env:
+          EXPECTED: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  app-release-unsigned.apk\n' "$EXPECTED" | sha256sum --check
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then sdkmanager 'build-tools;36.0.0'; fi
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app-release-unsigned.apk > manifest.txt
+          grep -Fq "name='com.nxtaigen.mytec' versionCode='$VERSION_CODE' versionName='$VERSION'" manifest.txt
+          grep -Fq "targetSdkVersion:'36'" manifest.txt
+          if grep -Eq 'application-debuggable|ACCESS_BACKGROUND_LOCATION|REQUEST_INSTALL_PACKAGES' manifest.txt; then exit 1; fi
+      - name: Sign with the personal MyTEC certificate
+        env:
+          KEY_B64: ${{ secrets.MYTEC_ANDROID_KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.MYTEC_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEY_B64:?Missing Android keystore}" "${KEY_PASSWORD:?Missing password}"
+          key="$RUNNER_TEMP/mytec.p12"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$key"
+          unset KEY_B64
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$key" --ks-type PKCS12 \
+            --ks-key-alias mytec --ks-pass env:KEY_PASSWORD --key-pass env:KEY_PASSWORD \
+            --v3-signing-enabled true --out "MyTEC-$VERSION.apk" app-release-unsigned.apk
+      - name: Verify signature, alignment and checksum
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="MyTEC-$VERSION.apk"
+          "$tools/zipalign" -c 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > verification.txt
+          grep -Fq 'Signer #1 certificate SHA-256 digest: d0f213b56d7e68f5176c661db70059b5e6bb58816dda45b132f347df4a5368e9' verification.txt
+          grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true' verification.txt
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Publish verified APK and SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="MyTEC-$VERSION.apk"
+          tag="android-v$VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          cat > notes.md <<'NOTES'
+          **Installation Android** · Télécharge le fichier APK ci-dessous depuis ton compte GitHub. Pour une mise à jour, ouvre le fichier en gardant MyTEC installé.
+
+          Dans **Carte 3D**, connecte-toi au service privé pour le direct TEC. Dans **Trajet**, démarre le suivi et autorise la localisation précise, la détection d’activité et les notifications.
+
+          Sur Android 16, les notifications en direct dépendent des réglages de l'appareil. Sur Galaxy, vérifie aussi la Now Bar. En tunnel, les positions déduites restent indiquées comme estimées.
+          NOTES
+          gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --latest --title "MyTEC Android $VERSION" --notes-file notes.md
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

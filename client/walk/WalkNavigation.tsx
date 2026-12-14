@@ -26,6 +26,7 @@ import type { WalkingPace } from '../../shared/types'
 import { CityCredits } from '../city/Credits'
 import type { ViewFailure } from '../city/viewport'
 import { Badge } from '../components/Common'
+import { AndroidJourney } from '../components/AndroidJourney'
 import { arrivalMargin } from '../components/JourneyTime'
 import { Modal, useModal } from '../components/Modal'
 import { useWakeLock } from '../location'
@@ -328,6 +329,9 @@ export function WalkNavigation({
             · <CityCredits cab={!map} />
           </div>
           <footer className="walking-dock">
+            {preview && leg === 'direct' && (
+              <AndroidJourney before={walk} deadline={plan.arriveBy} className="walking-start" />
+            )}
             <div className="walking-summary">
               <div className="walking-metrics">
                 <strong>{!ready ? 'Trajet prévu' : done ? 'Arrivée' : duration(cue.duration)}</strong>

@@ -6,13 +6,37 @@ import type { Coord, Line, Place, Walk, WalkSummary, WalkingPace } from '../shar
 import { api } from './data'
 import { footPoint, stationReference } from './city/access'
 import type { Fix } from '../shared/tracking'
-import { walkProgress } from '../shared/walking'
+import { walkProgress, type WalkProgress } from '../shared/walking'
 import type { Fields } from './components/Planner'
 
 type AccessPair = { start: Access[]; end: Access[] }
 type Details = { toStation?: Walk; fromStation?: Walk; key: string }
 const empty = { start: [], end: [] }
 const none: Journey[] = []
+
+type WalkAccess = { station: string; origin: Coord; remaining: number; atStation: boolean }
+
+// Keep the most recent walking cost while the phone is underground. Guidance
+// still sees the actual stale/poor reading, so it cannot announce invented turns.
+export function walkingAccess(
+  previous: WalkAccess | undefined,
+  station: string,
+  origin: Coord | undefined,
+  reading: WalkProgress | undefined,
+  metresFromStation: number,
+): WalkAccess | undefined {
+  if (!reading || !origin || !station) return
+  const same = previous?.station === station && distance(previous.origin, origin) < 1
+  if (same && previous.atStation && metresFromStation <= 55) return previous
+  if (reading.source === 'gps')
+    return {
+      station,
+      origin,
+      remaining: Math.ceil(reading.duration / 15) * 15,
+      atStation: reading.atStation,
+    }
+  if (same && reading.source !== 'off-route') return previous
+}
 const message = (err: unknown) => (err instanceof Error ? err.message : 'Aucun chemin trouvé.')
 export async function access(
   tt: Timetable,
@@ -130,24 +154,24 @@ export function useRoutes(
     return () => signal.abort()
   }, [enabled, origin, destination, line, version, fixedId, pace])
   const watched = tt.data.stations[stationId]
+  const reference = watched && fix ? stationReference(watched, fix.coord) : watched?.coord
+  const lastAccess = useRef<WalkAccess | undefined>(undefined)
   const walkState = useMemo(
-    () =>
-      walking
-        ? walkProgress(
-            details?.toStation,
-            at,
-            fix,
-            watched && origin
-              ? details?.toStation
-                ? footPoint(watched, origin.coord)
-                : stationReference(watched, fix?.coord ?? origin.coord)
-              : watched?.coord,
-          )
-        : undefined,
-    [walking, details, at, fix, watched, origin],
+    () => (walking && enabled ? walkProgress(details?.toStation, at, fix, reference) : undefined),
+    [walking, enabled, details, at, fix, reference],
   )
-  const remaining = walkState?.source === 'gps' ? Math.ceil(walkState.duration / 15) * 15 : undefined
-  const atStation = walkState?.source === 'gps' && walkState.atStation
+  const progress = walkingAccess(
+    lastAccess.current,
+    stationId,
+    origin?.coord,
+    walkState,
+    fix && reference ? distance(reference, fix.coord) : Infinity,
+  )
+  useEffect(() => {
+    lastAccess.current = progress
+  }, [progress])
+  const remaining = progress?.remaining
+  const atStation = !!progress?.atStation
   const effective = useMemo(() => {
     if (!pair) return
     let start = stationId ? pair.start.filter((a) => a.station.id === stationId) : pair.start

@@ -36,6 +36,10 @@ const approaches = new Map<string, Entrance[]>([
   ],
 ])
 
+export function stationEntrances(id: string) {
+  return approaches.get(id)?.map(({ approach }) => approach) ?? []
+}
+
 function nearest(id: string | undefined, point: Coord) {
   const doors = id && approaches.get(id)
   if (doors)

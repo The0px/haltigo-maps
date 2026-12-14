@@ -1,6 +1,6 @@
 # Working on MyTEC
 
-MyTEC is a private, installable web app for the Charleroi light rail network. It helps a rider choose a line, walk to a station, catch a tram and arrive by a chosen time. Keep rider-facing text, voice guidance and notifications in Belgian French. Write Git commit messages and pull requests in English without assistant attribution.
+MyTEC has a private web app and a native Android app for the Charleroi light rail network. It helps a rider choose a line, walk to a station, catch a tram and arrive by a chosen time. Keep rider-facing text, voice guidance and notifications in Belgian French. Write Git commit messages and pull requests in English without assistant attribution.
 
 ## Run and verify
 
@@ -15,6 +15,12 @@ Use Bun from the repository root. The timetable importer also needs `unzip`. The
 | `bun run check`                         | Run strict TypeScript checks, all tests and the production build. Docker runs this too. |
 
 Reuse a running dev server when possible. Check `git status -sb` before editing, preserve unrelated work and review the diff before committing. Format the files you touched with `bun run prettier --write <paths>`. Run `git diff --check` and use `bun run check` to validate code changes.
+
+## Native Android
+
+Read [android/README.md](android/README.md) for the build, sensor model and signing process. From `android/`, run `sh gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease` with a single worker. Use local JVM tests for deterministic routes. Report physical-device coverage separately. Keep the notification service independent of WebView. Preserve the exact origin and main-frame checks on the itinerary handoff.
+
+The private Android workflow publishes a signed APK on pushes to `main` except documentation-only changes. Its signing environment is restricted to that branch. Keep the release key and password out of the repository, build output, messages and logs. Preserve the signing certificate across updates. No app-store submission or VPS hosting of APK files.
 
 ## Where to make changes
 

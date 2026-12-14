@@ -28,12 +28,25 @@ Le service Docker Compose `mytec` du projet `perso`, environnement `production`,
 
 ## Installer MyTEC sur Android
 
+### Application Android native
+
+1. Connecte-toi au compte GitHub qui a accès au dépôt privé. Ouvre la [dernière version Android](https://github.com/The0px/mytec/releases/latest), télécharge le fichier `MyTEC-…apk` dans les pièces jointes et ouvre-le. Si Android demande une autorisation d’installation, accorde-la au navigateur utilisé pour ce téléchargement. Tu peux la retirer ensuite.
+2. Ouvre **Trajet** et choisis par exemple **M2 · Waterloo → Fontaine**. Les horaires enregistrés sont accessibles hors connexion. Pour les positions TEC, les retards et les trajets par adresse, ouvre **Carte 3D**, connecte-toi à MyTEC et sélectionne **Suivi Android** sur un itinéraire.
+3. Lance le suivi pendant que l’application est visible. Autorise la position précise pendant l’utilisation, la détection d’activité et les notifications. Tu peux ensuite verrouiller l’écran. Dans **Réglages**, vérifie **Chaque arrêt**, le guide vocal et l’état des notifications en direct. Évite de lancer simultanément les alertes web du même trajet.
+4. Si MyTEC ne repère pas la montée, touche **Je suis à bord**. Utilise **Indiquer ma station** pour recaler le suivi ou **Changer de départ** si tu as raté la rame. Les estimations en tunnel peuvent dériver. Vérifie les annonces de la rame avant de descendre.
+
+Android 16 décide de la mise en avant des [notifications en direct](https://developer.android.com/develop/ui/views/notifications/live-update). Sur Galaxy, vérifie aussi [Now Bar → Contenu dynamique](https://www.samsung.com/fr/support/mobile-devices/how-to-use-the-now-bar-on-the-lock-screen-of-your-samsung-galaxy-device/). La notification classique reste utilisée lorsque la mise en avant est indisponible. Android peut restreindre le suivi si tu forces l’arrêt ou si la batterie est très limitée.
+
+**Mises à jour** · MyTEC vérifie les versions GitHub après connexion. Pour vérifier manuellement, ouvre **Réglages → Mises à jour GitHub**. Installe la nouvelle APK sans désinstaller l’ancienne. La publication privée et la signature sont décrites dans le [guide Android](android/README.md).
+
+### Application web installable dans Chrome
+
 1. Ouvre [MyTEC](https://mytec.nxtaigen.com/) dans Chrome et connecte-toi. Dans **Paramètres → Trajets**, touche **Installer MyTEC** puis **Installer**. Si Chrome ne propose pas encore le bouton, utilise le [menu d’installation de Chrome](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=fr). Lance ensuite MyTEC depuis son icône.
 2. Dans **Paramètres → À bord**, active **Notifications**, autorise-les dans Android et vérifie que **Écran verrouillé** est activé. Choisis **Chaque arrêt** ou **Avant et à l’arrivée**. Pour laisser le téléphone se verrouiller automatiquement, désactive **Garder l’écran allumé**.
 3. Touche **Tester écran verrouillé** et verrouille l’écran. Un essai est prévu environ 15 secondes plus tard, sans course active. Rouvre MyTEC et valide avec **Enregistrer**. Si tu ne reçois rien, vérifie les [notifications Android](https://support.google.com/android/answer/9079661?hl=fr) de MyTEC et Chrome, l’affichage sur l’écran verrouillé et ta connexion.
 4. Quand tu montes dans le tram, vérifie le sens, la course et ta station de descente. Touche **Suivre à bord** et attends **Alertes actives · écran verrouillé inclus**. Les alertes commencent au premier arrêt après le départ. Elles s’arrêtent à destination, avec **Terminer le suivi**, ou quand tu quittes volontairement le suivi. En cas de fermeture du navigateur, tu peux reprendre la course depuis l’accueil ou y arrêter les alertes avec la croix.
 
-MyTEC est une application web installable. Le direct et les alertes à distance nécessitent Internet. Les données privées restent soumises à Cloudflare Access. Une perte de connexion peut retarder ou empêcher une alerte. Si la session expire, reconnecte-toi pour retrouver la carte. Un suivi déjà enregistré sur le VPS continue sans onglet ouvert.
+Dans la version web, le direct et les alertes à distance nécessitent Internet. Les données privées restent soumises à Cloudflare Access. Une perte de connexion peut retarder ou empêcher une alerte. Si la session expire, reconnecte-toi pour retrouver la carte. Un suivi déjà enregistré sur le VPS continue sans onglet ouvert.
 
 ## Sur téléphone
 

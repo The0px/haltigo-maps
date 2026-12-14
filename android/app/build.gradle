@@ -1,0 +1,79 @@
+plugins {
+    id 'com.android.application'
+    id 'jacoco'
+}
+
+def releaseInfo = new groovy.json.JsonSlurper().parse(rootProject.file('version.json'))
+def keys = new File(System.getProperty('user.home'), '.android/mytec')
+def secret = new File(keys, 'password')
+def certificate = new File(keys, 'release.p12')
+def canSign = !System.getenv('GITHUB_ACTIONS') && certificate.isFile() && secret.isFile()
+
+android {
+    namespace 'com.nxtaigen.mytec'
+    compileSdk 36
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.nxtaigen.mytec'
+        minSdk 28
+        targetSdk 36
+        versionCode releaseInfo.code
+        versionName releaseInfo.version
+    }
+    signingConfigs {
+        if (canSign) {
+            personal {
+                storeFile certificate
+                storePassword secret.text.trim()
+                keyAlias 'mytec'
+                keyPassword secret.text.trim()
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (canSign) signingConfig signingConfigs.personal
+            debuggable false
+            minifyEnabled false
+        }
+        debug {
+            applicationIdSuffix '.dev'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.all {
+            maxParallelForks = 1
+            jvmArgs '-XX:ActiveProcessorCount=1', '-XX:+UseSerialGC'
+        }
+    }
+}
+
+def repository = rootProject.file('..')
+def generated = layout.buildDirectory.dir('timetable').get().asFile
+def copyNetwork = tasks.register('copyNetwork', Exec) {
+    workingDir repository
+    inputs.files(new File(repository, 'data/metro.json.gz'),
+        new File(repository, 'data/rails.json'), rootProject.file('scripts/assets.ts'),
+        new File(repository, 'client/map/railNetwork.ts'), new File(repository, 'client/city/access.ts'),
+        new File(repository, 'client/city/space.ts'), fileTree(new File(repository, 'shared')))
+    outputs.dir generated
+    commandLine 'bun', 'android/scripts/assets.ts', generated
+}
+android.sourceSets.main.assets.srcDir(generated)
+tasks.named('preBuild').configure { dependsOn(copyNetwork) }
+tasks.withType(Test).configureEach { systemProperty 'assets', generated.absolutePath }
+
+dependencies {
+    implementation 'androidx.activity:activity-ktx:1.11.0'
+    implementation 'androidx.core:core-ktx:1.17.0'
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'com.google.android.gms:play-services-location:21.3.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+}
