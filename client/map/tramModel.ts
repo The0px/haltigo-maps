@@ -18,7 +18,7 @@ import {
 import { motrice } from './motrice'
 import { bogieArm, halfGap, maxBend, type Articulation } from './motion'
 
-function shadowTexture() {
+export function shadowTexture() {
   const canvas = document.createElement('canvas')
   canvas.width = 128
   canvas.height = 208

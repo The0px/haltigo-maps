@@ -11,11 +11,13 @@ import {
   type TripProgress,
   type TransitRequests,
   type AreaResult,
+  type Mode,
   type MovingService,
   type SearchResult,
 } from '../../shared/transit'
 import {
   arr,
+  scheduled,
   dep,
   head,
   info,
@@ -23,6 +25,7 @@ import {
   matches,
   serves,
   station,
+  platformStop,
   type Belgium,
   type Day,
   type Node,
@@ -33,6 +36,7 @@ import {
 } from './network'
 import { canBoard } from './schema'
 import { callTime } from './realtime'
+import { corridors } from './corridors'
 import { pathFor, reported } from './geometry'
 
 function rank(n: string, q: string, words: string[]) {
@@ -44,6 +48,29 @@ function rank(n: string, q: string, words: string[]) {
   if (n.includes(q)) return 60
   return words.length > 1 && words.every((w) => n.includes(w)) ? 48 : -1
 }
+const descriptors: Record<string, Mode> = {
+  'metro leger': 'metro',
+  'lichte metro': 'metro',
+  'u bahn': 'metro',
+  metro: 'metro',
+  stadtbahn: 'metro',
+  bus: 'bus',
+  tram: 'tram',
+  strassenbahn: 'tram',
+  train: 'train',
+  trein: 'train',
+  zug: 'train',
+}
+function stopQuery(q: string) {
+  for (const [text, mode] of Object.entries(descriptors)) {
+    const label = q.startsWith(text + ' ')
+      ? q.slice(text.length + 1)
+      : q.endsWith(' ' + text)
+        ? q.slice(0, -text.length - 1)
+        : ''
+    if (label) return { mode, label, words: label.split(' ') }
+  }
+}
 export function searchNetwork(
   net: Belgium,
   input: TransitRequests['search'][0],
@@ -53,14 +80,21 @@ export function searchNetwork(
     .replace(/^(gare de |station van |gare d |bahnhof )/, '')
     .replace(/\bsaint(e)?\b/g, 'st$1')
   const words = q.split(' ')
+  const query = stopQuery(q)
   const ranked: { node: Node; score: number }[] = []
   const lines: { route: Route; score: number }[] = []
   for (const n of net.stops.values()) {
     if (!serves(n, input)) continue
     let score = -1
+    const preferred = query && n.stop.modes.includes(query.mode)
     for (const name of n.names) {
       score = Math.max(score, rank(name, q, words))
-      if (n.stop.operator === 'tec' && q && name.endsWith(' ' + q)) score = Math.max(score, 103)
+      if (n.stop.operator === 'tec' && q && name.endsWith(' ' + q)) score = Math.max(score, 110)
+      if (preferred) {
+        const typed = rank(name, query.label, query.words)
+        if (typed >= 0) score = Math.max(score, typed + 20)
+        if (name.endsWith(' ' + query.label)) score = Math.max(score, 134)
+      }
     }
     if (score < 0) continue
     score += Math.min(16, Math.log2(1 + n.services.length) * 1.3)
@@ -112,7 +146,7 @@ export function timetable(
     if ((input.line && p.route.line.id !== input.line) || !canBoard(p, i)) continue
     for (const day of days) {
       for (let row = 0; row < p.data.length; row += p.width) {
-        if (!day.services[p.data[row]]) continue
+        if (!scheduled(p, day, row)) continue
         const run = { pattern: p, day, row }
         const when = dep(run, i)
         if (when < at - 21600 || when > until + 3600) continue
@@ -154,7 +188,7 @@ export function timetable(
         a.metres - b.metres,
     )
   return {
-    stop: { ...station(node, lang), names: { fr: node.stop.name, ...node.stop.names } },
+    stop: { ...station(node, lang), id: input.stop, names: { fr: node.stop.name, ...node.stop.names } },
     departures,
     lines: [...routes]
       .map((route) => lineInfo(route, lang))
@@ -172,7 +206,7 @@ export function lineView(route: Route, at: number, lang: Language): LineResult {
   for (const p of route.patterns)
     for (const day of days) {
       for (let row = 0; row < p.data.length; row += p.width) {
-        if (!day.services[p.data[row]]) continue
+        if (!scheduled(p, day, row)) continue
         const run = { pattern: p, row, day }
         const last = arr(run, p.nodes.length - 1)
         if (last < at || dep(run, 0) > at + 2 * 86400) continue
@@ -192,7 +226,7 @@ export function lineView(route: Route, at: number, lang: Language): LineResult {
         ref,
         destination,
         day,
-        stops: run.pattern.nodes.map((n) => station(n, lang)),
+        stops: run.pattern.nodes.map((_, i) => platformStop(run.pattern, i, lang)),
         path,
         schematic,
       }
@@ -203,7 +237,7 @@ export function viewTrip(run: Run, lang: Language, now = nowSeconds()): TripResu
   const service = info(run, lang),
     p = run.pattern
   const geometry = pathFor(p)
-  const calls = p.nodes.map((n, i) => ({ stop: station(n, lang), ...callTime(run, i) }))
+  const calls = p.nodes.map((_, i) => ({ stop: platformStop(p, i, lang), ...callTime(run, i) }))
   return {
     ...service,
     calls,
@@ -240,16 +274,21 @@ export function area(
   const stops = shown.map((n) => station(n.node, lang))
   const seen = new Set<Pattern>()
   const active = new Map<Schedule, Day[]>()
+  const nearby = new Map<Schedule, { routes: Set<Route>; stops: Set<number> }>()
   const candidates: { run: Run; metres: number }[] = []
   for (const { node, metres } of near.slice(0, 90)) {
     let days = active.get(node.agency)
     if (!days) active.set(node.agency, (days = node.agency.window(now - 3600, now)))
+    let region = nearby.get(node.agency)
+    if (!region) nearby.set(node.agency, (region = { routes: new Set(), stops: new Set() }))
+    region.stops.add(node.id)
     for (const { pattern: p, index: i } of node.services) {
       if (seen.has(p) || !matches(p.route, input)) continue
+      region.routes.add(p.route)
       seen.add(p)
       for (const day of days)
         for (let row = 0; row < p.data.length; row += p.width) {
-          if (!day.services[p.data[row]]) continue
+          if (!scheduled(p, day, row)) continue
           const run = { pattern: p, day, row }
           const t = dep(run, i)
           if (
@@ -270,7 +309,21 @@ export function area(
     }
   }
   const vehicles: MovingService[] = []
-  for (const { run } of candidates.sort((a, b) => a.metres - b.metres).slice(0, 55)) {
+  // Reserve candidates for every mode before filling the remaining places
+  // by distance. Bus frequencies otherwise hide trains at large interchanges.
+  const sorted = candidates.sort((a, b) => a.metres - b.metres)
+  const counts = new Map<string, number>()
+  const first: typeof candidates = [],
+    rest: typeof candidates = []
+  for (const candidate of sorted) {
+    const { operator, mode } = candidate.run.pattern.route.line
+    const family = operator + '/' + mode
+    const n = counts.get(family) ?? 0
+    counts.set(family, n + 1)
+    if (n < 4) first.push(candidate)
+    else if (rest.length < 55) rest.push(candidate)
+  }
+  for (const { run } of [...first, ...rest].slice(0, 64)) {
     const trip = viewTrip(run, lang, now)
     const pos = serviceProgress(trip, now)
     if (!pos || pos.done || pos.waiting || distance(input.center, pos.coord) > input.radius) continue
@@ -278,5 +331,13 @@ export function area(
     if (vehicle) vehicles.push(vehicle)
     if (vehicles.length >= 22) break
   }
-  return { stops, vehicles }
+  const traffic = [...nearby].map(([agency, { routes, stops }]) => ({
+    operator: agency.id,
+    alerts: [],
+    ...agency.rt?.status(lang, [...routes], stops),
+  }))
+  const tracks = input.tracks
+    ? corridors(seen, new Set(near.slice(0, 90).map((v) => v.node)))
+    : undefined
+  return { stops, vehicles, traffic, tracks }
 }

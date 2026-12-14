@@ -1,3 +1,4 @@
+import { match } from '../../shared/railSurvey'
 import { trainGeometry } from './railway'
 import type { Coord } from '../../shared/types'
 import { distance, mix, track } from '../../shared/geo'
@@ -9,13 +10,35 @@ const cache = new Map<Pattern, Geometry>()
 export function pathFor(pattern: Pattern): Geometry {
   const hit = cache.get(pattern)
   if (hit) return hit
-  const g = assemble(pattern)
+  const scheduled = assemble(pattern)
+  const g =
+    pattern.agency.id === 'tec' && pattern.route.line.mode === 'metro'
+      ? localTrack(pattern, scheduled)
+      : scheduled
   if (cache.size >= 100) cache.delete(cache.keys().next().value!)
   cache.set(pattern, g)
   return g
 }
 export function clearGeometry() {
   cache.clear()
+}
+
+// Both maps use the same surveyed track and stop order in Charleroi.
+function localTrack(p: Pattern, g: Geometry): Geometry {
+  const { lengths } = track(g.path)
+  const survey = match(
+    p.route.line.name,
+    p.nodes.map((n) => n.stop),
+    g.offsets.map((i) => lengths[i]),
+  )
+  if (!survey) return g
+  const path: Coord[] = [survey.path.at(survey.offsets[0])]
+  const offsets = [0]
+  for (let i = 1; i < survey.offsets.length; i++) {
+    path.push(...survey.path.slice(survey.offsets[i - 1], survey.offsets[i]).slice(1))
+    offsets.push(path.length - 1)
+  }
+  return { path, offsets, schematic: false }
 }
 
 function assemble(p: Pattern): Geometry {

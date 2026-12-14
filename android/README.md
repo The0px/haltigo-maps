@@ -68,7 +68,7 @@ The final job has only `id-token: write`. After publication it sends a short-liv
 
 Start with the national map. Switch between FR, NL and DE. Open a favorite on a poor connection. For each of the four operators, select a current run, start tracking for a subset of its stops, lock the screen, verify the live notification and stop tracking. Check boarding confirmation, station changes, loss of data and notification language. Verify that a cancelled or expired departure cannot start a new ride.
 
-Open **Métro de Charleroi** for these checks.
+Check the home sheet, **Itinéraire**, **Horaires** and **Filtres** in both orientations. Zoom to a neighbourhood and open a 3D vehicle. Use a future departure to test the preview without initiating tracking. Open **Filtres → Métro léger de Charleroi** for the following checks, then return via **Toutes** on the home sheet.
 
 The JUnit suites replay synthetic positions, sensor windows and public stations. They do not verify device permissions, real GPS accuracy, actual Google Play services responses, sleep behavior or OEM interfaces.
 

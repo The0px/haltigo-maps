@@ -323,7 +323,7 @@ export class RealtimeFeed {
     }
     this.received[kind] = time
   }
-  status(lang: Language, routes: Route[], node?: Node, run?: Pattern): Realtime {
+  status(lang: Language, routes: Route[], node?: Node | Set<number>, run?: Pattern): Realtime {
     const alerts: Disruption[] = []
     const seen = new Set<string>()
     const alertsTime = this.fresh('alerts')
@@ -338,7 +338,9 @@ export class RealtimeFeed {
           const serves =
             notice.stops.size > 0 &&
             (node
-              ? notice.stops.has(node.id)
+              ? node instanceof Set
+                ? [...notice.stops].some((id) => node.has(id))
+                : notice.stops.has(node.id)
               : run
                 ? run.nodes.some((n) => notice.stops.has(n.id))
                 : routes.some((r) =>
@@ -357,9 +359,16 @@ export class RealtimeFeed {
     return { alerts, alertsTime, time: this.fresh('updates') }
   }
   prediction(day: string, p: Pattern, row: number) {
-    if (this.cancelled.get(day)?.get(p)?.has(row) && this.fresh('alerts')) return withdrawn
+    const paired = p.pair?.get(row)?.other
+    const cancellations = this.cancelled.get(day)?.get(p)
+    if (
+      (cancellations?.has(row) || (paired !== undefined && cancellations?.has(paired))) &&
+      this.fresh('alerts')
+    )
+      return withdrawn
     if (!this.fresh('updates')) return
-    return this.updates.get(day)?.get(p.id)?.get(row)
+    const entries = this.updates.get(day)?.get(p.id)
+    return entries?.get(row) ?? (paired !== undefined ? entries?.get(paired) : undefined)
   }
   expected(p: Pattern, i: number, scheduled: number) {
     if (!this.fresh('updates') || this.agency.id !== 'stib' || Math.abs(this.now() - scheduled) > 3600)

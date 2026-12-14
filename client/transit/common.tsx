@@ -16,6 +16,7 @@ import {
   applyProgress,
   operatorName,
   type TripProgress,
+  type AreaResult,
   type TripResult,
   type Operator,
   type Mode,
@@ -31,6 +32,8 @@ import { api } from '../api'
 export const modesUI = { train: TrainFront, bus: BusFront, tram: TramFront, metro: TrainFrontTunnel }
 export const modeLabel = (m: Mode) =>
   tr(({ train: 'Train', bus: 'Bus', tram: 'Tram', metro: 'Métro' } as const)[m])
+export const serviceLabel = (m: Mode, o: Operator) =>
+  m === 'metro' && o === 'tec' ? tr('Métro léger') : modeLabel(m)
 export const operatorLabel = (a: Operator) =>
   language() === 'nl'
     ? a === 'sncb'
@@ -54,7 +57,7 @@ export function LineBadge({ line, number }: { line: LineInfo; number?: string })
     <span
       className="be-badge"
       style={lineColor(line)}
-      title={modeLabel(line.mode) + ' · ' + operatorLabel(line.operator)}
+      title={serviceLabel(line.mode, line.operator) + ' · ' + operatorLabel(line.operator)}
     >
       <Icon size={15} />
       {line.name}
@@ -123,7 +126,8 @@ export function TransportStop({
       <span className="be-copy">
         <strong>{stop.name}</strong>
         <small>
-          {operatorLabel(stop.operator)} · {detail || stop.modes.map(modeLabel).join(' · ')}
+          {operatorLabel(stop.operator)} ·{' '}
+          {detail || stop.modes.map((m) => serviceLabel(m, stop.operator)).join(' · ')}
         </small>
       </span>
       {saved && <Star size={16} fill="#ffce28" />}
@@ -131,10 +135,10 @@ export function TransportStop({
     </button>
   )
 }
-export function Alerts({ data }: { data: Realtime }) {
+export function Alerts({ data, expanded }: { data: Realtime; expanded?: boolean }) {
   if (!data.alerts.length) return null
   return (
-    <details className="be-alerts">
+    <details className="be-alerts" open={expanded}>
       <summary>
         <TriangleAlert size={18} />
         {tr('Perturbations')}
@@ -159,6 +163,14 @@ export async function transit<K extends TransitAction>(
   signal?: AbortSignal,
   previous?: ResponseOf<K>,
 ) {
+  if (action === 'area' && previous && (previous as AreaResult).tracks) {
+    const area = await api<AreaResult>(
+      'transit',
+      { ...options, action, tracks: false, language: language() },
+      signal,
+    )
+    return { ...area, tracks: (previous as AreaResult).tracks } as ResponseOf<K>
+  }
   if (action === 'trip' && previous) {
     const updates = await api<TripProgress>(
       'transit',

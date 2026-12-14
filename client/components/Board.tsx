@@ -46,42 +46,66 @@ export function Board({
   picks.sort((a, b) => a.visit.departure - b.visit.departure)
   const day = picks.length ? today(picks[0].visit.departure) : today(at)
   return (
+    <BoardCard {...{ station, selectStation, showSchedule, day, now, favorite, toggleFavorite }}>
+      {picks.map((d) => (
+        <DepartureRow
+          key={d.run.key}
+          item={d}
+          at={at}
+          now={now}
+          onClick={() => openRun(d)}
+          following={list.find(
+            (item) =>
+              item.run.line === d.run.line &&
+              item.run.pattern.destination === d.run.pattern.destination &&
+              item.visit.departure > d.visit.departure &&
+              today(item.visit.departure) === today(d.visit.departure),
+          )}
+        />
+      ))}
+      {!picks.length && (
+        <p className="hint">
+          {today(now) > tt.days.at(-1)!
+            ? tr('Les horaires locaux ont expiré. Vérifie ta connexion et actualise les données.')
+            : tr('Aucun départ publié pour cette sélection.')}
+        </p>
+      )}
+    </BoardCard>
+  )
+}
+
+export function BoardCard({
+  station,
+  selectStation,
+  showSchedule,
+  day,
+  now,
+  favorite,
+  toggleFavorite,
+  children,
+}: {
+  station: Pick<Station, 'name'>
+  selectStation: () => void
+  showSchedule: () => void
+  day?: string
+  now: number
+  favorite: boolean
+  toggleFavorite?: () => void
+  children: React.ReactNode
+}) {
+  return (
     <section className="card board">
       <div className="board-head">
         <div>
           <div className="eyebrow">
             <Clock3 size={14} /> {tr('Prochains départs')}
-            {day !== today(now) && <span>· {dayLabel(day, now)}</span>}
+            {day && day !== today(now) && <span>· {dayLabel(day, now)}</span>}
           </div>
           <StationPicker station={station} onClick={selectStation} />
         </div>
-        <Favorite active={favorite} onClick={toggleFavorite} />
+        {toggleFavorite && <Favorite active={favorite} onClick={toggleFavorite} />}
       </div>
-      <div className="dep-list">
-        {picks.map((d) => (
-          <DepartureRow
-            key={d.run.key}
-            item={d}
-            at={at}
-            now={now}
-            onClick={() => openRun(d)}
-            following={list.find(
-              (item) =>
-                item.run.line === d.run.line &&
-                item.run.pattern.destination === d.run.pattern.destination &&
-                item.visit.departure > d.visit.departure &&
-                today(item.visit.departure) === today(d.visit.departure),
-            )}
-          />
-        ))}
-        {!picks.length && (
-          <p className="hint">
-            {today(now) > tt.days.at(-1)!
-              ? tr('Les horaires locaux ont expiré. Vérifie ta connexion et actualise les données.')
-              : tr('Aucun départ publié pour cette sélection.')}
-          </p>
-        )}
-      </div>
+      <div className="dep-list">{children}</div>
       <button className="board-more" onClick={showSchedule}>
         <CalendarDays size={17} />
         {tr('Tous les horaires')}

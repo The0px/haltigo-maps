@@ -1,13 +1,7 @@
-import { AmbientLight, Camera, DirectionalLight, Matrix4, Scene, Vector3, WebGLRenderer } from 'three'
-import {
-  type MercatorCoordinate,
-  type Map as GlMap,
-  type CustomLayerInterface,
-  type CustomRenderMethodInput,
-} from 'maplibre-gl'
+import type { MercatorCoordinate } from 'maplibre-gl'
+import { VehicleCanvas } from './vehicleCanvas'
 import { clamp, move } from '../../shared/geo'
-import { renderLoop, renderScale, watchContext } from '../render'
-import { bounds, clipCamera, includeTram, tramRegion, type Region } from './surface'
+import { bounds, includeTram } from './surface'
 import { TramModels } from './tramModel'
 import {
   articulation,
@@ -31,85 +25,23 @@ type Model = Motion & {
   y: number
 }
 
-// The active map supplies the camera, but train motion never invalidates the city.
-// The transparent canvas sits between the map and its clickable HTML labels.
-export class Trams implements CustomLayerInterface {
+export class Trams extends VehicleCanvas {
   readonly id = 'trams'
-  readonly type = 'custom'
-  readonly renderingMode = '3d'
-  private scene = new Scene()
-  private camera = new Camera()
-  private projection = new Matrix4()
-  private map!: GlMap
-  private renderer!: WebGLRenderer
   private models = new Map<string, Model>()
   private assets = new TramModels()
   private parallel = false
-  private readonly center: MercatorCoordinate
-  private readonly unit: number
-  private readonly transform: Matrix4
-  constructor(private readonly coordinate: typeof MercatorCoordinate) {
-    this.center = coordinate.fromLngLat([4.445, 50.412])
-    this.unit = this.center.meterInMercatorCoordinateUnits()
-    this.transform = new Matrix4()
-      .makeTranslation(this.center.x, this.center.y, 0)
-      .scale(new Vector3(this.unit, -this.unit, this.unit))
+  constructor(coordinate: typeof MercatorCoordinate) {
+    super(coordinate)
+    this.scene.add(this.assets.group)
+  }
+  protected override resetTime() {
+    this.lastUpdate = 0
   }
   private selected?: string
   private layout?: (vehiclesOnly?: boolean) => void
-  private ready = false
-  private suspended = false
-  private lost = false
-  private stopWatching?: () => void
-  private dirty = false
   private nextLayout = 0
   private nextLabel = 0
-  private cameraMatrix = new Matrix4()
-  private region?: Region
-  private width = 0
-  private height = 0
-  private density = 0
-  private ratio = 0
   private lastUpdate = 0
-  private loop = renderLoop((time, quality) => this.paint(time, quality))
-
-  private get paused() {
-    return this.suspended || this.lost
-  }
-
-  private refresh = () => {
-    if (this.paused || document.hidden) this.loop.cancel()
-    else {
-      this.dirty = true
-      this.lastUpdate = 0
-      this.loop.request()
-    }
-  }
-
-  onAdd(map: GlMap) {
-    this.map = map
-    const light = new DirectionalLight('#fff8e9', 2.45)
-    light.position.set(-30, -45, 60)
-    this.scene.add(new AmbientLight('#f0f7ff', 1.96), light, this.assets.group)
-    const canvas = document.createElement('canvas')
-    canvas.className = 'tram-canvas'
-    canvas.setAttribute('aria-hidden', 'true')
-    this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true })
-    map.getCanvas().after(canvas)
-    this.stopWatching = watchContext(canvas, (lost) => {
-      this.lost = lost
-      this.region = undefined
-      this.refresh()
-    })
-    document.addEventListener('visibilitychange', this.refresh)
-  }
-
-  setSuspended(value: boolean) {
-    if (this.suspended === value) return
-    this.suspended = value
-    this.refresh()
-  }
-
   update(
     drawings: ReadonlyMap<string, Drawing>,
     parallel: boolean,
@@ -181,28 +113,8 @@ export class Trams implements CustomLayerInterface {
     return m?.visible ? m.pose?.coord : undefined
   }
 
-  render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput | ArrayLike<number>) {
-    const matrix = 'defaultProjectionData' in input ? input.defaultProjectionData.mainMatrix : input
-    const { clientWidth: width, clientHeight: height } = this.map.getContainer()
-    if (!width || !height) return
-    const density = window.devicePixelRatio
-    if (this.width !== width || this.height !== height || this.density !== density) {
-      this.width = width
-      this.height = height
-      this.density = density
-      this.region = undefined
-      this.dirty = true
-    }
-    if (this.ready && !this.dirty && this.projection.elements.every((n, i) => n === matrix[i])) return
-    this.ready = true
-    this.projection.fromArray(matrix)
-    this.cameraMatrix.copy(this.projection).multiply(this.transform)
-    this.dirty = true
-    if (!this.paused) this.loop.flush()
-  }
-
   private renderTrams(quality: number, overview: boolean) {
-    const { width, height, cameraMatrix, renderer, assets } = this
+    const { width, height, cameraMatrix, assets } = this
     const area = bounds()
     assets.begin(this.models.size, overview)
     for (const m of this.models.values()) {
@@ -210,33 +122,10 @@ export class Trams implements CustomLayerInterface {
       if (includeTram(area, cameraMatrix, width, height, m.x, m.y, m.scale))
         assets.add(m.x, m.y, m.scale, m.pose)
     }
-    const canvas = renderer.domElement
-    const previous = this.region
-    const rect =
-      this.map.isMoving() && area.left < area.right
-        ? { x: 0, y: 0, width, height }
-        : tramRegion(width, height, area, previous)
-    if (!rect.width || !rect.height) {
-      canvas.hidden = true
-      return
-    }
-    if (canvas.hidden) canvas.hidden = false
-    const ratio = renderScale(width, height, this.density, quality)
-    if (rect.width !== previous?.width || rect.height !== previous.height || ratio !== this.ratio) {
-      this.ratio = ratio
-      renderer.setDrawingBufferSize(rect.width, rect.height, ratio)
-      canvas.style.width = rect.width + 'px'
-      canvas.style.height = rect.height + 'px'
-    }
-    if (previous?.x !== rect.x || previous.y !== rect.y)
-      canvas.style.transform = `translate3d(${rect.x}px,${rect.y}px,0)`
-    this.region = rect
-    clipCamera(this.camera.projectionMatrix, cameraMatrix, width, height, rect)
     assets.finish()
-    renderer.render(this.scene, this.camera)
+    this.drawRegion(area, quality)
   }
-
-  private paint(time: number, quality: number) {
+  protected paint(time: number, quality: number) {
     if (!this.ready || this.paused) return
     const zoom = this.map.getZoom()
     const zooming = this.map.isZooming()
@@ -311,16 +200,8 @@ export class Trams implements CustomLayerInterface {
     }
     return speed > 0
   }
-  onRemove() {
-    this.loop.cancel()
-    document.removeEventListener('visibilitychange', this.refresh)
+  protected disposeAssets() {
     this.assets.dispose()
     this.models.clear()
-    if (this.renderer) {
-      this.stopWatching?.()
-      this.renderer.domElement.remove()
-      this.renderer.dispose()
-      this.renderer.forceContextLoss()
-    }
   }
 }

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
+import { lookupNames } from '../server/transit/stations'
 import { buildFeed, stopLabel } from '../server/transit/import'
 import { Belgium, Schedule, station } from '../server/transit/network'
 import {
@@ -17,7 +18,7 @@ import {
 import { connections } from '../server/transit/router'
 import { RealtimeFeed, callTime } from '../server/transit/realtime'
 import { networksFor, parseQuery } from '../server/transit/query'
-import { trainGeometry } from '../server/transit/railway'
+import { alignPlatform, throughPlatform, trainGeometry } from '../server/transit/railway'
 import { nowSeconds, localTime, plusDay } from '../shared/time'
 import { setLanguage } from '../shared/i18n'
 import {
@@ -29,10 +30,16 @@ import {
   type TransitRequests,
 } from '../shared/transit'
 import { TransportStop, ServiceStatus, minuteDifference } from '../client/transit/common'
-import { saveStop, savedDepartures } from '../client/transit/favorites'
+import {
+  localStop,
+  localStation,
+  mergeStops,
+  saveStop,
+  savedDepartures,
+} from '../client/transit/favorites'
 import { transitCommand } from '../client/android'
 import { boardingOptions, followingOnDevice } from '../client/transit/TransitTracking'
-import { distance } from '../shared/geo'
+import { distance, bearing, turnAngle } from '../shared/geo'
 
 const root = mkdtempSync(join(tmpdir(), 'haltigo-transit-'))
 const day = '2026-12-14'
@@ -122,6 +129,211 @@ describe('Horaires belges', () => {
     expect(searchNetwork(net, { query: '6' }, 'nl').lines[0].title).toBe('ZUIDSTATION - KUNST-WET')
     expect(searchNetwork(net, { query: 'T2', mode: 'tram' }, 'nl').lines[0].operator).toBe('delijn')
     expect(net.stops.get('sncb:A')!.agency).not.toBe(net.stops.get('tec:A')!.agency)
+  })
+  test('trouve les villes par leur nom usuel sans renommer les arrêts', () => {
+    expect(lookupNames({ name: 'Liège-Guillemins', names: {} })).toContain('luttich guillemins')
+    expect(lookupNames({ name: 'Gent Sint-Pietersstation', names: {} })).toContain(
+      'gand sint pietersstation',
+    )
+    expect(lookupNames({ name: 'Louvain-la-Neuve', names: {} })).not.toContain('leuven la neuve')
+    expect(searchNetwork(net, { query: 'Gare du Midi', operator: 'sncb' }, 'nl').stops[0].name).toBe(
+      'Brussel-Zuid',
+    )
+  })
+  test('réunit les numéros SNCB d’un seul service et relaie le direct de la seconde référence', async () => {
+    const data = archive('sncb')
+    data.trips += '\nrail,work,first:1,,shape,789\nrail,work,later:1,,shape,217'
+    data.stop_times +=
+      '\nfirst:1,1,A,08:20:00\nfirst:1,3,B,09:10:00\nlater:1,1,A,08:50:00\nlater:1,3,B,09:41:00'
+    const dest = join(root, 'numbers.sqlite')
+    await buildFeed('sncb', stream(data), now, dest)
+    const s = new Schedule('sncb', dest)
+    try {
+      const rail = new Belgium([s])
+      const live = new RealtimeFeed(s, undefined, () => now)
+      const board = () =>
+        timetable(rail, rail.stop('sncb:A')!, { stop: 'sncb:A', at: now }, 'fr').departures.filter(
+          (v) => v.day === day,
+        )
+      const listed = board()
+      expect(listed).toHaveLength(3)
+      expect(listed[0]).toMatchObject({ number: '123', otherNumber: '789' })
+      expect(
+        listed
+          .slice(1)
+          .map((v) => v.number)
+          .sort(),
+      ).toEqual(['217', '456'])
+      expect(viewTrip(s.find('first:1', day)!, 'fr', now)).toMatchObject({
+        number: '789',
+        otherNumber: '123',
+      })
+      live.gtfs('updates', {
+        header: { timestamp: now },
+        entity: [
+          {
+            id: 'alt',
+            tripUpdate: {
+              trip: { tripId: 'first:1', startDate: '20261214' },
+              stopTimeUpdate: [{ stopSequence: 1, stopId: 'A', departure: { delay: 120 } }],
+            },
+          },
+        ],
+      })
+      expect(board()[0]).toMatchObject({ status: 'updated', departure: at('08:22') })
+      live.gtfs('updates', {
+        header: { timestamp: now + 5 },
+        entity: [
+          {
+            id: 'cancel',
+            tripUpdate: { trip: { tripId: 'first:1', startDate: '20261214', scheduleRelationship: 3 } },
+          },
+        ],
+      })
+      expect(board()[0].status).toBe('cancelled')
+    } finally {
+      s.close()
+    }
+  })
+  test('rassemble les quais d’une même gare De Lijn et conserve les lieux de montée exacts', async () => {
+    const data = archive('delijn')
+    data.stops =
+      'stop_id,stop_name,stop_lon,stop_lat,parent_station,platform_code\nA,Gent Sint-Pietersstation perron 3,3.71,51.036,delijn:s-gentperron3,3\nB,Korenmarkt,3.721,51.055,,\nC,Gent Sint-Pietersstation perron 12,3.712,51.036,delijn:s-gentperron12,12\nD,Gent Sint-Pietersstation perron 7,3.78,51.036,delijn:s-gentperron7,7'
+    data.routes += '\nbus,3,77,Gent Zuid,FFFF00'
+    data.trips += '\nbus,work,later,,,\nbus,work,distant,,,'
+    data.stop_times +=
+      '\nlater,1,C,25:11:00\nlater,3,B,25:30:00\ndistant,1,D,25:11:00\ndistant,3,B,25:40:00'
+    const dest = join(root, 'bays.sqlite')
+    await buildFeed('delijn', stream(data), now, dest)
+    const s = new Schedule('delijn', dest)
+    try {
+      const b = new Belgium([s])
+      const results = searchNetwork(b, { query: 'Gand' }, 'fr').stops
+      expect(results).toHaveLength(2)
+      const alias = 'delijn:delijn:s-gentperron12'
+      const n = b.stop(alias)!
+      expect(n).toBe(b.stop('delijn:delijn:s-gentperron3')!)
+      expect(n.stop.modes).toEqual(['tram', 'bus'])
+      const times = timetable(b, n, { stop: alias, at: at('08:00') }, 'nl')
+      expect(times.departures.map((v) => v.platform)).toEqual(['3', '12'])
+      expect(times.stop.id).toBe(alias)
+      const trip = viewTrip(s.find('later', day)!, 'nl')
+      expect(trip.calls[0].stop.coord).toEqual([3.712, 51.036])
+      expect(trip.calls[0].stop.coord).not.toEqual(n.stop.coord)
+      expect(trip.calls[0].stop.id).toBe(results[0].id)
+    } finally {
+      s.close()
+    }
+  })
+  test('reconnaît le mode demandé sans masquer les arrêts portant ce nom', () => {
+    for (const query of ['Arts-Loi métro', 'metro Arts-Loi', 'U-Bahn Arts-Loi']) {
+      const first = searchNetwork(net, { query }, 'fr').stops[0]
+      expect(first?.operator).toBe('stib')
+      expect(first?.name).toBe('Arts-Loi')
+    }
+    expect(searchNetwork(net, { query: 'Korenmarkt tram' }, 'nl').stops[0]?.operator).toBe('delijn')
+    expect(searchNetwork(net, { query: 'tram Airport', mode: 'bus' }, 'fr').stops).toHaveLength(0)
+  })
+  test('garde la marche entre deux quais regroupés dans les deux sens du calcul', async () => {
+    const data = archive('delijn')
+    data.stops =
+      'stop_id,stop_name,stop_lon,stop_lat,parent_station,platform_code\nA,Gent Zuid,3.737,51.041,,\nB,Gent Sint-Pietersstation perron 3,3.71,51.036,delijn:s-gentperron3,3\nC,Gent Sint-Pietersstation perron 12,3.712,51.036,delijn:s-gentperron12,12\nD,Korenmarkt,3.721,51.055,,'
+    data.routes += '\nbus,3,77,Gent Zuid,FFFF00'
+    data.trips += '\nbus,work,early,,,\nbus,work,later,,,'
+    data.stop_times =
+      'trip_id,stop_sequence,stop_id,departure_time\nfirst,1,A,08:00:00\nfirst,2,B,08:10:00\nearly,1,C,08:12:00\nearly,2,D,08:22:00\nlater,1,C,08:16:00\nlater,2,D,08:26:00'
+    const dest = join(root, 'platform-transfer.sqlite')
+    await buildFeed('delijn', stream(data), now, dest)
+    const s = new Schedule('delijn', dest)
+    try {
+      const b = new Belgium([s])
+      for (const arriveBy of [false, true]) {
+        const j = connections(
+          b,
+          {
+            ...request,
+            arriveBy,
+            at: arriveBy ? at('08:27') : now,
+            from: { stop: 'delijn:A' },
+            to: { stop: 'delijn:D' },
+          },
+          'nl',
+          now,
+        ).journeys[0]
+        expect(j.legs[1].ref).toBe('later')
+        expect(j.legs[1].walk).toBeGreaterThan(120)
+        expect(j.legs[1].from.stop.coord).toEqual([3.712, 51.036])
+        expect(j.legs[0].to.stop.coord).toEqual([3.71, 51.036])
+      }
+    } finally {
+      s.close()
+    }
+  })
+  test('dessine les voies publiées du métro, limite le trafic aux lignes choisies et réutilise le tracé', () => {
+    const options = {
+      operator: 'stib' as const,
+      mode: 'metro' as const,
+      center: [4.343, 50.833] as [number, number],
+      radius: 2300,
+    }
+    const first = area(net, { ...options, tracks: true }, 'fr', at('09:21'))
+    expect(first.tracks?.length).toBeGreaterThan(0)
+    expect(first.tracks?.every((v) => v.path.length > 1 && v.color === '#17459C')).toBeTrue()
+    const next = area(net, { ...options, tracks: false }, 'fr', at('09:22'))
+    expect(next.tracks).toBeUndefined()
+    expect(next.vehicles[0]?.line.name).toBe('6')
+    expect(next.traffic.map((v) => v.operator)).toEqual(['stib'])
+  })
+  test('retrouve un favori historique dans la carte belge sans écraser ses horaires conservés', () => {
+    const stop = {
+      id: 'tec:s-charleroiwaterloom',
+      name: 'Waterloo',
+      coord: [4.45, 50.41] as [number, number],
+      city: 'Charleroi',
+      lines: ['M2'],
+    }
+    const stations = { [stop.id]: stop }
+    const record = localStop(stop)
+    const saved = { ...record, saved: { at: now, departures: [] } }
+    const train = station(feed('sncb').nodes[0], 'fr')
+    const all = mergeStops([train, saved], [stop.id, 'unknown'], stations)
+    expect(all).toEqual([train, saved])
+    expect(localStation(all[1], stations)).toBe(stop)
+    expect(localStation(train, stations)).toBeUndefined()
+    expect(mergeStops([], [stop.id], stations)).toEqual([record])
+  })
+  test('évite une chicane entre les voies parallèles sans aplatir un virage ou un rebroussement', () => {
+    const original: [number, number][] = [
+      [4.44082, 50.40387],
+      [4.43896, 50.40406],
+      [4.43844, 50.4042],
+      [4.43818, 50.40432],
+      [4.43655, 50.40451],
+    ]
+    const path = original.slice()
+    alignPlatform(path, 0, 2, 4)
+    expect(path[0]).toEqual(original[0])
+    expect(path[4]).toEqual(original[4])
+    for (let i = 1; i <= 3; i++) {
+      expect(distance(path[i], original[i])).toBeLessThan(14)
+      expect(
+        Math.abs(turnAngle(bearing(path[i - 1], path[i]), bearing(path[i], path[i + 1]))),
+      ).toBeLessThan(0.1)
+    }
+    for (const end of [[4.43818, 50.4057], original[0]] as [number, number][]) {
+      const curve = [...original.slice(0, 4), end]
+      const before = curve.slice()
+      alignPlatform(curve, 0, 2, 4)
+      expect(curve).toEqual(before)
+    }
+  })
+  test('rectifie une courte antenne commune et garde les rebroussements aux terminus', () => {
+    const station: [number, number] = [4.43865, 50.40432]
+    const junction: [number, number] = [4.43844, 50.4042]
+    const points: [number, number][] = [[4.44082, 50.40387], [4.43896, 50.40406], junction, station]
+    expect(throughPlatform(points, 0, [station, junction, [4.43818, 50.40432]], station)).toBe(1)
+    expect(throughPlatform(points, 0, [station, junction, points[1], points[0]], station)).toBe(0)
+    expect(throughPlatform(points, 0, [station, junction, [4.43818, 50.40432]], [4.45, 50.404])).toBe(0)
   })
   test('conserve le dernier horaire complet si une mise à jour est invalide', async () => {
     await expect(
@@ -499,6 +711,10 @@ describe('Correspondances et suivi', () => {
       { title: 'Grève nationale', detail: '', network: true },
     ])
     expect(live.status('nl', a.routes, a.nodes[1]).alerts[0].title).toBe('Brussel-Zuid : werken')
+    const around = (i: number) =>
+      area(net, { operator: 'sncb', center: a.nodes[i].stop.coord, radius: 500 }, 'fr', now).traffic[0]
+    expect(around(0).alerts.map((v) => v.title)).toEqual(['Grève nationale'])
+    expect(around(1).alerts.map((v) => v.title)).toContain('Bruxelles-Midi : travaux')
     rt('sncb')
   })
 })

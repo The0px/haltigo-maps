@@ -1,6 +1,6 @@
 import type { Coord } from './types'
 import type { Language } from './i18n'
-import { clamp, distance, mix } from './geo'
+import { clamp, distance, mix, track, type Track } from './geo'
 
 export const operators = ['sncb', 'tec', 'stib', 'delijn'] as const
 export type Operator = (typeof operators)[number]
@@ -78,6 +78,7 @@ export interface RunInfo {
   line: LineInfo
   destination: string
   number?: string
+  otherNumber?: string
 }
 export interface Passage extends RunInfo, ServiceTime {
   index: number
@@ -187,9 +188,15 @@ export interface MovingService extends RunInfo {
   next: string
   when: number
   samples?: Coord[]
+  // Relative microdegrees on a short stretch of the actual route, plus
+  // (seconds, metres) knots. Never transmit a city's full set of shapes.
+  trace?: { points: number[]; motion: number[] }
   until?: number
 }
+export type AreaTrack = { path: Coord[]; color: string; offset?: number }
 export interface AreaResult {
+  tracks?: AreaTrack[]
+  traffic: (Realtime & { operator: Operator })[]
   stops: TransitStop[]
   vehicles: MovingService[]
 }
@@ -200,7 +207,10 @@ export interface TransitRequests {
   line: [{ line: string; at: number }, LineResult]
   trip: [{ operator: Operator; ref: string; day: string }, TripResult]
   progress: [{ operator: Operator; ref: string; day: string }, TripProgress]
-  area: [TransitFilter & { center: Coord; radius: number; line?: string }, AreaResult]
+  area: [
+    TransitFilter & { center: Coord; radius: number; line?: string; tracks?: boolean; at?: number },
+    AreaResult,
+  ]
   plan: [
     TransitFilter & {
       from: Endpoint
@@ -243,7 +253,8 @@ export function serviceProgress(trip: TripResult, now: number) {
       ? 1
       : clamp((now - previous.departure) / Math.max(1, first.arrival - previous.departure), 0, 1)
   // Skip closed stops as time anchors, keeping their track vertices.
-  let coord = first.stop.coord
+  let coord = first.stop.coord,
+    segment = offsets[index] ?? 0
   const a = offsets[prior] ?? 0,
     b = offsets[index] ?? a
   if (t < 1 && b > a) {
@@ -253,6 +264,7 @@ export function serviceProgress(trip: TripResult, now: number) {
     for (let i = a; i < b; i++) {
       const len = distance(path[i], path[i + 1])
       if (left <= len) {
+        segment = i
         coord = mix(path[i], path[i + 1], left / (len || 1))
         break
       }
@@ -270,6 +282,7 @@ export function serviceProgress(trip: TripResult, now: number) {
   return {
     index,
     coord: observed?.coord ?? coord,
+    segment,
     source: observed?.source ?? (first.status === 'updated' ? 'updated' : 'planned'),
     done,
     waiting: now < calls[origin].departure,
@@ -302,18 +315,82 @@ export function movingService(
     when: next.arrival,
     next: next.stop.name,
   }
-  if (observed) return item
-  const end = trip.calls.findLast(served)!.departure
-  item.until = end
-  item.samples = []
-  for (let i = 1; i <= 8; i++) {
-    const t = Math.min(now + stepSeconds * i, end)
-    const p = serviceProgress(trip, t)
-    if (!p || p.done) break
-    item.samples.push([Math.round(p.coord[0] * 1e6) / 1e6, Math.round(p.coord[1] * 1e6) / 1e6])
-    if (t === end) break
+  const course = courseOf(trip.path)
+  const offset = (v: NonNullable<typeof pos>) =>
+    course.lengths[v.segment] + distance(v.coord, trip.path[v.segment])
+  const initial = observed ? course.project(pos.coord).offset : offset(pos)
+  const knots = [0, initial]
+  if (!observed) {
+    const end = trip.calls.findLast(served)!.departure
+    item.until = end
+    const times = new Set<number>()
+    for (let i = 1; i <= 8; i++) times.add(Math.min(now + i * stepSeconds, end))
+    for (let i = pos.index; i < trip.calls.length; i++) {
+      const c = trip.calls[i]
+      if (c.arrival > now + 40) break
+      if (!served(c)) continue
+      for (const t of [c.arrival, c.departure]) if (t > now && t <= now + 40) times.add(t)
+    }
+    for (const t of [...times].sort((a, b) => a - b)) {
+      if (t <= now) continue
+      const next = serviceProgress(trip, t)
+      if (!next || next.done) break
+      knots.push(t - now, Math.max(knots.at(-1)!, offset(next)))
+    }
+  }
+  if (course.total > 0) {
+    const start = Math.max(0, initial - 330)
+    const stop = Math.min(course.total, knots.at(-1)! + 330)
+    const clip = course.slice(start, stop)
+    const points: number[] = []
+    for (let i = 0; i < clip.length; i++) {
+      const c = clip[i]
+      if (i && i < clip.length - 1 && distance(c, clip[i - 1]) < 0.7) continue
+      points.push(Math.round((c[0] - item.coord[0]) * 1e6), Math.round((c[1] - item.coord[1]) * 1e6))
+    }
+    for (let i = 1; i < knots.length; i += 2) knots[i] = Math.round((knots[i] - start) * 10) / 10
+    if (points.length >= 4 && points.length <= 1024) item.trace = { points, motion: knots }
   }
   return item
+}
+const courses = new WeakMap<Coord[], Track>()
+function courseOf(points: Coord[]) {
+  let path = courses.get(points)
+  if (!path) {
+    path = track(points)
+    courses.set(points, path)
+  }
+  return path
+}
+const traces = new WeakMap<MovingService, Track>()
+export function traceOf(v: MovingService) {
+  if (!v.trace) return
+  let rail = traces.get(v)
+  if (!rail) {
+    const points: Coord[] = []
+    const a = v.trace.points
+    for (let i = 0; i + 1 < a.length; i += 2)
+      points.push([v.coord[0] + a[i] / 1e6, v.coord[1] + a[i + 1] / 1e6])
+    rail = track(points)
+    traces.set(v, rail)
+  }
+  return rail
+}
+export function tracedOffset(v: MovingService, time: number) {
+  const a = v.trace!.motion
+  const t = time - v.time
+  for (let i = 2; i < a.length; i += 2) {
+    if (t > a[i]) continue
+    return a[i - 1] + (a[i + 1] - a[i - 1]) * clamp((t - a[i - 2]) / (a[i] - a[i - 2]), 0, 1)
+  }
+  return a.at(-1)!
+}
+export function movingAt(v: MovingService, time: number) {
+  const a = v.trace?.motion
+  if (!a) return !!v.samples?.length
+  const t = time - v.time
+  for (let i = 2; i < a.length; i += 2) if (t < a[i]) return t >= 0 && a[i - 1] !== a[i + 1]
+  return false
 }
 export function displayedCoord(v: MovingService, now: number): Coord | undefined {
   const age = now - v.time
@@ -322,6 +399,7 @@ export function displayedCoord(v: MovingService, now: number): Coord | undefined
     (v.until != null && now > v.until)
   )
     return
+  if (age > 0 && v.trace && v.trace.motion.length > 2) return traceOf(v)!.at(tracedOffset(v, now))
   if (age <= 0 || !v.samples?.length) return v.coord
   const i = Math.floor(age / stepSeconds)
   if (i >= v.samples.length) return v.samples.at(-1)

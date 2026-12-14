@@ -1,0 +1,174 @@
+import type { MercatorCoordinate } from 'maplibre-gl'
+import type { MovingService } from '../../shared/transit'
+import { movingAt, hasRun } from '../../shared/transit'
+import { clamp } from '../../shared/geo'
+import { VehicleCanvas } from './vehicleCanvas'
+import { fleetFor, fleetZoom, footprint, stock } from './fleet'
+import { FleetModels } from './fleetModels'
+import { locateService, solveConsist, type Placement, type UnitPose } from './convoy'
+import { bounds, includeTram } from './surface'
+
+type Item = {
+  run: MovingService
+  previous?: { start: number; from: number; to: number; duration: number }
+  last?: { offset: number; scale: number; parts: UnitPose }
+}
+export class FleetLayer extends VehicleCanvas {
+  readonly id = 'haltigo-fleet'
+  private items: Item[] = []
+  private assets = new FleetModels()
+  private reduced = false
+  private focus = false
+  private shownAt = 0
+  private wake?: number
+  private failed = false
+  constructor(
+    coordinate: typeof MercatorCoordinate,
+    private fallback: () => void,
+  ) {
+    super(coordinate)
+    this.scene.add(this.assets.group)
+  }
+  usable() {
+    return !this.failed && !this.paused && this.ready && this.map.getZoom() >= fleetZoom
+  }
+  private pose(item: Item, now: number): Placement | undefined {
+    const pose = locateService(item.run, now)
+    const prev = item.previous
+    if (prev && pose?.path && !this.reduced) {
+      const t = clamp((now - prev.start) / prev.duration, 0, 1)
+      if (t < 1) {
+        // Catch up between two actual reports on this service. Never
+        // predict past the new fix while waiting for the next one.
+        pose.offset = prev.from + (prev.to - prev.from) * t * (2 - t)
+        pose.coord = pose.path.at(pose.offset)
+        pose.heading = pose.path.bearingAt(pose.offset, 5)
+      } else item.previous = undefined
+    }
+    return pose
+  }
+  positionOf(run: MovingService, now: number) {
+    const item = this.items.find((i) => i.run === run)
+    return (item ? this.pose(item, now) : locateService(run, now))?.coord
+  }
+  update(runs: MovingService[], reduced: boolean, focus: boolean, now: number) {
+    if (this.failed) return
+    if (
+      this.focus === focus &&
+      this.reduced === reduced &&
+      runs.length === this.items.length &&
+      runs.every((v, i) => this.items[i].run === v) &&
+      now - this.shownAt < (reduced ? 4 : 1)
+    )
+      return
+    const items = runs.slice(0, 24).map((run): Item => {
+      const old = this.items.find((i) => hasRun(i.run, run))
+      if (old?.run === run) return old
+      if (
+        !reduced &&
+        old &&
+        run.time > old.run.time &&
+        run.time - old.run.time < 46 &&
+        (run.source === 'gps' || run.source === 'network')
+      ) {
+        const from = this.pose(old, Math.min(now, old.run.time + 30))
+        const target = locateService(run, now)
+        if (from && target?.path) {
+          const hit = target.path.project(from.coord)
+          const travel = target.offset - hit.offset
+          if (hit.distance < 20 && travel > 1 && travel < 300) {
+            return {
+              run,
+              previous: {
+                start: now,
+                from: hit.offset,
+                to: target.offset,
+                duration: clamp(travel / 22, 0.55, 3.8),
+              },
+            }
+          }
+        }
+      }
+      return { run }
+    })
+    this.items = items
+    this.reduced = reduced
+    this.focus = focus
+    this.shownAt = now
+    this.dirty = true
+    if (!this.paused) this.loop.request()
+  }
+  protected paint(_time: number, quality: number) {
+    if (!this.ready || this.paused || this.failed) return
+    window.clearTimeout(this.wake)
+    try {
+      const zoom = this.map.getZoom()
+      const area = bounds()
+      const now = this.reduced ? this.shownAt : Date.now() / 1000
+      const px = 1 / (this.unit * 512 * 2 ** zoom)
+      this.assets.begin(!this.focus && zoom < 15.15)
+      let speed = 0
+      if (zoom >= fleetZoom)
+        for (const item of this.items) {
+          const pose = this.pose(item, now)
+          if (!pose) continue
+          const name = fleetFor(item.run.line),
+            v = stock[name]
+          const length = v.unit * v.count
+          const scale = Math.max(
+            0.96,
+            (footprint(name, zoom, this.width <= 760, this.focus) * px) / length,
+          )
+          const c = this.coordinate.fromLngLat(pose.coord)
+          const x = (c.x - this.center.x) / this.unit,
+            y = (this.center.y - c.y) / this.unit
+          if (
+            !includeTram(
+              area,
+              this.cameraMatrix,
+              this.width,
+              this.height,
+              x,
+              y,
+              scale,
+              Math.max(0, length * 0.55 - 12) * scale,
+            )
+          )
+            continue
+          if (!this.reduced) {
+            if (item.previous) speed = Infinity
+            else if (movingAt(item.run, now)) {
+              const later = locateService(item.run, now + 0.25)
+              if (later) speed = Math.max(speed, (Math.abs(later.offset - pose.offset) * 4) / px)
+            }
+          }
+          if (!item.last || item.last.offset !== pose.offset || item.last.scale !== scale)
+            item.last = { offset: pose.offset, scale, parts: solveConsist(name, pose, scale) }
+          this.assets.add(name, pose.coord, x, y, scale, item.last.parts)
+        }
+      this.assets.finish()
+      this.dirty = false
+      this.drawRegion(area, quality)
+      if (speed > 0 && speed < 10 && !this.map.isMoving()) {
+        this.wake = window.setTimeout(
+          () => {
+            if (!this.paused && !document.hidden) this.loop.request()
+          },
+          clamp(195 / speed, 17, 180),
+        )
+        return false
+      }
+      return speed > 0
+    } catch {
+      this.failed = true
+      this.renderer.domElement.hidden = true
+      this.fallback()
+      return false
+    }
+  }
+  protected disposeAssets() {
+    window.clearTimeout(this.wake)
+    this.assets.dispose()
+    this.items = []
+  }
+}

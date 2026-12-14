@@ -92,6 +92,7 @@ type Props = {
   tt: Timetable
   fields: Fields
   line?: Line
+  filters?: React.ReactNode
   onLine: (line?: Line) => void
   onFields: (v: Fields) => void
   onChoose: (f: Field, v: Place) => void
@@ -108,10 +109,50 @@ type Props = {
   onClear: () => void
   requesting?: boolean
 }
+export function PlaceIcon({ origin }: { origin: boolean }) {
+  return origin ? (
+    <Circle className="from-icon" size={15} strokeWidth={3.5} />
+  ) : (
+    <MapPin className="to-icon" size={19} strokeWidth={2.5} />
+  )
+}
+export function RouteFields({
+  box,
+  from,
+  to,
+  swap,
+  children,
+}: {
+  box?: React.RefObject<HTMLDivElement | null>
+  from: React.ReactNode
+  to: React.ReactNode
+  swap: () => void
+  children?: React.ReactNode
+}) {
+  return (
+    <div className="fields-wrap" ref={box}>
+      <div className="locations">
+        {from}
+        <span className="dash" />
+        {to}
+      </div>
+      <button
+        className="swap"
+        title={tr('Inverser le trajet')}
+        aria-label={tr('Inverser le trajet')}
+        onClick={swap}
+      >
+        <ArrowUpDown size={18} />
+      </button>
+      {children}
+    </div>
+  )
+}
 export function Planner({
   tt,
   fields,
   line,
+  filters,
   onLine,
   onFields,
   onChoose,
@@ -170,11 +211,7 @@ export function Planner({
     const label = origin ? tr('Adresse de départ') : tr('Adresse ou station d’arrivée')
     return (
       <div className={'place-input' + (open ? ' focused' : '')}>
-        {origin ? (
-          <Circle className="from-icon" size={15} strokeWidth={3.5} />
-        ) : (
-          <MapPin className="to-icon" size={19} strokeWidth={2.5} />
-        )}
+        <PlaceIcon origin={origin} />
         <input
           ref={(input) => {
             inputs.current[kind] = input
@@ -263,23 +300,15 @@ export function Planner({
   }
   return (
     <div className="planner">
-      <div className="fields-wrap" ref={box}>
-        <div className="locations">
-          {field('origin')}
-          <span className="dash" />
-          {field('destination')}
-        </div>
-        <button
-          className="swap"
-          title={tr('Inverser le trajet')}
-          aria-label={tr('Inverser le trajet')}
-          onClick={() => {
-            activate()
-            onFields({ origin: fields.destination, destination: fields.origin })
-          }}
-        >
-          <ArrowUpDown size={18} />
-        </button>
+      <RouteFields
+        box={box}
+        from={field('origin')}
+        to={field('destination')}
+        swap={() => {
+          activate()
+          onFields({ origin: fields.destination, destination: fields.origin })
+        }}
+      >
         {active && (
           <div
             className="suggestions"
@@ -372,11 +401,13 @@ export function Planner({
             )}
           </div>
         )}
-      </div>
+      </RouteFields>
       {!active && <JourneyTime choice={timing} />}
       <div className="line-picker">
         <span>{tr('Ligne')}</span>
-        <Lines value={line} onChange={onLine} lines={tt.lines} />
+        <Lines value={line} onChange={onLine} lines={tt.lines}>
+          {filters}
+        </Lines>
       </div>
       <div className="plan-button">
         <button

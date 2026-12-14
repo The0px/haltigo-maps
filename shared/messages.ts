@@ -1,5 +1,16 @@
 // Belgian French source text paired with Dutch and German. Placeholders can be reordered.
 export const messages = {
+  Sources: ['Bronnen', 'Quellen'],
+  'Métro léger de Charleroi': ['Lichte metro van Charleroi', 'Stadtbahn Charleroi'],
+  'Métro léger': ['Lichte metro', 'Stadtbahn'],
+  'Aucune perturbation signalée dans cette zone.': [
+    'Geen storingen gemeld in dit gebied.',
+    'Keine Störungen in diesem Gebiet gemeldet.',
+  ],
+  'Les perturbations ne sont pas disponibles pour le moment.': [
+    'Storingen zijn momenteel niet beschikbaar.',
+    'Störungsmeldungen sind zurzeit nicht verfügbar.',
+  ],
   'Horaires enregistrés à {0}': ['Dienstregeling bewaard om {0}', 'Fahrplan um {0} gespeichert'],
   'Les retards et suppressions peuvent avoir changé.': [
     'Vertragingen en afgeschafte ritten kunnen gewijzigd zijn.',

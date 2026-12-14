@@ -26,14 +26,18 @@ export function Lines({
   lines,
   value,
   onChange,
+  children,
+  all = !value,
 }: {
+  all?: boolean
+  children?: ReactNode
   lines: Line[]
   value?: Line
   onChange: (l?: Line) => void
 }) {
   return (
     <div className="lines" role="group" aria-label={tr('Choisir la ligne')}>
-      <button className="all-lines" aria-pressed={!value} onClick={() => onChange()}>
+      <button className="all-lines" aria-pressed={all} onClick={() => onChange()}>
         {tr('Toutes')}
       </button>
       {lines.map((l) => (
@@ -49,6 +53,7 @@ export function Lines({
           {l}
         </button>
       ))}
+      {children}
     </div>
   )
 }
@@ -104,7 +109,13 @@ export function Close({ onClick }: { onClick: () => void }) {
     </button>
   )
 }
-export function StationPicker({ station, onClick }: { station: Station; onClick: () => void }) {
+export function StationPicker({
+  station,
+  onClick,
+}: {
+  station: Pick<Station, 'name'>
+  onClick: () => void
+}) {
   return (
     <button
       className="station-select"

@@ -1,16 +1,22 @@
 pluginManagement {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
+    // Hosted runners share Maven Central's IP limits. Use Google's Central
+    // mirror in CI and keep the regular repository for missing artifacts.
+    settings.ext.androidRepositories = { repos ->
+        repos.google()
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            repos.maven {
+                name = 'GoogleCentralMirror'
+                url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+            }
+        }
+        repos.mavenCentral()
     }
+    settings.ext.androidRepositories(repositories)
+    repositories.gradlePluginPortal()
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        mavenCentral()
-    }
+    settings.ext.androidRepositories(repositories)
 }
 rootProject.name = 'Haltigo Maps'
 include ':app'

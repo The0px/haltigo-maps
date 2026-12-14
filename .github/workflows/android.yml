@@ -55,6 +55,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle
+            android/gradle.properties
+            android/gradle/wrapper/gradle-wrapper.properties
       - name: Test, lint and build without signing credentials
         if: steps.release.outputs.version
         working-directory: android

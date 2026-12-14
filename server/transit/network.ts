@@ -1,3 +1,5 @@
+import { groupBays, lookupNames } from './stations'
+import { colors } from '../../shared/metro'
 import { Database } from 'bun:sqlite'
 import { distance, normalize } from '../../shared/geo'
 import { startOfService, today, plusDay } from '../../shared/time'
@@ -19,6 +21,7 @@ export type Pattern = PatternData & {
   id: number
   width: number
   data: Uint32Array
+  pair?: Map<number, { other: number; number: string }>
   nodes: Node[]
   route: Route
 }
@@ -35,12 +38,46 @@ export type Day = { date: string; start: number; services: Uint8Array }
 export type Run = { pattern: Pattern; day: Day; row: number }
 export const arr = (r: Run, i: number) => r.day.start + r.pattern.data[r.row + 1 + 2 * i]
 export const dep = (r: Run, i: number) => r.day.start + r.pattern.data[r.row + 2 + 2 * i]
+// SNCB publishes some cross-border runs twice under two train numbers.
+// Only pair related trip IDs with identical service calendars, platforms,
+// stop rules and every arrival/departure. Keep both IDs for live updates.
+function railPairs(p: Pattern, data: Uint32Array) {
+  const starts = new Map<number, number>()
+  for (let row = 0; row < data.length; row += p.width) {
+    const key = data[row] * 172800 + data[row + 2]
+    const prev = starts.get(key)
+    starts.set(key, row)
+    if (prev === undefined || p.pair?.has(prev)) continue
+    let same = true
+    for (let i = 0; i < p.width; i++)
+      if (data[row + i] !== data[prev + i]) {
+        same = false
+        break
+      }
+    if (!same) continue
+    const a = p.agency.trip.get(p.id, prev)!,
+      b = p.agency.trip.get(p.id, row)!
+    if (!b.ref.startsWith(a.ref + ':') && !a.ref.startsWith(b.ref + ':')) continue
+    p.pair ??= new Map()
+    p.pair.set(prev, { other: row, number: b.number })
+    p.pair.set(row, { other: prev, number: a.number })
+  }
+}
+export function scheduled(p: Pattern, day: Day, row: number) {
+  return !!day.services[p.data[row]] && (p.pair?.get(row)?.other ?? row) >= row
+}
 export function station(node: Node, lang: Language): TransitStop {
   const { name, names, id, operator, coord, modes } = node.stop
   return { name: names[lang] || name, id, operator, coord, modes }
 }
+export function platformStop(p: Pattern, i: number, lang: Language): TransitStop {
+  return { ...station(p.nodes[i], lang), coord: p.agency.book.platforms[p.stops[i]].coord }
+}
+export function routeColor({ name, mode, color, operator }: LineData) {
+  return operator === 'tec' && mode === 'metro' ? (colors[name] ?? color) : color
+}
 export function lineInfo(route: Route, lang: Language): LineInfo {
-  const { id, operator, name, title, mode, color } = route.line
+  const { id, operator, name, title, mode } = route.line
   const t = route.agency.book.translations?.routes[title]?.[lang] ?? title
   const label =
     operator === 'sncb'
@@ -53,7 +90,7 @@ export function lineInfo(route: Route, lang: Language): LineInfo {
           )
           .join(' – ')
       : t
-  return { id, operator, name, title: label, mode, color }
+  return { id, operator, name, title: label, mode, color: routeColor(route.line) }
 }
 export function matches(route: Route, filter: TransitFilter & { line?: string }) {
   const l = route.line
@@ -83,12 +120,14 @@ export function info(run: Run, lang: Language): RunInfo {
   return {
     ref: record.ref,
     number,
+    otherNumber: p.pair?.get(run.row)?.number || undefined,
     day: run.day.date,
     line: lineInfo(p.route, lang),
     destination: head(p, lang),
   }
 }
 export class Schedule {
+  readonly bayAliases: Map<string, number>
   readonly db: Database
   readonly book: Catalogue
   readonly platforms = new Map<string, number>()
@@ -118,18 +157,13 @@ export class Schedule {
       db.query<{ data: string }, []>('SELECT data FROM metadata').get()!.data,
     ) as Catalogue)
     if (t.source.operator !== id) throw Error('Feed mismatch')
+    this.bayAliases = groupBays(t)
     this.nodes = t.stops.map((stop, id) => ({
       agency: this,
       id,
       stop,
       services: [],
-      names: [
-        ...new Set(
-          [stop.name, ...Object.values(stop.names)].map((n) =>
-            normalize(n).replace(/\bsaint(e)?\b/g, 'st$1'),
-          ),
-        ),
-      ],
+      names: lookupNames(stop),
     }))
     if (id === 'sncb')
       for (const [i, s] of t.stops.entries())
@@ -150,7 +184,7 @@ export class Schedule {
     const rows: (Uint32Array | undefined)[] = []
     const cached = new Set<number>()
     let size = 0
-    function readRows(i: number) {
+    const readRows = (i: number) => {
       const bytes = times.get(i)!.bytes
       const values = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
       while (size + bytes.byteLength > 28 * 1024 * 1024 && cached.size) {
@@ -159,6 +193,7 @@ export class Schedule {
         rows[first] = undefined
         cached.delete(first)
       }
+      if (id === 'sncb' && !this.patterns[i].pair) railPairs(this.patterns[i], values)
       cached.add(i)
       size += bytes.byteLength
       return (rows[i] = values)
@@ -241,6 +276,14 @@ export class Belgium {
         nodes.push(n)
         this.cells.set(key, nodes)
       }
+    }
+  }
+  stop(id: string) {
+    const node = this.stops.get(id)
+    if (node) return node
+    for (const a of this.agencies) {
+      const idx = a.bayAliases.get(id)
+      if (idx != null && a.nodes[idx]?.services.length) return a.nodes[idx]
     }
   }
   nearby(coord: Coord, radius: number, filter: TransitFilter & { line?: string } = {}) {

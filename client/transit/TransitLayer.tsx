@@ -5,19 +5,30 @@ import { createPortal } from 'react-dom'
 import { tr } from '../../shared/i18n'
 import { distance } from '../../shared/geo'
 import type { Coord } from '../../shared/types'
+import { cameraTools } from '../map/standard'
+import { fleetFor, fleetZoom, footprint } from '../map/fleet'
+import type { FleetLayer } from '../map/fleetLayer'
 import { intersects, markerObstacles } from '../map/markers'
-import { displayedCoord, type MovingService, type RunInfo, type TransitStop } from '../../shared/transit'
+import {
+  displayedCoord,
+  movingAt,
+  type AreaTrack,
+  type MovingService,
+  type RunInfo,
+  type TransitStop,
+} from '../../shared/transit'
 import { LineBadge, stopIcon } from './common'
-export interface Segment {
-  path: Coord[]
-  color: string
+export interface Segment extends AreaTrack {
   dashed?: boolean
 }
 export type Area = { center: Coord; radius: number; zoom: number }
 export interface TransitDisplay {
   stops: TransitStop[]
+  anchors?: Coord[]
   vehicles: MovingService[]
   segments: Segment[]
+  tracks?: AreaTrack[]
+  at?: number
   selected?: string
   you?: Coord
   locate: () => void
@@ -28,14 +39,14 @@ export interface TransitDisplay {
   pan: () => void
 }
 const source = 'haltigo-network'
-function drawSource(map: GlMap, segments: Segment[]) {
+function drawSource(map: GlMap, segments: Segment[], background = false) {
   const data: FeatureCollection<LineString> = {
     type: 'FeatureCollection',
     features: segments
       .filter((v) => v.path.length > 1)
       .map((s) => ({
         type: 'Feature',
-        properties: { color: s.color, dashed: !!s.dashed },
+        properties: { color: s.color, dashed: !!s.dashed, offset: s.offset ?? 0, background },
         geometry: { type: 'LineString', coordinates: s.path },
       })),
   }
@@ -58,8 +69,9 @@ function drawSource(map: GlMap, segments: Segment[]) {
         : {}),
       paint: {
         'line-color': border ? '#ffffff' : ['get', 'color'],
-        'line-width': border ? 9 : 5,
-        'line-opacity': border ? 0.86 : 1,
+        'line-width': ['case', ['get', 'background'], border ? 7 : 4, border ? 9 : 5],
+        'line-opacity': ['case', ['get', 'background'], border ? 0.76 : 0.87, border ? 0.86 : 1],
+        'line-offset': ['get', 'offset'],
         ...(dotted ? { 'line-dasharray': [1.6, 1.7] } : {}),
       },
     })
@@ -75,14 +87,82 @@ export function TransitLayer({
   view,
   labels,
   reduced,
+  suspended,
 }: {
   map: GlMap
   view: TransitDisplay
   labels: boolean
   reduced?: boolean
+  suspended?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const current = useRef(view)
+  const fleet = useRef<FleetLayer | undefined>(undefined)
+  const prepareLayer = useRef<() => void>(() => {})
+  const redraw = useRef<() => void>(() => {})
+  const visible = !!view.vehicles.length
+  const paused = useRef(suspended)
+  paused.current = suspended
+  useLayoutEffect(() => {
+    let closed = false
+    let layer: FleetLayer | undefined
+    let loading = false
+    async function prepare() {
+      if (
+        loading ||
+        layer ||
+        !current.current.vehicles.length ||
+        map.getZoom() < fleetZoom ||
+        paused.current
+      )
+        return
+      loading = true
+      try {
+        const { FleetLayer } = await import('../map/fleetLayer')
+        if (closed) return
+        layer = new FleetLayer(cameraTools(map).MercatorCoordinate, () => redraw.current())
+        map.addLayer(layer)
+        fleet.current = layer
+        map.once('render', () => {
+          if (!closed) redraw.current()
+        })
+        map.triggerRepaint()
+      } catch {
+        if (!closed) redraw.current()
+      }
+    }
+    const show = () => {
+      void prepare()
+    }
+    const attach = () => {
+      void prepare()
+      redraw.current()
+    }
+    map.on('zoomend', show)
+    map.on('movestart', show)
+    map.on('idle', attach)
+    prepareLayer.current = show
+    void prepare()
+    return () => {
+      closed = true
+      map.off('zoomend', show)
+      map.off('movestart', show)
+      map.off('idle', attach)
+      prepareLayer.current = () => {}
+      fleet.current = undefined
+      if (layer)
+        try {
+          if (map.getLayer(layer.id)) map.removeLayer(layer.id)
+        } catch {
+          /* Map already detached. */
+        }
+    }
+  }, [map])
+  useLayoutEffect(() => {
+    fleet.current?.setSuspended(!!suspended)
+    if (visible && !suspended && !fleet.current) prepareLayer.current()
+  }, [visible, map, suspended])
+
   current.current = view
   useLayoutEffect(() => {
     const changed = () => {
@@ -107,8 +187,9 @@ export function TransitLayer({
     }
   }, [map])
   useLayoutEffect(() => {
-    if (view.segments.length || map.getSource(source)) drawSource(map, view.segments)
-  }, [map, view.segments])
+    const routes = view.segments.length ? view.segments : (view.tracks ?? [])
+    if (routes.length || map.getSource(source)) drawSource(map, routes, !view.segments.length)
+  }, [map, view.segments, view.tracks])
   useLayoutEffect(
     () => () => {
       try {
@@ -127,7 +208,7 @@ export function TransitLayer({
       container
         .closest('.app')
         ?.querySelectorAll(
-          '.be-side,.be-top>button,.map-tools,.credits,.mapboxgl-ctrl-logo,.maplibregl-ctrl-attrib',
+          '.sidebar,.top-controls>*,.data-link,.map-tools,.credits,.mapboxgl-ctrl-logo,.maplibregl-ctrl-attrib',
         ) ?? [],
     )
     const elements = Array.from(host.children as HTMLCollectionOf<HTMLElement>)
@@ -142,13 +223,15 @@ export function TransitLayer({
         v: el.dataset.vehicle != null ? view.vehicles[+el.dataset.vehicle] : undefined,
         priority: el.hasAttribute('data-force')
           ? 3
-          : el.hasAttribute('data-selected')
+          : el.hasAttribute('data-vehicle')
             ? 2
-            : el.hasAttribute('data-central')
+            : el.hasAttribute('data-selected')
               ? 1.5
-              : el.hasAttribute('data-vehicle')
-                ? 1
-                : 0,
+              : el.hasAttribute('data-central')
+                ? 1.2
+                : el.hasAttribute('data-rail')
+                  ? 1
+                  : 0,
         w: el.offsetWidth,
         h: el.offsetHeight,
       }))
@@ -160,14 +243,34 @@ export function TransitLayer({
     const layout = (tick = false) => {
       if (document.hidden) return
       const occupied = blocked.slice()
-      const time = Date.now() / 1000
+      const layer = fleet.current
+      const model = !!layer?.usable()
+      const shown: MovingService[] = []
+      const platforms: { x: number; y: number }[] = []
+      const focus = !!view.segments.length
+      const detail = map.getZoom()
+      const phone = w < 760
+      const time = view.at ?? Date.now() / 1000
       const move = tick && !reduced && !map.isMoving()
       for (const { el, coord, v, priority, w: width, h: height } of marks) {
-        const point = v ? displayedCoord(v, time) : coord
+        const shape = v && model ? layer?.positionOf(v, time) : undefined
+        const point = v ? (shape ?? displayedCoord(v, time)) : coord
         const p = point && map.project(point)
         const box = { x: p?.x ?? 0, y: p?.y ?? 0, w: width + 6, h: height + 5 }
-        if (
-          priority === 2 &&
+        const lift =
+          shape && v
+            ? Math.round(21 + Math.min(18, footprint(fleetFor(v.line), detail, phone, focus) * 0.095))
+            : 0
+        if (lift) {
+          box.y -= lift * 0.45
+          box.h += lift
+          box.w = Math.max(box.w, Math.min(92, footprint(fleetFor(v!.line), detail, phone, focus) * 0.8))
+        }
+        const atTrain =
+          !v && priority < 2 && platforms.find((c) => Math.hypot(box.x - c.x, box.y - c.y) < 26)
+        if (atTrain) box.y = Math.max(box.y, atTrain.y + 40)
+        else if (
+          priority === 1.5 &&
           occupied.length > blocked.length &&
           intersects(box, occupied[blocked.length])
         )
@@ -184,17 +287,23 @@ export function TransitLayer({
         const hidden = !point || overlaps()
         if (el.hidden !== hidden) el.hidden = hidden
         if (hidden) continue
-        occupied.push(box)
+        occupied.push({ ...box })
         if (el.hasAttribute('data-dot') !== compact) el.toggleAttribute('data-dot', compact)
         if (v) {
-          const animate = move && !!v.samples?.length
+          if (shape) shown.push(v)
+          if (p && (v.line.mode !== 'bus' || view.selected)) platforms.push(p)
+          if (el.hasAttribute('data-mesh') !== !!shape) el.toggleAttribute('data-mesh', !!shape)
+          if (lift) box.y -= lift * 0.55
+          const animate = !shape && move && movingAt(v, time)
           if (el.hasAttribute('data-moving') !== animate) el.toggleAttribute('data-moving', animate)
         }
         const transform =
           'translate3d(' + box.x.toFixed(1) + 'px,' + box.y.toFixed(1) + 'px,0) translate(-50%,-50%)'
         if (el.style.transform !== transform) el.style.transform = transform
       }
+      layer?.update(shown, !!reduced || !!view.at, focus, time)
     }
+    redraw.current = layout
     function measure() {
       blocked = markerObstacles(container, controls)
       w = container.clientWidth
@@ -208,15 +317,38 @@ export function TransitLayer({
     for (const node of [container, ...controls]) observer.observe(node)
     map.on('move', drag)
     document.addEventListener('visibilitychange', drag)
-    const timer = hasMotion ? window.setInterval(() => layout(true), reduced ? 5000 : 1000) : undefined
+    let timer: number | undefined
+    const tick = () => {
+      if (!document.hidden) layout(true)
+      const now = Date.now() / 1000
+      const moving =
+        !reduced &&
+        !document.hidden &&
+        fleet.current?.usable() &&
+        view.vehicles.some((v) => movingAt(v, now))
+      timer = window.setTimeout(tick, reduced ? 5000 : moving ? 180 : 1000)
+    }
+    if (hasMotion && !view.at) timer = window.setTimeout(tick, 250)
     measure()
     return () => {
       map.off('move', drag)
+      redraw.current = () => {}
       observer.disconnect()
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', drag)
     }
-  }, [map, view.vehicles, view.stops, view.selected, view.you, view.segments.length, labels, reduced])
+  }, [
+    map,
+    view.vehicles,
+    view.stops,
+    view.anchors,
+    view.at,
+    view.selected,
+    view.you,
+    view.segments.length,
+    labels,
+    reduced,
+  ])
   const stops = view.selected
     ? [...view.stops].sort((a, b) => Number(b.id === view.selected) - Number(a.id === view.selected))
     : view.stops
@@ -249,13 +381,15 @@ export function TransitLayer({
       ))}
       {stops.map((s, i) => {
         const Icon = stopIcon(s)
+        const point = view.anchors?.[i] ?? s.coord
         return (
           <button
             key={s.id + '-' + i}
             className={'be-pin ' + s.operator}
-            data-x={s.coord[0]}
-            data-y={s.coord[1]}
+            data-x={point[0]}
+            data-y={point[1]}
             data-central={(!view.selected && !view.segments.length && i === 0) || undefined}
+            data-rail={s.modes.some((m) => m !== 'bus') || undefined}
             data-selected={s.id === view.selected || undefined}
             aria-label={s.name}
             onClick={() => view.choose(s)}

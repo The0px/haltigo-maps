@@ -330,7 +330,7 @@ svg {
   left: 30px;
   border-bottom: 1px solid #e0e3e8;
 }
-.place-input input {
+.place-input :is(input, .place-choice) {
   border: 0;
   min-width: 0;
   flex: 1;
@@ -343,7 +343,8 @@ svg {
   padding: 0;
   text-overflow: ellipsis;
 }
-.place-input input::placeholder {
+.place-input input::placeholder,
+.place-choice[data-empty] {
   color: #727988;
   font-weight: 480;
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
-import { distance, track, type Track } from '../../shared/geo'
+import { bearing, distance, track, turnAngle, type Track } from '../../shared/geo'
 import { Queue } from '../../shared/queue'
 import type { Coord } from '../../shared/types'
 
@@ -147,6 +147,55 @@ class Railway {
   }
 }
 
+// The station centroid may project onto a short side branch shared by
+// two independently routed sections. Trim only a retraced stub with a
+// through alignment on both sides. Keep reversals at terminal stations.
+export function throughPlatform(path: Coord[], start: number, next: Coord[], station: Coord) {
+  let incoming = path.length - 1,
+    outgoing = 0
+  while (
+    incoming > start + 1 &&
+    outgoing + 2 < next.length &&
+    distance(path[incoming - 1], next[outgoing + 1]) < 2 &&
+    distance(station, path[incoming - 1]) < 125
+  ) {
+    incoming--
+    outgoing++
+  }
+  if (!outgoing) return 0
+  const enter = bearing(path[incoming - 1], path[incoming])
+  const leave = bearing(next[outgoing], next[outgoing + 1])
+  return Math.abs(turnAngle(enter, leave)) < 65 ? outgoing : 0
+}
+
+// A change of parallel track at a station can draw a short dogleg across
+// the platforms. Only straighten a narrow corridor with parallel approaches.
+// Keep curved stations, reversals and distant branches as surveyed.
+export function alignPlatform(path: Coord[], start: number, stop: number, end: number) {
+  let a = stop,
+    b = stop
+  while (a > start && distance(path[a], path[stop]) < 95) a--
+  while (b < end && distance(path[b], path[stop]) < 95) b++
+  if (a === stop || b === stop || b - a < 3) return
+  const enter = bearing(path[a], path[a + 1])
+  const exit = bearing(path[b - 1], path[b])
+  if (Math.abs(turnAngle(enter, exit)) > 9) return
+  const chord = track([path[a], path[b]])
+  if (chord.total < 150 || chord.total > 450) return
+  let kinks = false,
+    offset = 0
+  const points: Coord[] = []
+  for (let i = a + 1; i < b; i++) {
+    const hit = chord.project(path[i])
+    if (hit.distance > 14 || hit.offset <= offset || hit.offset >= chord.total) return
+    const turn = turnAngle(bearing(path[i - 1], path[i]), bearing(path[i], path[i + 1]))
+    if (Math.abs(turn) > 10) kinks = true
+    points.push(hit.point)
+    offset = hit.offset
+  }
+  if (kinks) for (let i = 0; i < points.length; i++) path[a + 1 + i] = points[i]
+}
+
 let network: Railway | undefined
 export function trainGeometry(stops: Coord[]) {
   network ??= new Railway(
@@ -156,16 +205,26 @@ export function trainGeometry(stops: Coord[]) {
   )
   const path: Coord[] = [],
     offsets: number[] = []
-  let schematic = false
+  let schematic = false,
+    previousRail = false
   for (let i = 1; i < stops.length; i++) {
     const segment = network.between(stops[i - 1], stops[i])
     if (!segment) schematic = true
     const vertices = segment ?? [stops[i - 1], stops[i]]
+    let skip = 0
     if (!path.length) {
       offsets.push(0)
       path.push(vertices[0])
+    } else if (segment) {
+      skip = throughPlatform(path, offsets[offsets.length - 2], vertices, stops[i - 1])
+      if (skip) {
+        path.length -= skip
+        offsets[offsets.length - 1] = path.length - 1
+      }
     }
-    for (let j = 1; j < vertices.length; j++) path.push(vertices[j])
+    for (let j = 1 + skip; j < vertices.length; j++) path.push(vertices[j])
+    if (previousRail && segment) alignPlatform(path, offsets[i - 2], offsets[i - 1], path.length - 1)
+    previousRail = !!segment
     offsets.push(path.length - 1)
   }
   return { path, offsets, schematic }

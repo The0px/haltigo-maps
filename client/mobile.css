@@ -718,7 +718,7 @@ html[data-phone] {
     height: 60px;
     gap: 13px;
   }
-  .place-input input {
+  .place-input :is(input, .place-choice) {
     font-size: 16px;
   }
   .clear-input {

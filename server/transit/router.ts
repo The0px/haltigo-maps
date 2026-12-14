@@ -9,10 +9,11 @@ import type {
 import { canBoard, canExit } from './schema'
 import {
   arr,
+  scheduled,
   dep,
   info,
   matches,
-  station,
+  platformStop,
   type Belgium,
   type Day,
   type Node,
@@ -39,7 +40,7 @@ function foot(metres: number, speed: number): Walk {
 }
 function ends(net: Belgium, endpoint: Endpoint, request: Request) {
   const targets = new Map<Node, Walk>()
-  const named = 'stop' in endpoint ? net.stops.get(endpoint.stop) : undefined
+  const named = 'stop' in endpoint ? net.stop(endpoint.stop) : undefined
   const point = 'coord' in endpoint ? endpoint.coord : named?.stop.coord
   if (!point) return targets
   const close = net.nearby(point, named ? 380 : 1450, request)
@@ -59,7 +60,7 @@ function describe(solution: Solution, reverse: boolean, lang: Language): Connect
   const legs = hops.map(({ run, start, end, prev }, i): TransitLeg => {
     const p = run.pattern,
       shape = pathFor(p)
-    const call = (i: number) => ({ stop: station(p.nodes[i], lang), ...callTime(run, i) })
+    const call = (i: number) => ({ stop: platformStop(p, i, lang), ...callTime(run, i) })
     const walk = reverse ? (i ? hops[i - 1].prev.link : solution.last) : prev.link
     return {
       ...info(run, lang),
@@ -107,7 +108,7 @@ export function connections(net: Belgium, request: Request, lang: Language, now:
       for (const day of days) {
         for (let row = 0; row < p.data.length; row += p.width) {
           if (
-            !day.services[p.data[row]] ||
+            !scheduled(p, day, row) ||
             day.start + p.data[row + 2] > high + 1200 ||
             day.start + p.data[row + p.width - 2] < low - 7200
           )
@@ -144,18 +145,32 @@ export function connections(net: Belgium, request: Request, lang: Language, now:
         if (performance.now() > deadline) break
         for (const { pattern: p, index: i } of step.node.services) {
           if (!(back ? canExit : canBoard)(p, i) || !matches(p.route, request)) continue
+          let boarding = step
+          const earlier = step.prev
+          // Numbered bays share a timetable, yet changing platforms can take
+          // several minutes. Charge the walk in both directions of the search.
+          if (earlier && earlier.node === step.node && p.agency.id === 'delijn') {
+            const platforms = p.agency.book.platforms
+            const from = platforms[earlier.run.pattern.stops[back ? earlier.start : earlier.end]]
+            const metres = distance(from.coord, platforms[p.stops[i]].coord)
+            if (metres > 20) {
+              const link = foot(metres, speed)
+              const time = earlier.time + sign * (link.walk + margin)
+              boarding = { ...step, link, time: sign * (time - step.time) > 0 ? time : step.time }
+            }
+          }
           let selected: Run | undefined,
             when = back ? -Infinity : Infinity
           const list = candidates(p)
           for (const run of list) {
             const planned = back ? arr(run, i) : dep(run, i)
-            if (sign * (planned - step.time) < -7200 || sign * (planned - when) > 3600) continue
+            if (sign * (planned - boarding.time) < -7200 || sign * (planned - when) > 3600) continue
             const changes = p.agency.rt?.prediction(run.day.date, p, run.row)
             if (changes?.cancelled || changes?.calls[i]?.skipped) continue
             const adjusted = back ? changes?.calls[i]?.arrival : changes?.calls[i]?.departure
             const actual = adjusted ?? p.agency.rt?.expected(p, i, planned) ?? planned
             if (
-              (actual - step.time) * sign < 0 ||
+              (actual - boarding.time) * sign < 0 ||
               (actual - when) * sign >= 0 ||
               sign * (limit - actual) < 0
             )
@@ -183,7 +198,7 @@ export function connections(net: Belgium, request: Request, lang: Language, now:
               run: selected,
               start: Math.min(i, j),
               end: Math.max(i, j),
-              prev: step,
+              prev: boarding,
               time,
               node,
             }

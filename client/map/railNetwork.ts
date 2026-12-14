@@ -1,11 +1,11 @@
-import surveyed from '../../data/rails.json'
+import { match, lineOffset, type Span } from '../../shared/railSurvey'
+export { lineGap, lineOffset, type Span } from '../../shared/railSurvey'
 import type { Station, Coord, Line } from '../../shared/types'
 import type { Timetable, Visit } from '../../shared/metro'
 import type { Progress } from '../../shared/tracking'
 import { bearing, clamp, distance, mix, move, track, turnAngle, type Track } from '../../shared/geo'
 
 export type Segment = { from: string; coords: Coord[]; lines: Line[]; surveyed: boolean }
-export type Span = [start: number, end: number]
 export type Rail = {
   path: Track
   line: Line
@@ -20,24 +20,7 @@ export type Rail = {
   cab?: { halfLengths: number[]; buffer: boolean; single: Span[]; left?: Span }
 }
 
-const references = surveyed.map((r) => {
-  const path = track(r.coords as Coord[])
-  const distances = (spans: number[][]): Span[] =>
-    spans.map(([a, b]) => [path.lengths[a], path.lengths[b]])
-  return {
-    line: r.line,
-    path,
-    platforms: r.platforms,
-    tunnels: distances(r.tunnels),
-    bridges: distances(r.bridges),
-    upper: distances(r.upper),
-    junctions: distances(r.junctions),
-  }
-})
 const edgeKey = (a: Station, b: Station) => [a.id, b.id].sort().join('>')
-export const lineGap = (count: number) => (count > 2 ? 5.8 : 7)
-export const lineOffset = (count: number, i: number) => (i - (count - 1) / 2) * lineGap(count)
-
 export function rounded(points: Coord[], limit: number) {
   const clean = points.filter(
     (p, i) => !i || i === points.length - 1 || distance(p, points[i - 1]) > 0.6,
@@ -64,25 +47,6 @@ export function rounded(points: Coord[], limit: number) {
     }
   }
   return [...out, clean.at(-1)!]
-}
-
-// Match by line, direction and station order rather than relying on GTFS IDs staying stable.
-// A new branch or a substantial detour keeps its published shape.
-function match(line: Line, stops: Station[], scheduled: number[]) {
-  for (const reference of references) {
-    if (reference.line !== line) continue
-    const points = stops.map((s) => reference.path.project(s.coord))
-    if (
-      points.every((p, i) => {
-        if (p.distance > 115) return false
-        if (!i) return true
-        const length = p.offset - points[i - 1].offset
-        const planned = scheduled[i] - scheduled[i - 1]
-        return length > 25 && length > planned * 0.4 && length < planned * 1.8
-      })
-    )
-      return { ...reference, offsets: points.map((p) => p.offset) }
-  }
 }
 
 // Where the common line changes track at a junction, blend the few metres between

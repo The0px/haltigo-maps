@@ -9,6 +9,8 @@ import {
   Clock3,
   CornerUpRight,
   Crosshair,
+  Eye,
+  X,
   Footprints,
   Map,
   Navigation,
@@ -55,17 +57,22 @@ export function LineSummary({
   line,
   open,
   number,
+  otherNumber,
 }: {
   line: LineInfo
   open?: () => void
   number?: string
+  otherNumber?: string
 }) {
   const body = (
     <>
       <LineBadge line={line} number={number} />
       <span className="be-copy">
         <strong>{line.title}</strong>
-        <small>{operatorLabel(line.operator)}</small>
+        <small>
+          {operatorLabel(line.operator)}
+          {otherNumber && ' · ' + line.name + ' ' + otherNumber}
+        </small>
       </span>
     </>
   )
@@ -78,7 +85,7 @@ export function LineSummary({
     <div className="be-row">{body}</div>
   )
 }
-function DepartureRow({ v, now, choose }: { v: Passage; now: number; choose: () => void }) {
+export function DepartureRow({ v, now, choose }: { v: Passage; now: number; choose: () => void }) {
   const planned = v.status === 'planned'
   return (
     <button className={'be-row be-departure ' + v.status} onClick={choose}>
@@ -179,9 +186,13 @@ export function JourneyStops({
   following,
   line,
   selection,
+  previewAt,
+  seek,
   preferences,
 }: {
   selection: SegmentChoice
+  previewAt?: number
+  seek: (at?: number) => void
   preferences: Preferences
   trip: TripResult
   now: number
@@ -190,9 +201,13 @@ export function JourneyStops({
   following: boolean
   line: () => void
 }) {
-  const current = serviceProgress(trip, now)
+  const current = serviceProgress(trip, previewAt ?? now)
+  const preview = previewAt != null
+  const first = trip.calls[0].departure
+  const last = trip.calls.at(-1)!.arrival
   const active = useAndroid()?.trip
   const tracking =
+    !preview &&
     followingOnDevice(trip, active) &&
     active &&
     !active.away &&
@@ -206,22 +221,24 @@ export function JourneyStops({
       : current && !current.done && !current.waiting
         ? current.index
         : -1
-  const status = !current
-    ? tr('Course supprimée')
-    : current.done
-      ? tr('Cette course est terminée.')
-      : current.waiting
-        ? tr('Départ') + ' · ' + clock(trip.calls[0].departure)
-        : current.source === 'gps'
-          ? tr('Position transmise')
-          : current.source === 'network'
-            ? tr('Position du réseau')
-            : current.source === 'updated'
-              ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
-              : tr('D’après les horaires')
+  const status = preview
+    ? tr('Aperçu selon les horaires')
+    : !current
+      ? tr('Course supprimée')
+      : current.done
+        ? tr('Cette course est terminée.')
+        : current.waiting
+          ? tr('Départ') + ' · ' + clock(trip.calls[0].departure)
+          : current.source === 'gps'
+            ? tr('Position transmise')
+            : current.source === 'network'
+              ? tr('Position du réseau')
+              : current.source === 'updated'
+                ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
+                : tr('D’après les horaires')
   return (
     <>
-      <LineSummary line={trip.line} open={line} number={trip.number} />
+      <LineSummary line={trip.line} open={line} number={trip.number} otherNumber={trip.otherNumber} />
       <div className="be-summary">
         <div>
           <small>{tracking?.label || status}</small>
@@ -253,7 +270,34 @@ export function JourneyStops({
           </button>
         )}
       </div>
-      <TransitTracking trip={trip} now={now} selection={selection} preferences={preferences} />
+      {preview ? (
+        <div className="be-preview">
+          <time>{clock(previewAt)}</time>
+          <input
+            type="range"
+            min={first}
+            max={last}
+            step={1}
+            value={previewAt}
+            aria-label={tr('Aperçu du trajet')}
+            aria-valuetext={clock(previewAt)}
+            onChange={(e) => seek(e.currentTarget.valueAsNumber)}
+          />
+          <button className="icon-btn" aria-label={tr('Fermer')} onClick={() => seek()}>
+            <X size={17} />
+          </button>
+        </div>
+      ) : (
+        <>
+          {current && (current.done || current.waiting) && first < last && (
+            <button className="be-quiet" onClick={() => seek(first)}>
+              <Eye size={16} />
+              {tr('Aperçu du trajet')}
+            </button>
+          )}
+          <TransitTracking trip={trip} now={now} selection={selection} preferences={preferences} />
+        </>
+      )}
       <Alerts data={trip} />
       <div className="be-timeline" style={{ borderColor: trip.line.color }}>
         {trip.calls.map((c, i) => (

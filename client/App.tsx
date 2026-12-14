@@ -1,6 +1,12 @@
 import { prepareLocalNetwork } from './offline'
 import { locale, tr } from '../shared/i18n'
-import { TransitPanel, NetworkShortcut } from './transit/TransitPanel'
+import { TransitPanel, localMap } from './transit/TransitPanel'
+import { FilterButton, charleroi, type TripDraft } from './transit/Filters'
+import type { TransitFilter } from '../shared/transit'
+import { distance, normalize } from '../shared/geo'
+import { useFavourites } from './transit/useFavourites'
+import { localStop } from './transit/favorites'
+import { HomeIdentity, SourceLink, TopControls } from './components/HomeControls'
 import type { TransitDisplay } from './transit/TransitLayer'
 import { useLanguage } from './language'
 import {
@@ -14,20 +20,16 @@ import {
   useState,
 } from 'react'
 import {
-  Bell,
   ChevronUp,
   Eye,
   Info,
   Map as MapIcon,
-  MapPin,
   Maximize,
   Minimize,
   Moon,
   Pause,
   Play,
   Radio,
-  Settings,
-  Star,
   X,
 } from 'lucide-react'
 import { readStored, useNetwork, useClock, useStored } from './data'
@@ -54,7 +56,7 @@ import { buildRails, railOffset, rideDisplay, underground } from './map/railNetw
 import { estimatedPlatform, previewCurves, targetPose, trainDrawing, type Drawing } from './map/motion'
 import type { Highlight } from './map/rails'
 import { Board } from './components/Board'
-import { Header, TimeChip } from './components/Common'
+import { Header, Lines } from './components/Common'
 import { Grip, MapDock, MapReturn } from './components/MobileSheet'
 import { MapAction, phoneView, usePanelScroll, usePhoneLayout } from './mobile'
 import { Planner, stationPlace, type Field, type Fields } from './components/Planner'
@@ -109,7 +111,6 @@ type Page =
   | 'traffic'
   | 'about'
 const previewTick = 500
-const reduce = (a: string[], id: string) => (a.includes(id) ? a.filter((s) => s !== id) : [id, ...a])
 
 function Home({
   tt,
@@ -153,7 +154,9 @@ function Home({
     id === defaultStation ? { points: [], home: true } : stationFocus(tt.data.stations[id])
   const [line, setLine] = useState<Line | undefined>(settings.homeLine || undefined)
   const [stationId, setStationId] = useState(settings.homeStation)
-  const [favorites, setFavorites] = useStored<string[]>('favorites', [])
+  const [networks, setNetworks] = useState<TransitFilter>({ operator: settings.homeOperator })
+  const nationalDraft = useRef<TripDraft>({})
+  const localDraft = useRef<(TripDraft & { line?: Line }) | undefined>(undefined)
   const { margin } = settings
   const [active, setActive] = useState<Field>()
   const [picking, setPicking] = useState<Field>()
@@ -186,6 +189,8 @@ function Home({
   const [arrival, setArrival] = useState<Progress>()
   const [stationFix, setStationFix] = useState<StationFix>()
   const [notice, setNotice] = useState('')
+  const savedPlaces = useFavourites(tt.data.stations, now, setNotice)
+  const favorites = savedPlaces.local
   useEffect(() => {
     if (localError) setNotice(localError)
   }, [localError])
@@ -485,6 +490,62 @@ function Home({
     }
     setActive(undefined)
   }
+  function openMetro(line: Line | undefined, draft: TripDraft) {
+    localDraft.current = { ...draft, line }
+    switchMode('local')
+  }
+  useLayoutEffect(() => {
+    const draft = localDraft.current
+    if (country || !draft) return
+    localDraft.current = undefined
+    const toLocal = (p?: Place) => {
+      if (p?.source !== 'station') return p
+      const closest = tt
+        .closest(p.coord, undefined, true)
+        .find((s) => distance(p.coord, s.coord) < 350 && normalize(p.name).endsWith(normalize(s.name)))
+      return closest ? stationPlace(closest) : p
+    }
+    home(true)
+    const origin = toLocal(draft.from)
+    setFields({ origin, destination: toLocal(draft.to) })
+    setLine(draft.line)
+    const chosen = tt.data.stations[settings.homeStation]
+    if (draft.line && !chosen.lines.includes(draft.line)) {
+      const nearest = tt.closest(origin?.coord ?? chosen.coord, draft.line)[0]
+      if (nearest) setStationId(nearest.id)
+    }
+    if (draft.planning && phone) pages(['home', 'planner'])
+    if (draft.at) setWhen(draft.at, draft.mode)
+    else {
+      const sample = settings.autoPreview ? tt.servicePreview(now) : null
+      setAuto(sample !== null)
+      setPreview(sample)
+    }
+  }, [country])
+  function openNetworks(filter: TransitFilter, saved = false) {
+    nationalDraft.current = {
+      saved,
+      from: fields.origin,
+      to: fields.destination,
+      mode: arriveBy != null ? 'arrive' : 'depart',
+      at: arriveBy ?? (!auto ? (preview ?? undefined) : undefined),
+      planning: current === 'planner',
+    }
+    home(true)
+    setNetworks(filter)
+    setFocus({ points: [localMap(filter)], zoom: 14.1 })
+    switchMode('belgium')
+  }
+  const homeLine = (next?: Line) => (next ? changeLine(next) : openNetworks({}))
+  const filters = (
+    <FilterButton
+      filter={charleroi}
+      change={openNetworks}
+      lines={tt.lines}
+      line={line}
+      metro={changeLine}
+    />
+  )
   function selectStation(s: Station) {
     if (onboard) {
       follow(false)
@@ -950,7 +1011,7 @@ function Home({
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
   })
-  const toggleFavorite = (id: string) => setFavorites((ids) => reduce(ids, id))
+  const toggleFavorite = (id: string) => savedPlaces.toggle(localStop(tt.data.stations[id]))
   useEffect(() => {
     if (regional || !auto || onboard || !homePage) return
     const proposed = tt.servicePreview(now)
@@ -1149,10 +1210,13 @@ function Home({
           preferences={settings}
           updating={!!device?.update?.version}
           suspended={!!walkPlan || showSettings}
-          metro={() => {
-            switchMode('local')
-            home(true)
-          }}
+          metro={openMetro}
+          lines={tt.lines}
+          filter={networks}
+          savedPlaces={savedPlaces}
+          setFilter={setNetworks}
+          draft={nationalDraft.current}
+          showSettings={showSettings}
           settings={() => setShowSettings(true)}
           focus={setFocus}
           publish={publish}
@@ -1185,73 +1249,37 @@ function Home({
                         onBack={collapse}
                       />
                     ) : (
-                      <div className="identity">
-                        <button
-                          className="wordmark"
-                          onClick={() => home(true)}
-                          title={tr('Réinitialiser la carte')}
-                        >
-                          <img src="/haltigo.svg" alt="" width="38" />
-                          <strong>
-                            Haltigo <span>Maps</span>
-                          </strong>
-                        </button>
-                        <span className="city">
-                          <MapPin size={14} strokeWidth={2.2} />
-                          Charleroi
-                        </span>
-                        <button
-                          className="icon-btn saved"
-                          aria-label={tr('Mes favoris')}
-                          onClick={() => push('saved')}
-                        >
-                          <Star fill={favorites.length ? 'var(--yellow)' : 'none'} size={21} />
-                        </button>
-                        <button
-                          className="icon-btn settings-trigger"
-                          type="button"
-                          aria-label={
-                            device?.update?.version
-                              ? tr('Paramètres, mise à jour disponible')
-                              : tr('Paramètres')
-                          }
-                          title={tr('Paramètres')}
-                          aria-haspopup="dialog"
-                          aria-expanded={showSettings}
-                          onClick={() => {
-                            setActive(undefined)
-                            setPlaying(false)
-                            setShowSettings(true)
-                          }}
-                        >
-                          <Settings size={20} />
-                          {device?.update?.version && <i aria-hidden="true" />}
-                        </button>
-                      </div>
-                    )}
-                    {current === 'home' && !active && !mapOnly && (
-                      <NetworkShortcut
-                        open={() => {
-                          home(true)
-                          switchMode('belgium')
+                      <HomeIdentity
+                        region="Charleroi"
+                        reset={() => home(true)}
+                        saved={!!savedPlaces.all.length}
+                        favorites={() =>
+                          savedPlaces.all.length > favorites.length
+                            ? openNetworks({}, true)
+                            : push('saved')
+                        }
+                        settings={() => {
+                          setActive(undefined)
+                          setPlaying(false)
+                          setShowSettings(true)
                         }}
+                        updating={!!device?.update?.version}
+                        expanded={showSettings}
                       />
                     )}
                     {!editing &&
                       !mapOnly &&
                       (isAndroid() ? <AndroidResume /> : <ResumeWatch tt={tt} resume={board} />)}
                     {screen === 'home' ? (
-                      <MapDock
-                        line={line}
-                        lines={tt.lines}
-                        onLine={changeLine}
-                        plan={openPlanner}
-                        schedule={() => push('timetable')}
-                        station={station}
-                      />
+                      <MapDock plan={openPlanner} schedule={() => push('timetable')} station={station}>
+                        <Lines lines={tt.lines} value={line} onChange={homeLine}>
+                          {filters}
+                        </Lines>
+                      </MapDock>
                     ) : (
                       !mapOnly && (
                         <Planner
+                          filters={filters}
                           tt={tt}
                           fields={fields}
                           active={active}
@@ -1261,7 +1289,7 @@ function Home({
                           onGps={(f) => void gps(f)}
                           onPick={chooseOnMap}
                           favorites={favorites}
-                          onLine={changeLine}
+                          onLine={homeLine}
                           line={line}
                           recent={recent}
                           onClear={() => setRecent([])}
@@ -1478,23 +1506,18 @@ function Home({
             </aside>
           </MapAction.Provider>
           {!onboard && mapVisible && (
-            <div data-map-surface="" className="top-controls">
-              <TimeChip
-                {...{ at, now, connected, offline }}
-                preview={timed}
-                onClick={phone || (!homePage && current !== 'routes') ? timeButton : undefined}
-              />
-              {current !== 'traffic' && (
-                <button
-                  className="alerts-trigger"
-                  aria-label={tr('Perturbations')}
-                  onClick={() => push('traffic')}
-                >
-                  <Bell size={21} />
-                  {hasAlerts && <i />}
-                </button>
-              )}
-            </div>
+            <TopControls
+              time={{
+                at,
+                now,
+                connected,
+                offline,
+                preview: timed,
+                onClick: phone || (!homePage && current !== 'routes') ? timeButton : undefined,
+              }}
+              alerts={hasAlerts}
+              traffic={current !== 'traffic' ? () => push('traffic') : undefined}
+            />
           )}
           {showTime && (
             <TimeMenu
@@ -1561,13 +1584,7 @@ function Home({
             current !== 'traffic' &&
             current !== 'about' &&
             !(showDirect && trains.length) && (
-              <button
-                data-map-surface=""
-                className="data-link"
-                aria-label={tr('Sources et confidentialité')}
-                onClick={() => push('about')}
-              >
-                <Info size={13} />
+              <SourceLink open={() => push('about')}>
                 LETEC
                 {!phone && (
                   <>
@@ -1578,7 +1595,7 @@ function Home({
                     })}
                   </>
                 )}
-              </button>
+              </SourceLink>
             )}
         </>
       )}

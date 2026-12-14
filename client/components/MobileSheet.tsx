@@ -3,7 +3,7 @@ import { useRef, type PointerEvent } from 'react'
 import { CalendarClock, ChevronUp, CornerUpRight, Route } from 'lucide-react'
 import type { Line, Station } from '../../shared/types'
 import { sheetGesture } from '../mobile'
-import { Badge, Lines } from './Common'
+import { Badge } from './Common'
 
 type SheetActions = { raise?: () => void; lower?: () => void }
 export function Grip({ raise, lower }: SheetActions) {
@@ -51,19 +51,15 @@ export function Grip({ raise, lower }: SheetActions) {
 }
 
 export function MapDock({
-  line,
-  lines,
-  onLine,
+  children,
   plan,
   schedule,
   station,
 }: {
-  line?: Line
-  lines: Line[]
-  onLine: (value?: Line) => void
+  children: React.ReactNode
   plan: () => void
   schedule: () => void
-  station: Station
+  station?: Pick<Station, 'name'>
 }) {
   return (
     <nav className="map-dock" aria-label={tr('Accès rapides')}>
@@ -76,13 +72,13 @@ export function MapDock({
           type="button"
           className="soft-btn"
           onClick={schedule}
-          aria-description={tr('Départs de') + ' ' + station.name}
+          aria-description={station && tr('Départs de') + ' ' + station.name}
         >
           <CalendarClock size={20} />
           {tr('Horaires')}
         </button>
       </div>
-      <Lines lines={lines} value={line} onChange={onLine} />
+      {children}
     </nav>
   )
 }

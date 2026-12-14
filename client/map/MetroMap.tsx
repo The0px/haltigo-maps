@@ -775,6 +775,7 @@ export function MetroMap(props: Props) {
           view={props.transit}
           labels={settings.stationLabels}
           reduced={settings.reduceMotion || props.suspended}
+          suspended={props.suspended || screen === 'panel'}
         />
       )}
       {props.pinMode && (

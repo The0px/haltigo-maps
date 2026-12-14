@@ -1,7 +1,7 @@
 import { inBelgium } from '../../shared/geo'
 import { isLanguage } from '../../shared/i18n'
 import { today, plusDay } from '../../shared/time'
-import { operators, modes, type Operator, type TransitQuery } from '../../shared/transit'
+import { operators, operatorModes, modes, type Operator, type TransitQuery } from '../../shared/transit'
 import { PublicError } from '../places'
 
 const id = (x: unknown) =>
@@ -19,7 +19,8 @@ export function parseQuery(body: unknown, now: number): TransitQuery {
     (filter.operator !== undefined && !operators.includes(filter.operator)) ||
     (filter.mode !== undefined && !modes.includes(filter.mode)) ||
     (filter.line !== undefined && !id(filter.line)) ||
-    (['board', 'plan', 'line'].includes(q.action) &&
+    ((['board', 'plan', 'line'].includes(q.action) ||
+      (q.action === 'area' && filter.at !== undefined)) &&
       !(
         Number.isSafeInteger(filter.at) &&
         filter.at! >= now - 2 * 86400 &&
@@ -41,7 +42,12 @@ export function parseQuery(body: unknown, now: number): TransitQuery {
       ok = id(q.stop)
       break
     case 'area':
-      ok = inBelgium(q.center) && Number.isFinite(q.radius) && q.radius >= 100 && q.radius <= 15000
+      ok =
+        (q.tracks === undefined || typeof q.tracks === 'boolean') &&
+        inBelgium(q.center) &&
+        Number.isFinite(q.radius) &&
+        q.radius >= 100 &&
+        q.radius <= 15000
       break
     case 'progress':
     case 'trip':
@@ -71,7 +77,11 @@ export function parseQuery(body: unknown, now: number): TransitQuery {
 }
 
 export function networksFor(q: TransitQuery, now: number): Operator[] {
-  if (q.action === 'sources' || q.action === 'search' || ('at' in q && Math.abs(q.at - now) > 36_000))
+  if (
+    q.action === 'sources' ||
+    q.action === 'search' ||
+    ('at' in q && q.at != null && Math.abs(q.at - now) > 36_000)
+  )
     return []
   if (q.action === 'board' || q.action === 'line') {
     const agency = (q.action === 'board' ? q.stop : q.line).split(':')[0] as Operator
@@ -82,6 +92,7 @@ export function networksFor(q: TransitQuery, now: number): Operator[] {
   if (q.action === 'area') {
     const [x, y] = q.center
     return operators.filter((o) => {
+      if (q.mode && !operatorModes[o].includes(q.mode)) return false
       if (o === 'stib') return x >= 4.08 && x <= 4.68 && y >= 50.6 && y <= 51.07
       if (o === 'tec') return y <= 51.08
       if (o === 'delijn') return y >= 50.54

@@ -16,13 +16,17 @@ Sur ton téléphone ou ton Mac, ouvre [Haltigo Maps](https://haltigo.app/) sans 
 
 ## Voyager en Belgique
 
-1. Sur la carte d’accueil, choisis éventuellement un réseau ou un mode. Touche à nouveau le filtre pour le retirer. **Paramètres → Trajets → Réseau à l’ouverture** mémorise ton réseau préféré.
-2. Ouvre **Gare, arrêt ou ligne**. Essaie **Bruxelles-Midi** ou **Brussel-Zuid**, **Gent Sint-Pietersstation**, **Arts-Loi** ou le bus **A1** à Charleroi. Sélectionne une course pour parcourir ses arrêts, ses horaires, ses quais et les changements annoncés.
-3. Dans **Itinéraire**, choisis deux arrêts, adresses ou lieux. Pour un trajet avec plusieurs opérateurs, enlève les filtres. Par exemple, essaie **Waterloo** du métro de Charleroi vers **Arts-Loi** à Bruxelles avec une arrivée en semaine à 9 h 30. Le calcul tient compte de la marge de correspondance et de la marche finale. Les durées de marche sont estimées. Ouvre une étape à pied pour demander le chemin détaillé et vérifier le temps nécessaire.
+1. Sur l’accueil, utilise **Filtres** à droite des lignes. Choisis un réseau, un moyen de transport ou une ligne du métro léger de Charleroi, puis touche **Valider**. **Toutes** enlève le filtre. **Paramètres → Trajets → Réseau à l’ouverture** mémorise ton réseau préféré.
+2. Ouvre **Horaires** sur le téléphone. Sur ordinateur, clique sur le nom de l’arrêt sous **Prochains départs**. Essaie **Bruxelles-Midi** ou **Brussel-Zuid**, **Gent Sint-Pietersstation**, **Arts-Loi** ou le bus **A1** à Charleroi. Sélectionne une course pour parcourir ses arrêts, ses horaires, ses quais et les changements annoncés.
+3. Sur ordinateur, utilise le formulaire d’accueil. Sur téléphone, ouvre **Itinéraire**. Choisis deux arrêts, adresses ou lieux. Pour un trajet avec plusieurs opérateurs, enlève les filtres. Par exemple, essaie **Waterloo** du métro de Charleroi vers **Arts-Loi** à Bruxelles avec une arrivée en semaine à 9 h 30. Le calcul tient compte de la marge de correspondance et de la marche finale. Les durées de marche sont estimées. Ouvre une étape à pied pour demander le chemin détaillé et vérifier le temps nécessaire.
 4. Utilise l’étoile d’un arrêt pour retrouver ses prochains départs même en cas de coupure. Seuls les horaires prévus de la liste non filtrée sont conservés, au maximum 32 départs pendant 24 heures. Les suppressions, retards et voies doivent être revérifiés après la reconnexion.
 5. Sur Android, ouvre la course, choisis **Suivre ma course** et vérifie tes arrêts de montée et de descente. Lance le suivi de la course suivante à chaque correspondance. Sur le site, garde la page ouverte pour consulter la progression sur la carte nationale.
 
-Le point sur un véhicule indique une observation récente de l’opérateur. Les autres positions sont estimées. Les trajets de train utilisent un tracé indicatif. Pour la cabine, les stations en 3D et le guidage détaillé du métro léger, ouvre **Métro de Charleroi**. **Réseau belge** te ramène à la carte d’accueil.
+Le point vert d’un véhicule signale une observation récente de l’opérateur. Les autres positions sont estimées. À Bruxelles, le métro de la STIB et le tram ont des symboles distincts. Les lignes M de Charleroi appartiennent au métro léger.
+
+Zoome sur le quartier pour voir les véhicules en 3D. Les silhouettes et les couleurs représentent les familles de matériel de chaque réseau. Le modèle exact, le nombre de voitures et la voie parcourue par un train restent indicatifs. Les rames articulées utilisent le tracé disponible. En cas d’indisponibilité de la 3D, les étiquettes restent accessibles. Une course à venir propose un **Aperçu du trajet** avec un curseur. L’aperçu ne lance aucune alerte.
+
+À Charleroi, touche **M2**, **M3** ou **M4** pour la cabine, les stations en 3D et le guidage du métro léger. Depuis une autre ville, utilise **Filtres → Métro léger de Charleroi**. Reviens à la carte nationale avec **Toutes** sur l’accueil.
 
 ## Démarrer sur le Mac
 

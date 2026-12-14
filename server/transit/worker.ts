@@ -42,7 +42,7 @@ function answer(q: TransitQuery) {
     case 'search':
       return searchNetwork(net, q, q.language)
     case 'board': {
-      const n = net.stops.get(q.stop)
+      const n = net.stop(q.stop)
       if (n) return timetable(net, n, q, q.language)
       break
     }
@@ -61,7 +61,7 @@ function answer(q: TransitQuery) {
       break
     }
     case 'area':
-      return area(net, q, q.language, now)
+      return area(net, q, q.language, q.at ?? now)
     case 'plan':
       return connections(net, q, q.language, now)
   }
@@ -86,7 +86,7 @@ self.onmessage = async ({ data }: MessageEvent<Task>) => {
     if (Date.now() > until) throw Error('Expired')
     const refresh = net.agencies
       .filter((a) => agencies.includes(a.id))
-      .map((a) => a.rt!.refresh(!['area', 'plan'].includes(query.action)))
+      .map((a) => a.rt!.refresh(query.action !== 'plan'))
     if (refresh.length) await Promise.race([Promise.all(refresh), Bun.sleep(2350)])
     if (Date.now() > until) throw Error('Expired')
     const value = answer(query)
