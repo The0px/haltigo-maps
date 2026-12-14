@@ -142,7 +142,7 @@ export function MetroMap(props: Props) {
     pins = [],
     highlights = empty,
   } = props
-  const still = settings.reduceMotion
+  const still = settings.reduceMotion || !!props.onFirstMap
   const motion = still ? 0 : 550
   const holder = useRef<HTMLDivElement>(null)
   const marks = useRef<HTMLDivElement>(null)
@@ -158,6 +158,15 @@ export function MetroMap(props: Props) {
     (Layout & { map: GlMap; threeD: boolean; focus?: Focus; width: number; height: number }) | null
   >(null)
   const manualView = useRef(false)
+  const previousView = useRef<VisitView['previous'] | undefined>(undefined)
+  function viewport(m: GlMap): VisitView['previous'] {
+    return {
+      center: m.getCenter().toArray(),
+      zoom: m.getZoom(),
+      pitch: m.getPitch(),
+      bearing: m.getBearing(),
+    }
+  }
   const [visit, setVisit] = useState<VisitView>()
   const touring = useRef<VisitView | undefined>(undefined)
   touring.current = visit
@@ -220,7 +229,7 @@ export function MetroMap(props: Props) {
       touring.current && (current.current.pinMode || touring.current.filter !== current.current.line)
     if (!resized && !switched && !moved && !view && !picking) return
     camera.current = { map: m, focus, screen, onboard, threeD: settings.threeD, width, height }
-    if (moved) manualView.current = false
+    if (prev?.focus !== focus) manualView.current = false
     if (resized) m.resize()
     if (touring.current) {
       if (moved || view || onboard || picking) {
@@ -271,22 +280,25 @@ export function MetroMap(props: Props) {
     if (vehiclesOnly && fleet.current) moveVehicles(map, fleet.current, markers.current)
     else layout(map)
   }
-  type LocalView = { sdk: Awaited<ReturnType<typeof loadLocal>>; style?: ReturnType<typeof cityStyle> }
+  type LocalView = {
+    sdk: Awaited<ReturnType<typeof loadLocal>>
+    style?: ReturnType<typeof cityStyle>
+    needsGround?: boolean
+  }
   const [local, setLocal] = useState<LocalView>()
   const [engine, setEngine] = useState<Awaited<ReturnType<typeof loadStandard>>>()
   const [saved, setSaved] = useState(() => !navigator.onLine)
 
   useEffect(() => {
     let closed = false
+    // Keep a working local canvas through reconnections. The timetable and
+    // vehicle feeds resume independently, without a new map load in a tunnel.
     const offline = () => {
       closed = true
-      setSurface(null)
       setEngine(false)
       setSaved(true)
     }
-    const online = () => setSaved(false)
     window.addEventListener('offline', offline)
-    window.addEventListener('online', online)
     if (!settings.mapbox || !navigator.onLine) {
       setEngine(false)
     } else {
@@ -297,7 +309,6 @@ export function MetroMap(props: Props) {
     return () => {
       closed = true
       window.removeEventListener('offline', offline)
-      window.removeEventListener('online', online)
     }
   }, [settings.mapbox])
   useEffect(() => {
@@ -305,8 +316,8 @@ export function MetroMap(props: Props) {
     let closed = false
     void loadLocal()
       .then(async (sdk) => {
-        const style = saved ? await sdk.savedStyle() : undefined
-        if (!closed) setLocal({ sdk, style })
+        const plan = saved ? await sdk.savedStyle() : undefined
+        if (!closed) setLocal({ sdk, ...plan })
       })
       .catch(() => {
         if (closed) return
@@ -327,9 +338,11 @@ export function MetroMap(props: Props) {
     container.className = 'map-scene'
     host.append(container)
     const options = {
-      center: HOME,
-      zoom: startZoom(host, current.current),
-      ...mapView(current.current.settings.threeD),
+      ...(previousView.current ?? {
+        center: HOME,
+        zoom: startZoom(host, current.current),
+        ...mapView(current.current.settings.threeD),
+      }),
       minZoom: 9,
       locale: {
         'Map.Title': 'Métro de Charleroi',
@@ -427,11 +440,16 @@ export function MetroMap(props: Props) {
       basePaint.current = false
       setSurface(null)
     })
+    let stopGround: (() => void) | undefined
     m.on('style.load', () => {
       if (cached) basePaint.current = true
+      if (local?.needsGround) {
+        stopGround?.()
+        stopGround = local.sdk.recoverGround(m)
+      }
       if (!engine)
         try {
-          const districts = new local!.sdk.CityLayer()
+          const districts = new local!.sdk.CityLayer(() => !!current.current.onFirstMap)
           m.addLayer(districts, cached ? undefined : 'major-labels')
           city.current = districts
         } catch {
@@ -461,6 +479,8 @@ export function MetroMap(props: Props) {
       window.clearTimeout(timeout)
       window.clearTimeout(lifetime)
       clearTunnel.current = undefined
+      stopGround?.()
+      if (!guiding(m)) previousView.current = viewport(m)
       m.remove()
       setSurface(null)
       container.remove()
@@ -579,12 +599,7 @@ export function MetroMap(props: Props) {
     const state = v ?? {
       ...selection,
       manual: manualView.current,
-      previous: {
-        center: map.getCenter().toArray(),
-        zoom: map.getZoom(),
-        pitch: map.getPitch(),
-        bearing: map.getBearing(),
-      },
+      previous: viewport(map),
     }
     pan()
     setVisit(state)

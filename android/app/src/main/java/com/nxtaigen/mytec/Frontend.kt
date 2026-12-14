@@ -52,6 +52,7 @@ private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not Fou
 // the network for HTML, scripts or unknown assets, even on a missing file.
 class Frontend(private val activity: MainActivity, private val parent: FrameLayout) {
     private var web: WebView? = null
+    private var connection: WebConnection? = null
     private var plans: WebView? = null
     private var reply: JavaScriptReplyProxy? = null
     private var paused = false
@@ -154,6 +155,7 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
                 }
             }
         }
+        connection = WebConnection(view)
         view.loadUrl(ENTRY)
     }
 
@@ -250,6 +252,8 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         reply = null
         closePlans()
         val view = web ?: return
+        connection?.close()
+        connection = null
         resume()
         web = null
         parent.removeView(view)

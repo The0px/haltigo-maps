@@ -35,6 +35,7 @@ if (
 const requested = Array.from(manifest.matchAll(/uses-permission[^:]*: name='([^']+)'/g), (m) => m[1])
 const allowed = [
   'android.permission.INTERNET',
+  'android.permission.ACCESS_NETWORK_STATE',
   'android.permission.ACCESS_COARSE_LOCATION',
   'android.permission.ACCESS_FINE_LOCATION',
   'android.permission.ACTIVITY_RECOGNITION',

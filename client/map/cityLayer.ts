@@ -135,6 +135,8 @@ export class CityLayer implements CustomLayerInterface {
   private paint = new MeshBasicMaterial({ side: DoubleSide, vertexColors: true })
   private shade = shadowMaterial()
 
+  constructor(private readonly opening: () => boolean) {}
+
   onAdd(map: GlMap, gl: WebGL2RenderingContext) {
     this.map = map
     const home = MercatorCoordinate.fromLngLat(origin)
@@ -233,7 +235,8 @@ export class CityLayer implements CustomLayerInterface {
   private build = () => {
     this.frame = undefined
     if (this.disposed || this.hidden || document.hidden || this.map.isMoving()) return
-    const end = performance.now() + 3
+    const covered = this.opening()
+    const end = performance.now() + (covered ? 7 : 3)
     do {
       const { block, detail } = this.queue.shift()!
       const old = this.objects.get(block)?.mesh
@@ -242,7 +245,8 @@ export class CityLayer implements CustomLayerInterface {
       this.city.add(mesh)
       this.objects.set(block, { mesh, detail })
     } while (this.queue.length && performance.now() < end)
-    this.map.triggerRepaint()
+    // Behind the splash screen only the completed scenery needs painting.
+    if (!covered || !this.queue.length) this.map.triggerRepaint()
     if (this.queue.length) this.frame = requestAnimationFrame(this.build)
   }
   render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput) {

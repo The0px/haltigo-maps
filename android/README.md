@@ -4,6 +4,8 @@ The Android app targets Android 16 and supports Android 9 and later. The signed 
 
 The APK also contains the local street and public venue index in the signed `destinations.worker` asset. Try **Tirou → Rive Gauche**. Nearby suggestions work without an address service. The signed app also carries the public footpath graph. Test a new walking route in airplane mode, together with a station-to-station trip using the on-device timetable. House numbers and routes outside the graph require a connection. The signed WebView shares the website’s Mapbox GL JS, local map and usage controls. It renders a single map across the tram and walking views.
 
+The normal `ACCESS_NETWORK_STATE` permission lets MyTEC tell its main WebView whether Android has validated the default connection. This works at launch and across network changes without an extra probe or a permission dialog. Test a cold start in airplane mode, then reconnect without reopening the app. A captive Wi-Fi login must leave the local plan available.
+
 ## Development
 
 Use Bun, a JDK compatible with Android Gradle Plugin 9, Android SDK platform 36, Build Tools 36.0.0, and unzip. Set `ANDROID_HOME` and `JAVA_HOME` locally. Keep `bun` on PATH for the asset generator. The wrapper checks the distribution SHA-256. A single Gradle worker and an in-process Kotlin compiler are configured in `gradle.properties`.

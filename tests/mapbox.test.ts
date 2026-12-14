@@ -11,7 +11,7 @@ import { atWalkingPace } from '../client/routing'
 import { eyeFrame } from '../client/walk/mapboxWalk'
 import { streetCourse } from '../client/walk/course'
 import { forward } from '../client/cab/look'
-import { savedPlan } from '../client/map/savedPlan'
+import { recoverGround, savedPlan } from '../client/map/savedPlan'
 import { access, at, morning, station, tt } from './network'
 import { scenery } from './scenery'
 
@@ -211,6 +211,54 @@ describe('Mapbox Standard et trajets du TEC', () => {
         data.data?.type === 'FeatureCollection' &&
         data.data.features.length > 2000,
     ).toBe(true)
+  })
+  test('une connexion rétablie complète les rues une seule fois sur la carte déjà ouverte', async () => {
+    const host = new EventTarget()
+    const sources: string[] = []
+    const writes: number[] = []
+    const map = {
+      getSource(id: string) {
+        sources.push(id)
+        return {
+          setData(data: { features: unknown[] }) {
+            writes.push(data.features.length)
+          },
+        }
+      },
+    } as unknown as Parameters<typeof recoverGround>[0]
+    let calls = 0
+    const stop = recoverGround(
+      map,
+      async () => {
+        if (++calls === 1) throw Error('Coupure')
+        return scenery
+      },
+      host,
+    )
+    await Promise.resolve()
+    expect(writes).toEqual([])
+    host.dispatchEvent(new Event('online'))
+    await Promise.resolve()
+    host.dispatchEvent(new Event('online'))
+    expect(calls).toBe(2)
+    expect(sources).toEqual(['base'])
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toBeGreaterThan(2000)
+    stop()
+  })
+  test('les rues arrivées après la fermeture ne touchent plus la carte', async () => {
+    const host = new EventTarget()
+    let accesses = 0
+    const map = {
+      getSource() {
+        accesses++
+      },
+    } as unknown as Parameters<typeof recoverGround>[0]
+    const stop = recoverGround(map, async () => scenery, host)
+    stop()
+    host.dispatchEvent(new Event('online'))
+    await Promise.resolve()
+    expect(accesses).toBe(0)
   })
   test('la vue respecte le cap et garde le regard en retrait des façades', () => {
     const walk = { path: [start, end], distance: 420, duration: 320, steps: [] }

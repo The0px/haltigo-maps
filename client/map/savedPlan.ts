@@ -1,6 +1,6 @@
 import type { FeatureCollection, LineString, Polygon } from 'geojson'
-import type { LayerSpecification, StyleSpecification } from 'maplibre-gl'
-import type { Kind, Scenery } from '../city/plan'
+import type { GeoJSONSource, LayerSpecification, Map as GlMap, StyleSpecification } from 'maplibre-gl'
+import { cityPlan, type Kind, type Scenery } from '../city/plan'
 import { coordinates } from '../city/space'
 import { cityStyle } from './style'
 
@@ -39,6 +39,35 @@ export function localGround(data?: Scenery) {
     })
   }
   return { type: 'FeatureCollection' as const, features }
+}
+
+// A slow first visit may have only the tram network when the fallback
+// opens. Fill the existing source as soon as the street extract arrives.
+export function recoverGround(
+  map: Pick<GlMap, 'getSource'>,
+  load = cityPlan,
+  host: EventTarget = window,
+) {
+  let active = true
+  function stop() {
+    active = false
+    host.removeEventListener('online', fill)
+  }
+  async function fill() {
+    try {
+      const streets = await load()
+      if (!active) return
+      const source = map.getSource<GeoJSONSource>('base')
+      if (!source) return
+      source.setData(localGround(streets))
+      stop()
+    } catch {
+      // Retry on reconnection, leaving stations and lines usable meanwhile.
+    }
+  }
+  host.addEventListener('online', fill)
+  void fill()
+  return stop
 }
 
 export function savedPlan(data?: Scenery): StyleSpecification {
