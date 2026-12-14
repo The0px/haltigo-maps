@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import { Raycaster, Vector3 } from 'three'
 import { bearing, distance, move, track, turnAngle } from '../shared/geo'
 import { walkCourse, walkProgress, walkReading } from '../shared/walking'
 import type { Coord, Walk } from '../shared/types'
-import { footPoint, stationReference } from '../client/city/access'
+import { footPoint, palaisAccess, stationReference } from '../client/city/access'
+import { indexScene, neighborhood } from '../client/cab/scenery'
+import { scenery } from './scenery'
 import { access } from '../client/routing'
 import { coordinates, location } from '../client/city/space'
 import {
@@ -152,6 +155,34 @@ describe('Navigation piétonne à hauteur des yeux', () => {
         atStation: true,
         remaining: 0,
       })
+    }
+  })
+
+  test('le parvis de Palais et son mobilier laissent le tracé visible en direction de Waterloo', async () => {
+    const from = station('Palais'),
+      to = station('Waterloo')
+    const walk = await localWalk({
+      mode: 'route',
+      origin: footPoint(from, to.coord),
+      points: [footPoint(to, from.coord)],
+    })
+    if (!walk || Array.isArray(walk)) throw new Error('Chemin local attendu')
+    indexScene(scenery)
+    const path = track(walk.path)
+    const city = neighborhood(footClearance(path))
+    const square = city.build(city.key(palaisAccess.x, palaisAccess.z), true)
+    const ribbon = ribbonGeometry(path)
+    const y = ribbon.getAttribute('position').getY(0)
+    const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0), 0, 1.46 - y)
+    try {
+      for (let d = 0; d < 15; d += 0.5) {
+        const [x, z] = location(path.at(d))
+        ray.ray.origin.set(x, 1.46, z)
+        expect(ray.intersectObject(square, false).length).toBe(0)
+      }
+    } finally {
+      square.geometry.dispose()
+      ribbon.dispose()
     }
   })
 

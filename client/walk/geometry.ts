@@ -76,7 +76,7 @@ export function ribbonGeometry(path: Track) {
   function section(x: number, z: number, at: number, nx: number, nz: number) {
     const p = pos.length / 3
     for (const side of [-1, 1]) {
-      pos.push(x + nx * side, -0.142, z + nz * side)
+      pos.push(x + nx * side, -0.098, z + nz * side)
       uv.push(side, at)
     }
     if (p) indices.push(p - 2, p - 1, p, p, p - 1, p + 1)

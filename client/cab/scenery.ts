@@ -22,7 +22,7 @@ import { Batch } from '../city/batch'
 import { frame } from './path'
 import { trackLimit } from './alignment'
 import { trackGap, stationPlans } from './stations'
-import { type Vec } from '../city/space'
+import { type Clearance, type Vec } from '../city/space'
 
 const size = 120
 const key = (x: number, z: number) => Math.floor(x / size) * 10000 + Math.floor(z / size)
@@ -164,7 +164,7 @@ function avenue(g: Batch, path: number[], kind: Kind) {
 
 // Spatial buckets keep the complete local street plan off the GPU. Build
 // small nearby tiles as the cab moves. A large outline is only drawn once.
-type Corridor = Rail | ((x: number, z: number) => boolean)
+type Corridor = Rail | Clearance
 export function neighborhood(route: Corridor, material?: MeshBasicMaterial) {
   const walking = typeof route === 'function'
   const blocked = walking ? route : clearance(route)
@@ -212,7 +212,13 @@ export function neighborhood(route: Corridor, material?: MeshBasicMaterial) {
         for (const c of items.signals) lights(g, c, blocked)
         for (const car of items.cars) if (!blocked(car[0], car[1])) parkedCar(g, car)
       }
-      for (const l of items.landmarks) if (walking || !l.mapOnly) l.draw(g, l.at)
+      // Map landmarks start at zero, while the pavements in this scene are
+      // below the rail datum. Keep the walking line over the forecourts.
+      if (items.landmarks.length)
+        g.atHeight(walking ? -0.296 : 0, () => {
+          for (const l of items.landmarks)
+            if (walking || !l.mapOnly) l.draw(g, l.at, walking ? blocked : undefined)
+        })
     }
     return g.finish(material)
   }

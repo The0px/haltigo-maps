@@ -1,5 +1,5 @@
 import type { Batch } from './batch'
-import { offset, place, point, type Frame, type Vec } from './space'
+import { blocksPath, offset, place, point, type Clearance, type Frame, type Vec } from './space'
 import { providence, piges } from './viaduct'
 import { palaisEntrance, waterlooEntrances } from './entrances'
 import { palaisAccess, waterlooAccess } from './access'
@@ -156,7 +156,7 @@ function belfry(g: Batch, f: Frame) {
     8,
   )
 }
-function vauban(g: Batch) {
+function vauban(g: Batch, path?: Clearance) {
   const f = place(-34, 18, 8)
   const corner = (k: number, r: number, angle: number, h = 0.106) =>
     point(f, r * Math.sin((k * Math.PI) / 4 + angle), h, r * Math.cos((k * Math.PI) / 4 + angle))
@@ -184,8 +184,10 @@ function vauban(g: Batch) {
   for (let i = 0; i < 28; i++) {
     if (i % 7 === 0) continue
     const b = (2 * Math.PI * i) / 28
+    const bollard = offset(f, 29.3 * Math.sin(b), 0, 29.3 * Math.cos(b))
+    if (path?.(bollard.x, bollard.z)) continue
     g.lathe(
-      offset(f, 29.3 * Math.sin(b), 0, 29.3 * Math.cos(b)),
+      bollard,
       [
         [0, 0.26],
         [0.53, 0.39],
@@ -207,8 +209,8 @@ function portal(g: Batch, f: Frame, x: number, base: number, r: number, h: numbe
   }
   for (const s of [-1, 1]) g.box(f, x + s * (r + 0.18), base, 0, 0.36, h, 0.32, '#fff2d6')
 }
-function church(g: Batch, f: Frame) {
-  vauban(g)
+function church(g: Batch, f: Frame, path?: Clearance) {
+  vauban(g, path)
   g.box(f, 0, 0, 0, 32, 14, 33, '#c27d5c')
   g.box(f, 0, 13, 0, 34, 1.5, 34, stone)
   const entrance = place(f.x, f.z, -118)
@@ -219,7 +221,11 @@ function church(g: Batch, f: Frame) {
   pitched(g, offset(entrance, 0, 0, 19), 11, 9, 20, 3.6)
   portal(g, face, 0, 0.6, 1.79, 4.85)
   portal(g, face, 0, 13.4, 1.58, 4.51)
-  for (let n = 0; n < 3; n++) g.box(entrance, 0, 0.22 * n, 23.54 - n * 0.27, 8.29, 0.226, 2.2, '#d7cdbf')
+  // The mapped footway runs along the front of the church. Keep the top
+  // landing against the doorway when walking across the square.
+  const landing = blocksPath(path, face, 0, 1.25) ? 22.5 : 23.54
+  for (let n = 0; n < 3; n++)
+    g.box(entrance, 0, 0.22 * n, landing - n * 0.27, 8.29, 0.226, 2.2, '#d7cdbf')
   for (const x of [-7, 7]) portal(g, face, x, 3.51, 0.91, 2.97)
   for (const x of [-9.9, -4.5, -3.3, 3.3, 4.5, 9.9]) {
     const wide = Math.abs(x) > 8
@@ -699,7 +705,7 @@ function marchienne(g: Batch, f: Frame) {
 export type Landmark = {
   name: string
   at: Frame
-  draw: (g: Batch, at: Frame) => void
+  draw: (g: Batch, at: Frame, path?: Clearance) => void
   zoom: number
   bearing: number
   pitch?: number

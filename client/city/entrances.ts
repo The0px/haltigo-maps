@@ -1,7 +1,7 @@
 import { waterlooAccess } from './access'
 import type { Batch } from './batch'
 import { surface } from './blocks'
-import { offset, place, point, type Frame } from './space'
+import { blocksPath, offset, place, point, type Clearance, type Frame } from './space'
 
 const blue = '#244789',
   silver = '#bbc6cb',
@@ -121,7 +121,7 @@ export function waterlooEntrances(g: Batch) {
 
 // The bus loop is on top of the hall. Preserve the island, the two
 // long platform kerbs and the footway to the eastern entrance.
-function busStation(g: Batch) {
+function busStation(g: Batch, path?: Clearance) {
   const edge = '#e2dacf'
   surface(
     g,
@@ -156,12 +156,15 @@ function busStation(g: Batch) {
     g.box(loop, 0, 0.085, 1.31 * s, 65, 0.103, 0.172, '#f9f6ec')
   }
   for (const x of [-30, -17, -4, 9, 21]) {
+    for (const z of [-1.12, 1.12])
+      if (![x - 5, x - 3, x - 1].some((u) => blocksPath(path, loop, u, z)))
+        g.box(loop, x - 3, 0.12, z, 3.92, 0.47, 0.54, '#8e928c')
+    if (blocksPath(path, loop, x, 0)) continue
     g.box(loop, x, 0.12, 0, 0.135, 3.38, 0.14, dark, 1, true)
     g.box(loop, x + 0.26, 2.76, 0, 0.75, 0.73, 0.147, '#ffc540')
     g.box(loop, x + 0.26, 2.64, 0, 0.75, 0.132, 0.148, '#ad3b29')
     g.box(loop, x + 0.26, 1.17, 0, 0.51, 1.21, 0.084, '#566271')
     g.box(loop, x + 0.26, 1.27, -0.052, 0.424, 1.03, 0.026, porcelain)
-    for (const z of [-1.12, 1.12]) g.box(loop, x - 3, 0.12, z, 3.92, 0.47, 0.54, '#8e928c')
   }
   for (let i = 0; i < 8; i++) {
     const x = -171 + 12 * i
@@ -176,25 +179,29 @@ function busStation(g: Batch) {
     g.box(place(-81.74, -299.7, 62), 0, 0.085, i * 0.91, 4.52, 0.012, 0.39, porcelain, 1, true)
 }
 
-export function palaisEntrance(g: Batch, f: Frame) {
+export function palaisEntrance(g: Batch, f: Frame, path?: Clearance) {
   const steel = '#2a3644'
   const paving = '#c6bdb5'
-  busStation(g)
+  busStation(g, path)
   // Portal and stairs lie along the short approach, with an open colonnade
   // on the long side towards the bus platforms.
   g.box(f, 0, 0.013, 0, 18.9, 0.048, 27.1, paving)
   for (let i = -12; i <= 12; i++) g.box(f, 0, 0.061, i, 18.86, 0.006, 0.014, '#a8a299', 1, true)
   for (const s of sides) {
     g.box(f, s * 9.38, 0, 0, 0.18, 0.114, 27.18, '#dfdad4')
-    for (let i = -4; i <= 4; i++) g.box(f, s * 8.64, 0.07, i * 3.1, 0.105, 1.14, 0.105, steel, 1, true)
+    for (let i = -4; i <= 4; i++)
+      if (!blocksPath(path, f, s * 8.64, i * 3.1))
+        g.box(f, s * 8.64, 0.07, i * 3.1, 0.105, 1.14, 0.105, steel, 1, true)
     for (const d of [-11.56, 9.84]) {
       const x = s * 8.83
+      if (blocksPath(path, f, x, d)) continue
       g.box(f, x, 0, d, 0.154, 5.6, 0.145, steel, 1, true)
       g.box(f, x + s * 0.84, 5.52, d, 1.97, 0.115, 0.22, steel)
       g.box(f, x + s * 1.33, 5.491, d, 0.89, 0.036, 0.154, porcelain, 1.61)
     }
   }
   for (const x of [-5.66, 5.66]) {
+    if (blocksPath(path, f, x, -8.51)) continue
     g.box(f, x, 0.07, -8.51, 0.49, 0.91, 0.49, steel)
     g.box(f, x, 0.92, -8.51, 0.51, 0.133, 0.51, '#647688')
     g.box(f, x, 1.055, -8.51, 0.38, 0.012, 0.38, '#1c2026')

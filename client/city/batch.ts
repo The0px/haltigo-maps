@@ -58,6 +58,12 @@ export class Batch {
   private shades: number[] = []
   private indices: number[] = []
   private patterns: number[] = []
+  // Place a group made from several independent local frames on one datum.
+  atHeight(base: number, draw: () => void) {
+    const first = this.positions.length
+    draw()
+    if (base) for (let i = first + 1; i < this.positions.length; i += 3) this.positions[i] += base
+  }
   quad(
     a: Vec,
     b: Vec,

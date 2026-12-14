@@ -3,6 +3,12 @@ import type { Coord } from '../../shared/types'
 // Metres east, up and south from Charleroi. Both cameras share the same ground plan.
 export type Vec = [x: number, y: number, z: number]
 export type Frame = { x: number; z: number; y: number; sin: number; cos: number }
+export type Clearance = (x: number, z: number) => boolean
+export function blocksPath(clearance: Clearance | undefined, f: Frame, x: number, along: number) {
+  if (!clearance) return false
+  const [u, , v] = point(f, x, 0, along)
+  return clearance(u, v)
+}
 export const origin: Coord = [4.445, 50.412]
 export const scale: Coord = [Math.round(111195 * Math.cos((origin[1] * Math.PI) / 180)), -111195]
 export function location([lon, lat]: Coord) {
