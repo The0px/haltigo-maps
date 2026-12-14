@@ -7,5 +7,13 @@ export default defineConfig({
   publicDir: 'public',
   plugins: [react()],
   server: { fs: { allow: ['client', 'shared', 'node_modules'].map((p) => resolve(p)) } },
-  build: { outDir: '../dist', emptyOutDir: true, sourcemap: false, chunkSizeWarningLimit: 1700 },
+  build: {
+    rolldownOptions: {
+      input: { index: resolve('client/index.html'), plans: resolve('client/plans.html') },
+    },
+    outDir: '../dist',
+    emptyOutDir: true,
+    sourcemap: false,
+    chunkSizeWarningLimit: 1700,
+  },
 })

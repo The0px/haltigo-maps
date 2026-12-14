@@ -3,7 +3,10 @@ package com.nxtaigen.mytec
 import org.json.JSONObject
 import java.time.LocalDate
 
-data class Vehicle(val point: Point, val time: Long, val platform: String?, val stopped: Boolean)
+data class Vehicle(
+    val point: Point, val time: Long, val platform: String?, val stopped: Boolean,
+    val segmentEnd: Int? = null
+)
 
 class Timing(
     val ride: Ride, val cancelled: Boolean = false, val skipped: Set<Int> = emptySet(),
@@ -62,7 +65,8 @@ class Live(data: JSONObject? = null) {
         }.maxByOrNull { it.optLong("time") } ?: return null
         return runCatching {
             Vehicle(row.getJSONArray("coord").point(), row.getLong("time"),
-                row.optString("stop").takeIf { it.isNotBlank() }, row.optInt("status", -1) == 1)
+                row.optString("stop").takeIf { it.isNotBlank() }, row.optInt("status", -1) == 1,
+                row.optInt("segmentEnd", -1).takeIf { it in 1..ride.stops.lastIndex })
         }.getOrNull()
     }
 

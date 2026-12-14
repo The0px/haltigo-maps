@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
         screen = Frontend(this, root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!screen.send(JSONObject().put("type", "back"))) moveTaskToBack(true)
+                if (!screen.closePlans() && !screen.send(JSONObject().put("type", "back"))) moveTaskToBack(true)
             }
         })
         runCatching { screen.open() }.onFailure { showRetry() }
@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(Intent(this, MainActivity::class.java))
+        screen.closePlans()
         publish(true)
     }
 
@@ -147,6 +148,11 @@ class MainActivity : ComponentActivity() {
         val service = TripSession.active
         when (data.optString("type")) {
             "exit" -> moveTaskToBack(true)
+            "plans" -> {
+                val id = data.optString("station")
+                if (repo.timetable?.stations?.containsKey(id) == true)
+                    screen.openPlans(id, data.optString("line").takeIf { it.matches(Regex("M[1-9]")) })
+            }
             "check" -> repo.checkVersion(true)
             "release" -> github(repo.available)
             "settings" -> appSettings()

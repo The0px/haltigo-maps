@@ -59,7 +59,8 @@ export function CitySources() {
         <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" target="_blank" rel="noreferrer">
           CC BY 4.0
         </a>
-        . Là où les données manquent, les volumes sont approximatifs.
+        . Là où les données manquent, les volumes sont approximatifs. MyTEC utilise les outils libres
+        Earcut et Maki de Mapbox pour les surfaces 3D et les pictogrammes des stations.
       </p>
       <p>
         Le relief à l’horizon de la cabine provient du modèle{' '}

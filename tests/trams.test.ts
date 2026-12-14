@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { InstancedMesh, Matrix4, Texture } from 'three'
-import { bearing, distance, mix, move, track, turnAngle } from '../shared/geo'
+import { bearing, distance, mix, move, projectVehicle, track, turnAngle } from '../shared/geo'
 import { linePath } from '../shared/journey'
 import { Timetable, type Train } from '../shared/metro'
 import type { Coord } from '../shared/types'
@@ -20,6 +20,21 @@ import {
 import { buildRails, railOffset, type Rail } from '../client/map/railNetwork'
 import { bellows, jointGeometry, setBend, TramModels } from '../client/map/tramModel'
 import { tt, ride, station, network, morning, vehicle } from './network'
+
+test('deux voies proches sont départagées par le quai confirmé, sans forcer une rame éloignée', () => {
+  const a: Coord = [4.44, 50.41],
+    b = move(a, 90, 400)
+  const point = move(a, 90, 200)
+  for (const gap of [6, 40]) {
+    const path = track([a, b, move(b, 0, gap), move(a, 0, gap)])
+    const raw = path.project(point)
+    expect(projectVehicle(path, path.lengths, point)).toEqual(raw)
+    expect(projectVehicle(path, path.lengths, point, 40)).toEqual(raw)
+    const selected = projectVehicle(path, path.lengths, point, 3)
+    expect(selected.offset).toBeCloseTo(gap === 6 ? 600 + gap : 200, 1)
+    expect(selected.distance).toBeCloseTo(gap === 6 ? gap : 0, 1)
+  }
+})
 
 const rails = buildRails(tt)
 const route = rails.tracks[ride.run.trip.pattern]

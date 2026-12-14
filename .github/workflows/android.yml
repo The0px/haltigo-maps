@@ -153,6 +153,8 @@ jobs:
 
           MyTEC ouvre directement la carte, sans connexion. Choisis un trajet et lance le guidage. Pour le suivi écran verrouillé, autorise la localisation précise, la détection d’activité et les notifications.
 
+          **Trouver une entrée** · Choisis ta ligne puis ouvre **Options de la carte → Stations 3D**. Touche le nom de la station pour voir les horaires et **Plan d’accès** pour retrouver l’entrée sur Apple Plans.
+
           Sur Android 16, les notifications en direct dépendent des réglages de l'appareil. Sur Galaxy, vérifie aussi la Now Bar. En tunnel, les positions déduites restent indiquées comme estimées.
           NOTES
           gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" \

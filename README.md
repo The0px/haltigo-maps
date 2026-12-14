@@ -25,6 +25,7 @@ Le service Docker Compose `mytec` du projet `perso`, environnement `production`,
 - L’accès à la carte, aux horaires et aux itinéraires est ouvert, y compris dans l’application Android. Le serveur vérifie le domaine, refuse les appels intersites du navigateur et limite les recherches, les calculs à pied et les demandes de notifications. Sa sonde `GET /_health` fonctionne uniquement depuis la boucle locale du conteneur.
 - Dans les variables privées de Dokploy, définir `MYTEC_HOST` (nom de domaine sans protocole) et `BMC_API_KEY` (clé Standard). L’image active `MYTEC_MODE=public`. La clé reste hors de l’image, du code client et du dépôt.
 - Les favoris et les réglages sont propres à chaque installation. Ils restent sur l’appareil.
+- Pour le plan d’accès, configurer `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID` et le corps Base64 de la clé Plans au format PKCS8 dans `APPLE_MAPS_KEY_BASE64` sur Dokploy. En local, définir plutôt `APPLE_MAPS_KEY_FILE` avec le chemin absolu du fichier privé `.p8` hors du projet. Sans clé, les horaires et la carte principale restent utilisables.
 
 ## Installer MyTEC sur Android
 
@@ -88,11 +89,13 @@ Dans **Itinéraire**, choisis deux points puis **Tout à pied** pour préparer l
 - Les rames, la vue cabine et le guidage à pied visent **60 images par seconde** pendant le mouvement. La carte regroupe les modèles 3D visibles sur un calque séparé et réutilise le fond de ville. À pied, la boussole fait pivoter un plan des rues gardé en mémoire. Le tracé, les indications et les boutons restent au-dessus. Si l’appareil peine à suivre, MyTEC réduit progressivement la résolution de la 3D en préservant la netteté des textes et de la carte. La cadence réelle dépend de l’écran et des performances de l’appareil.
 - Le suivi recentre la carte lorsque la rame quitte la zone centrale. Quand toutes les rames visibles sont immobiles, la 3D se met en pause une fois le décor chargé. Un onglet masqué ou une boîte de dialogue ouverte suspend aussi le rendu. Les alertes déjà activées sur le serveur continuent.
 
-### Explorer Charleroi en 3D
+### Retrouver la station et ses accès en 3D
 
-Sur téléphone, ouvre **Options de la carte → Repères 3D**. Sur ordinateur, clique directement sur le bouton en forme de monument. Les flèches permettent de passer d’un lieu à l’autre, du Beffroi au viaduc de Providence en passant par la Tour Bleue et la station Piges. Tu peux zoomer et tourner autour de chaque lieu. La croix ou la touche Échap rétablit le cadrage précédent.
+Choisis une ligne puis ouvre **Options de la carte → Stations 3D**. Sur ordinateur, utilise le bouton en forme de bâtiments. Les flèches suivent les arrêts d’une même course dans l’ordre du TEC. Touche le nom de la station pour ouvrir ses horaires. La croix ou la touche Échap rétablit le cadrage précédent.
 
-Depuis le premier repère, utilise la flèche précédente pour voir les accès de **Waterloo** au square Jules Hiernaux. Appuie à nouveau pour passer à l’auvent et à l’ascenseur de **Palais**. Pour voir les quais en sous-sol, utilise la cabine.
+Sur le **M2**, ouvre **Waterloo** puis avance vers **Palais**. Les pictogrammes bleus indiquent les entrées piétonnes documentées. Ailleurs, le symbole de tram désigne le point d’arrêt TEC. Pour voir les quais en sous-sol, utilise la cabine.
+
+Depuis la fiche d’une station, **Plan d’accès** ouvre Apple Plans. Touche l’entrée souhaitée pour situer sa rue sur la carte. Les numéros servent à repérer les points sur ce plan. Le tableau affiche jusqu’à quatre passages sur la ligne choisie et conserve les suppressions connues. Il reste accessible en cas de panne d’Apple.
 
 La carte et la cabine partagent les mêmes contours d’immeubles, volumes, toits, repères et arbres. Les couleurs sont plus claires sur la carte pour garder les lignes lisibles. Dans la cabine, les fenêtres, les enseignes, les vitrines et les matériaux se précisent à l’approche du tram. Les deux vues utilisent des modèles 3D sans photographies de façade ni fond satellite.
 
@@ -142,6 +145,10 @@ L’option **Écran verrouillé** confie les alertes au serveur via [Web Push](h
 
 ## Accès aux données
 
+MyTEC utilise les [quatre flux GTFS de LETEC](https://data.belgianmobility.io/fr/data.html?agency=tec). Les horaires, les parcours et les quais proviennent de l’archive. Les positions, les changements par course et les alertes proviennent des trois flux temps réel. Le numéro de l’arrêt cible sert à départager des voies presque superposées uniquement si son identifiant de quai concorde. MyTEC écarte les indicateurs de remplissage sans mesure exploitable et évite de doubler ces requêtes avec les flux SIRI dérivés.
+
+Les [rotations prévues](https://gtfs.org/documentation/schedule/reference/#tripstxt) regroupent des courses théoriques par véhicule et jour de service. Elles ne suffisent pas à confirmer l’identité de la rame en direct. L’accessibilité d’une rame et celle de son quai sont deux données distinctes. Le champ vélo et la plupart des numéros de quai sont vides dans l’extrait tram de décembre 2026. MyTEC ne déduit aucune garantie d’accès de ces champs.
+
 Sur le Mac, la clé personnelle se trouve dans `.env.local` à la racine du projet. Sur le VPS, elle provient de la configuration privée de Dokploy. Seul le serveur l’envoie à Belgian Mobility. Sur ce Mac, elle est déjà configurée. Sur une nouvelle installation, crée un abonnement Standard depuis le [portail développeur Belgian Mobility](https://api-management-opendata-production.developer.azure-api.net/) puis copie `.env.example` vers `.env.local` et renseigne `BMC_API_KEY` dans un éditeur. Utilise `chmod 600 .env.local` et redémarre le serveur. Ne partage jamais ce fichier.
 
 Avec l’accès Standard, tant que MyTEC est visible ou qu’un suivi à distance est actif, le serveur vérifie les **positions toutes les 5 secondes environ**, les changements d’horaires toutes les 30 secondes et les perturbations toutes les 90 secondes. Les onglets et le suivi écran verrouillé partagent les mêmes requêtes sur chaque serveur. Une réponse inchangée conserve l’heure du dernier relevé TEC. Une rame sans signal exploitable reste estimée. **Sources et confidentialité** indique l’heure de publication de chaque flux, le rythme prévu et le compteur de l’installation consultée.
@@ -153,6 +160,9 @@ Le fichier privé `.cache/tec.sqlite` garde les heures des tentatives et les pau
 Le serveur vérifie périodiquement la version de l’archive GTFS et conserve le dernier extrait valide dans `.cache/`. Le fichier initial `data/metro.json.gz` contient uniquement les métros du flux LETEC du 12 décembre 2026, soit 48 stations, les lignes M2, M3 et M4 et 5 214 courses sur la période du 9 décembre 2026 au 14 février 2027. Les lignes et les horaires disponibles évoluent avec les publications.
 
 ## Vie privée et limites
+
+- Le plan d’accès isolé utilise [Apple Plans](https://developer.apple.com/documentation/applemapsserverapi/) uniquement à la demande. Le serveur accepte un identifiant de station TEC et un indice d’entrée. Il transmet à Apple les coordonnées publiques de l’accès sélectionné pour obtenir une rue proche. Le navigateur reçoit un jeton MapKit JS temporaire limité au domaine. Les réponses géographiques d’Apple ne sont ni stockées ni reprises dans le routage ou les modèles 3D.
+- Le rendu utilise [Mapbox Earcut](https://github.com/mapbox/earcut) localement pour les surfaces 3D et [Maki](https://github.com/mapbox/maki) pour les pictogrammes. La licence ISC d’Earcut figure dans `client/public/earcut-license.txt`. MyTEC ne charge aucun service hébergé de Mapbox et ne demande aucun jeton Mapbox.
 
 - Ton navigateur conserve les identifiants des stations favorites et les paramètres de trajet, de carte et de suivi à bord. Les recherches récentes restent en mémoire pendant la session. MyTEC n’enregistre pas de trace GPS sur disque.
 - Le texte de la recherche d’adresse est transmis aux services [ICAR du SPW](https://geoportail.wallonie.be/servicesweb-traitement) et [Photon](https://github.com/komoot/photon). Les coordonnées nécessaires au calcul à pied sont transmises au serveur MyTEC. Il calcule les chemins dans la région de Charleroi avec sa propre copie du réseau de rues. Si le réseau local de rues ne permet pas le calcul, les coordonnées nécessaires sont envoyées à [OSRM, hébergé par FOSSGIS](https://routing.openstreetmap.de/about.html). Les résultats restent temporairement en mémoire sur le serveur. La recherche d’itinéraires à pied est limitée à 60 km des stations.
@@ -195,11 +205,13 @@ bun run check
 
 Le premier script accepte `--rails-only` pour actualiser les voies, quais, tunnels et ponts sans recalculer la marche. Le second regroupe les contours des bâtiments, les espaces verts, l’eau et les rues proches des lignes dans `data/scenery.json.gz`, sans noms ni adresses. La carte et la cabine ne chargent ce plan qu’une fois par session de page. Les modèles proches se construisent progressivement et les maillages éloignés sont libérés.
 
-Le troisième complète ce fichier avec les profils de toit. L’option `--fetch` charge les emprises utiles du Service public de Wallonie dans `.cache/spw/`. Omets cette option pour recalculer les profils à partir du cache. Les données de hauteur du relief sont diffusées par tranches d’environ 3,5 m. Le script compare le profil au sol, la surface du toit et les corniches pour en déduire une forme plausible. Dans l’extrait fourni, 22 293 des 24 000 emprises ont donné un profil, dont 12 091 avec pente. Les hauteurs déclarées dans OpenStreetMap sont prioritaires. Si les deux sources manquent, le volume dépend du quartier et du type de bâtiment.
+Le troisième complète ce fichier avec les profils de toit. L’option `--fetch` charge les emprises utiles du Service public de Wallonie dans `.cache/spw/`. Omets cette option pour recalculer les profils à partir du cache. Les données de hauteur du relief sont diffusées par tranches d’environ 3,5 m. Le script compare le profil au sol, la surface du toit et les corniches pour en déduire une forme plausible. Dans l’extrait fourni, 22 293 des 24 000 emprises ont donné un profil, dont 12 093 avec pente. Pour 57 emprises, les mesures aux deux extrémités favorisent un toit à quatre pans. Les hauteurs déclarées dans OpenStreetMap sont prioritaires. Si les deux sources manquent, le volume dépend du quartier et du type de bâtiment.
 
 Le dernier script produit `data/relief.json`, une grille à pas de 60 m qui dessine les coteaux lointains. La scène utilise un sol simplifié et des hauteurs d’ouvrages indicatives. Les détails architecturaux, le mobilier, les plantations dans les bois et les véhicules en stationnement sont illustratifs. Le navigateur n’envoie pas la position du voyageur aux services de relief.
 
 L’importateur extrait les itinéraires ferroviaires M2, M3 et M4 dans les deux sens et les chemins piétons entre 4,17° et 4,62° E et entre 50,33° et 50,55° N. Il exclut notamment les autoroutes, les voies interdites aux piétons et les tronçons isolés. Le calcul conserve les identifiants distincts des intersections et les sens uniques piétons. Vérifie les relations dans le script si le réseau change. Relance le serveur après l’import.
+
+Pour les accès piétons, `shared/stationAccess.ts` conserve les pavillons de Waterloo et de Palais et 13 entrées tirées de l’extrait wallon. Vérifie les nœuds `railway=subway_entrance` explicitement membres des relations OpenStreetMap `stop_area` 4139142, 4139143, 4139144, 4139147, 4139148, 6646706, 6646707, 6646712 et 19993720 avant de mettre ces points à jour. Une entrée non reliée à la station ne suffit pas pour déduire un accès piéton.
 
 ## Crédits
 

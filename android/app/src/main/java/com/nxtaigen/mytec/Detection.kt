@@ -57,7 +57,9 @@ class MotionFilter {
 data class TrainPoint(val offset: Double, val time: Long, val stoppedAt: Int?)
 
 fun Ride.locate(vehicle: Vehicle): TrainPoint? {
-    val hit = pattern.path.project(vehicle.point)
+    val hit = pattern.path.projectVehicle(vehicle.point, stops, vehicle.segmentEnd?.takeIf {
+        !vehicle.stopped && vehicle.platform != null && stops.getOrNull(it)?.platform == vehicle.platform
+    })
     if (hit.distance > 85) return null
     val platform = stops.indexOfFirst { it.platform == vehicle.platform }
     if (vehicle.stopped && platform >= 0 && abs(stops[platform].offset - hit.offset) > 160) return null

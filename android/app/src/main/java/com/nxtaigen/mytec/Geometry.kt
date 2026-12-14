@@ -42,6 +42,17 @@ class Path(val points: List<Point>) {
         return points[next - 1].mix(points[next], (offset - metres[next - 1]) / (metres[next] - metres[next - 1]))
     }
 
+    // Same near-tie rule as shared/geo.ts. Never replace a clearly closer track.
+    fun projectVehicle(point: Point, stops: List<Stop>, end: Int?): Projection {
+        val hit = project(point)
+        if (end == null || end !in 1..stops.lastIndex || hit.distance > 55) return hit
+        val a = stops[end - 1].offset
+        val b = stops[end].offset
+        if (a >= b || hit.offset in (a - 25)..(b + 25)) return hit
+        val other = project(point, a, b)
+        return if (other.distance <= 55 && other.distance <= hit.distance + 10) other else hit
+    }
+
     fun project(point: Point, from: Double = 0.0, to: Double = total): Projection {
         val low = from.coerceIn(0.0, total)
         val high = to.coerceIn(low, total)

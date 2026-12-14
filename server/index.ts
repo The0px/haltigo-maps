@@ -4,7 +4,9 @@ import { refresh, cachedNetwork, bundledNetwork } from './import'
 import { liveReply, liveService } from './live'
 import { PushService } from './push'
 import { AndroidRelease } from './androidRelease'
+import { AppleMaps, appleConfig, plansHeaders } from './appleMaps'
 import { Timetable } from '../shared/metro'
+import { nextTrams } from '../shared/plans'
 import { accessPolicy, acceptsOrigin, RequestBudget } from './access'
 import { search, walk, PublicError } from './places'
 import { nowSeconds, today } from '../shared/time'
@@ -14,7 +16,19 @@ const dist = resolve(import.meta.dir, '../dist')
 function prepare(bytes: Uint8Array) {
   const raw = gunzipSync(bytes)
   const network = JSON.parse(raw.toString()) as Network
-  return { bytes, raw, network, live: liveService(network) }
+  const live = liveService(network)
+  let current: Timetable | undefined
+  let revision = ''
+  async function timetable() {
+    const snapshot = await live()
+    const at = nowSeconds()
+    if (!current || revision !== snapshot.revision || Math.abs(current.now - at) >= 20) {
+      current = new Timetable(network, snapshot, at)
+      revision = snapshot.revision
+    }
+    return current
+  }
+  return { bytes, raw, network, live, timetable }
 }
 async function loadNetwork() {
   for (const path of [cachedNetwork, bundledNetwork]) {
@@ -42,6 +56,7 @@ function respond(value: unknown, status = 200) {
 export async function serve(port: number, dev = false) {
   const access = accessPolicy(Bun.env, dev)
   const budget = new RequestBudget()
+  const plans = new AppleMaps(appleConfig(Bun.env, access.publicOrigin))
   const android = new AndroidRelease(resolve(import.meta.dir, '../.cache/android-version'))
   let state = await loadNetwork()
   let checking = false,
@@ -154,6 +169,18 @@ export async function serve(port: number, dev = false) {
             const data = await req.json().catch(() => null)
             if (!data) throw new PublicError('Requête vide.')
             if (path === '/api/push') return respond(await push!.handle(data))
+            if (path === '/api/passages') {
+              const snapshot = state
+              const id = data.station
+              if (typeof id !== 'string' || !Object.hasOwn(snapshot.network.stations, id))
+                throw new PublicError('Arrêt inconnu.')
+              const station = snapshot.network.stations[id]
+              if (data.line !== undefined && !station.lines.includes(data.line))
+                throw new PublicError('Cette ligne ne dessert pas cet arrêt.')
+              const tt = await snapshot.timetable()
+              return respond({ passages: nextTrams(tt, station, nowSeconds(), data.line) })
+            }
+            if (path === '/api/plans') return respond(await plans.handle(data, state.network.stations))
             if (path === '/api/search') {
               if (
                 typeof data.query !== 'string' ||
@@ -180,7 +207,8 @@ export async function serve(port: number, dev = false) {
               ? 'private, max-age=31536000, immutable'
               : 'private, no-cache',
             'Content-Security-Policy':
-              "default-src 'self'; connect-src 'self' https://tiles.openfreemap.org; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+              "default-src 'self'; connect-src 'self' https://tiles.openfreemap.org; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            ...(path === '/plans.html' ? plansHeaders : {}),
           },
         })
       } catch (error) {

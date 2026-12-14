@@ -16,6 +16,33 @@ const stop = visit('Leernes')
 const routeId = Object.keys(network.routes).find((r) => network.routes[r] === 'M2')!
 const trip = { routeId, tripId: ride.run.trip.id, startDate: '20261213' }
 describe('Flux GTFS-RT', () => {
+  test('le rang de la rame doit être confirmé par le quai, quel que soit le point de départ du comptage', () => {
+    const [longitude, latitude] = position(stop)
+    const target = (currentStopSequence?: number, stopId = stop.platform, currentStatus = 2) =>
+      decoder.vehicles({
+        header,
+        entity: [
+          {
+            id: 'm',
+            vehicle: {
+              trip,
+              position: { longitude, latitude },
+              currentStopSequence,
+              stopId,
+              currentStatus,
+            },
+          },
+        ],
+      })[0].segmentEnd
+    const seq = network.patterns[ride.run.trip.pattern].sequences[stop.index]
+    expect(target(seq)).toBe(stop.index)
+    expect(target(stop.index, stop.platform, 0)).toBe(stop.index)
+    expect(target(seq, stop.platform, 1)).toBeUndefined()
+    expect(target(999)).toBeUndefined()
+    expect(target(seq, '')).toBeUndefined()
+    expect(target(seq, visit('Waterloo').platform)).toBeUndefined()
+    expect(target()).toBeUndefined()
+  })
   test('lignes filtrées, champs numériques JSON et date du service', () => {
     const [longitude, latitude] = position(stop)
     const v = {

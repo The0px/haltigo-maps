@@ -1,14 +1,14 @@
-import { ShapeUtils, Vector2 } from 'three'
+import earcut from 'earcut'
+import { hipRoof } from './hipRoof'
 import { Batch } from './batch'
 import { dimensions, seedAt, type Feature, type Crossing } from './plan'
 import { place, point, type Vec } from './space'
 import { architecture, walls, awning } from './architecture'
 
 export function surface(g: Batch, path: number[], h: number, color: string) {
-  const shape: Vector2[] = []
-  for (let i = 0; i < path.length; i += 2) shape.push(new Vector2(path[i], path[i + 1]))
-  const v = (i: number): Vec => [shape[i].x, h, shape[i].y]
-  for (const [a, b, c] of ShapeUtils.triangulateShape(shape, [])) g.triangle(v(a), v(b), v(c), color)
+  const ids = earcut(path)
+  const v = (i: number): Vec => [path[2 * i], h, path[2 * i + 1]]
+  for (let i = 0; i < ids.length; i += 3) g.triangle(v(ids[i]), v(ids[i + 1]), v(ids[i + 2]), color)
 }
 
 type RoofPoint = { x: number; z: number; u: number }
@@ -42,6 +42,7 @@ export function roofTop(
   if (!rise) return surface(g, path, h, roof)
   const dx = Math.cos((angle * Math.PI) / 180),
     dz = Math.sin((angle * Math.PI) / 180)
+  if (shape.hip > 0 && bays === 1 && hipRoof(g, path, shape, dx, dz, roof, wall)) return
   let min = Infinity,
     max = -Infinity
   const ring: RoofPoint[] = []
@@ -79,9 +80,9 @@ export function roofTop(
     const points = span.map(top)
     if (points.length === 3) g.triangle(points[0], points[1], points[2], roof, shade)
     else {
-      const flat = span.map((p) => new Vector2(p.x, p.z))
-      for (const [a, b, c] of ShapeUtils.triangulateShape(flat, []))
-        g.triangle(points[a], points[b], points[c], roof, shade)
+      const ids = earcut(span.flatMap((p) => [p.x, p.z]))
+      for (let i = 0; i < ids.length; i += 3)
+        g.triangle(points[ids[i]], points[ids[i + 1]], points[ids[i + 2]], roof, shade)
     }
   }
 }

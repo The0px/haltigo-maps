@@ -326,6 +326,22 @@ def shape(feature, ring, grid, arrays, west, north):
         if max(abs(nx * dx + ny * dy), abs(ny * dx - nx * dy)) < 0.98:
             axes.append((-ny, nx))
     best = 0.23
+    hip = None
+    residual = data - mean
+    variance = max(float(np.var(data)), 0.001)
+
+    def fit(weight):
+        diff = weight - weight.mean()
+        rise = float(diff @ residual / max(float(diff @ diff), 0.001))
+        quality = 1 - float(np.mean((residual - diff * rise) ** 2)) / variance
+        return rise, quality
+
+    # A hip needs a readable fall at both ends of a compact building.
+    # Measure outline area locally to avoid cancellation in Lambert coordinates.
+    area = 0.0
+    if not factory and len(x) >= 25 and q83 - q20 >= 1:
+        px, py = (ring - ring[0]).T
+        area = abs(float(px @ np.roll(py, 1) - py @ np.roll(px, 1))) / 2
     for u, v in axes:
         axis = ring[:, 0] * u + ring[:, 1] * v
         width = float(np.ptp(axis))
@@ -334,14 +350,31 @@ def shape(feature, ring, grid, arrays, west, north):
         along = (x * u + y * v - axis.min()) / width
         support = sum(w for _, w, a, b in candidates if abs(a * u + b * v) < 0.23)
         cornice = support > 2.45 and eave is not None
+        angle = round(math.degrees(math.atan2(-v, u))) % 180
+        if area:
+            cross = -ring[:, 0] * v + ring[:, 1] * u
+            depth = float(np.ptp(cross))
+            if depth >= 0.9 * width and area >= width * depth * 0.82:
+                pos = (-x * v + y * u - cross.min()) / depth
+                for length in (0.32, 0.50):
+                    run = min(50, round(100 * length * width / depth))
+                    if run < 10 or min(np.sum(pos < run / 100), np.sum(pos > 1 - run / 100)) < 4:
+                        continue
+                    weight = np.minimum(1 - np.abs(2 * along - 1), np.minimum(pos, 1 - pos) * 100 / run)
+                    rise, quality = fit(weight)
+                    if quality < 0.42 or not 1.25 < rise < min(7, width * 0.73):
+                        continue
+                    wall = mean - rise * float(weight.mean())
+                    if cornice and abs(wall - eave) < 1.5:
+                        wall = 0.26 * wall + 0.74 * eave
+                    if wall >= 2.1 and wall + rise <= q83 + 4 and (hip is None or quality > hip[0]):
+                        hip = quality, [round(wall * 10), round(rise * 10), angle, 1, run]
         bays = [1]
         if factory and width > 23:
             bays = range(max(1, round(width / 24)), min(10, math.floor(width / 9)) + 1)
         for n in bays:
             weight = 1 - np.abs((along * n) % 1 * 2 - 1)
-            diff = weight - weight.mean()
-            rise = float(diff @ (data - mean) / max(float(diff @ diff), 0.001))
-            quality = 1 - float(np.mean((data - mean - diff * rise) ** 2)) / max(float(np.var(data)), 0.001)
+            rise, quality = fit(weight)
             if cornice and n == 1 and 1.15 < mean - eave < 4.7 and width < 21 and not factory:
                 estimate = min(2 * (mean - eave), width * 0.49, 5.25)
                 if quality > 0.3 and rise > 1:
@@ -359,11 +392,12 @@ def shape(feature, ring, grid, arrays, west, north):
                 wall = 0.26 * wall + 0.74 * eave
             if wall < 2.1 or quality <= best or wall + rise > q83 + 4:
                 continue
-            angle = round(math.degrees(math.atan2(-v, u))) % 180
             result = [round(wall * 10), round(rise * 10), angle]
             if n > 1:
                 result.append(n)
             best = quality
+    if hip and hip[0] > best + 0.07:
+        return hip[1]
     return result
 
 
@@ -394,8 +428,10 @@ def main():
         "profiles,",
         sum(len(p) > 1 for p in profiles),
         "pitched,",
-        sum(len(p) > 3 for p in profiles),
-        "multiple spans",
+        sum(len(p) > 3 and p[3] > 1 for p in profiles),
+        "multiple spans,",
+        sum(len(p) == 5 for p in profiles),
+        "hipped",
     )
     if len(profiles) < 20000:
         raise ValueError("Check coverage before replacing the local scenery")

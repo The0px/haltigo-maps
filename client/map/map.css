@@ -411,8 +411,13 @@ html[data-phone] {
   outline: none;
   container-type: inline-size;
 }
-.city-tour > div {
+.city-tour button.visit-station {
   flex: 1;
+  text-align: left;
+  height: auto;
+  min-height: 44px;
+  place-items: start;
+  align-content: center;
   min-width: 0;
   padding: 2px 6px;
 }
@@ -444,11 +449,48 @@ html[data-phone] {
 .city-tour button:last-child {
   background: #f1f3f6;
 }
-.city-tour button:hover {
+.city-tour button:disabled {
+  opacity: 0.35;
+}
+.city-tour button:not(:disabled):hover {
   background: #f9d862;
 }
 .map-stage:has(.city-tour) ~ .preview-toolbar {
   visibility: hidden;
+}
+.visit-marker {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border-radius: 50%;
+  border: 2px solid white;
+  margin-top: -5px;
+  background: #202a3b;
+  box-shadow: 0 2px 6px #152b4e45;
+  pointer-events: none;
+}
+.visit-marker::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  border: 5px solid transparent;
+  border-top-color: inherit;
+  border-bottom: 0;
+}
+.visit-marker::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  background: #ffce25;
+  mask: url('@mapbox/maki/icons/rail-light.svg') center / contain no-repeat;
+}
+.visit-marker.entrance-pin {
+  background: #155ebd;
+}
+.visit-marker.entrance-pin::before {
+  background: white;
+  mask-image: url('@mapbox/maki/icons/entrance-alt1.svg');
 }
 .map-shell[data-visit] :is(.markers, .tram-canvas) {
   display: none;
@@ -464,7 +506,7 @@ html[data-phone] {
     font-size: 13px;
     overflow-wrap: anywhere;
   }
-  .city-tour > div {
+  .city-tour button.visit-station {
     padding-inline: 1px;
   }
   .city-tour button {

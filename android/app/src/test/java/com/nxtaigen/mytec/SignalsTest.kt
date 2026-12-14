@@ -64,6 +64,22 @@ class SignalsTest {
         assertEquals(Source.PHONE, nav.tick(start + 65, fix(300.0, start + 65)).source)
     }
 
+    @Test fun targetPlatformOnlyBreaksCloseTiesAtParallelTracks() {
+        for (gap in listOf(0.00005, 0.00035)) {
+            val points = listOf(a.point, c.point, c.point.copy(lat = c.point.lat + gap),
+                a.point.copy(lat = a.point.lat + gap))
+            val route = Path(points)
+            val stops = points.mapIndexed { i, point ->
+                Stop(a, i.toString(), point, i + 1, route.project(point).offset)
+            }
+            val raw = route.project(b.point)
+            assertEquals(raw, route.projectVehicle(b.point, stops, null))
+            assertEquals(raw, route.projectVehicle(b.point, stops, 4))
+            val selected = route.projectVehicle(b.point, stops, 3)
+            if (gap < 0.0001) assertTrue(selected.offset > 900) else assertEquals(raw, selected)
+        }
+    }
+
     @Test fun stopInformationThatContradictsGeometryIsIgnored() {
         val wrong = Vehicle(c.point, start, "A", true)
         assertNull(first.locate(wrong))

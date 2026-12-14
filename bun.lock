@@ -8,6 +8,7 @@
         "@fontsource-variable/inter": "^5.3.2",
         "@fontsource-variable/manrope": "^5.3.2",
         "csv-parse": "^7.0.3",
+        "earcut": "3.2.4",
         "jose": "^6",
         "lucide-react": "^1.91.0",
         "maplibre-gl": "^6.22.0",
@@ -17,7 +18,10 @@
         "web-push": "^4.0.0",
       },
       "devDependencies": {
+        "@apple/mapkit-loader": "1.0.0",
+        "@mapbox/maki": "8.2.0",
         "@maplibre/maplibre-gl-style-spec": "27.2.0",
+        "@types/apple-mapkit": "6.1.0",
         "@types/bun": "^1.4.5",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
@@ -31,6 +35,8 @@
     },
   },
   "packages": {
+    "@apple/mapkit-loader": ["@apple/mapkit-loader@1.0.0", "", { "dependencies": { "@types/apple-mapkit": "^6.0.0" } }, "sha512-sorvAhnH6mIaR0p8uOqf5tTubxFqWxjEsBce+cSMwaf5rpReiu1hJWW865HbY9UcfWvftKYtxN45/j4FD7Q0UA=="],
+
     "@dimforge/rapier3d-compat": ["@dimforge/rapier3d-compat@0.12.0", "", {}, "sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow=="],
 
     "@fontsource-variable/inter": ["@fontsource-variable/inter@5.3.2", "", {}, "sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A=="],
@@ -38,6 +44,8 @@
     "@fontsource-variable/manrope": ["@fontsource-variable/manrope@5.3.2", "", {}, "sha512-j5bkPIJfdCdwLbeqxTn+/eCWEA5MYDC47nQTQI55OaXT6JfjjeHZpSkFpVsEVHaZC9DU63RITWnw0UDoro6raw=="],
 
     "@mapbox/jsonlint-lines-primitives": ["@mapbox/jsonlint-lines-primitives@2.0.3", "", {}, "sha512-0SElaV0uMxEnxzBhhX9WTuPyUeMsAN/SS0i16tjuba4/mio63MG9khjC1a0JAiPGXAwvwm4UfHJURCN7nyudQg=="],
+
+    "@mapbox/maki": ["@mapbox/maki@8.2.0", "", {}, "sha512-sTd/fEBfkBSidVwwtbijHZYJC7NhqvgLrXzSRHgxbLi52x4IciyTVUufqvJr8oIChw7hT7MIBHu5fyqrrpfFdA=="],
 
     "@mapbox/point-geometry": ["@mapbox/point-geometry@1.1.0", "", {}, "sha512-YGcBz1cg4ATXDCM/71L9xveh4dynfGmcLDqufR+nQQy3fKwsAZsWd/x4621/6uJaeB9mwOHE6hPeDgXz9uViUQ=="],
 
@@ -92,6 +100,8 @@
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
 
     "@tweenjs/tween.js": ["@tweenjs/tween.js@23.1.3", "", {}, "sha512-vJmvvwFxYuGnF2axRtPYocag6Clbb5YS7kLL+SO/TeVFzHqDIWrNKYtcsPMibjDx9O+bu+psAy9NKfWklassUA=="],
+
+    "@types/apple-mapkit": ["@types/apple-mapkit@6.1.0", "", { "dependencies": { "@types/geojson": "7946.0.16" } }, "sha512-bxH+e2XuAyGiBvi29BChzoeg2T3aByDjIhh1p7C96jOhsMS6zIC953vgZE2mDmpCl7XqL/KGEThZL7Kz+8NO0g=="],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 

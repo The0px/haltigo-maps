@@ -12,7 +12,7 @@ import type {
   Trip,
   Update,
 } from './types'
-import { clamp, distance, track } from './geo'
+import { clamp, distance, projectVehicle, track } from './geo'
 import { isoDay, plusDay, startOfService, today } from './time'
 
 export const colors: Record<string, string> = {
@@ -179,12 +179,18 @@ function scheduledPosition(run: Run, offsets: number[], at: number) {
 
 export function trainFix(tt: Timetable, run: Run, observation: Observation) {
   const { path, offsets } = tt.tracks[run.trip.pattern]
-  const projected = path.project(observation.coord)
+  const target = observation.segmentEnd == null ? undefined : run.visits[observation.segmentEnd]
+  const end =
+    target && !target.skipped && target.platform === observation.stop ? target.index : undefined
+  const projected = projectVehicle(path, offsets, observation.coord, end)
   const offset = projected.offset
   const reported = run.visits.find((v) => v.platform === observation.stop)
   const distanceToStop = (v: Visit) => distance(observation.coord, tt.data.platforms[v.platform].coord)
   const current = run.visits.find(
-    (v) => !v.skipped && distanceToStop(v) < (v === reported && observation.status === 1 ? 85 : 42),
+    (v) =>
+      !v.skipped &&
+      Math.abs(offsets[v.index] - offset) <= 120 &&
+      distanceToStop(v) < (v === reported && observation.status === 1 ? 85 : 42),
   )
   const next = run.visits.find(
     (v) => !v.skipped && offsets[v.index] > offset + 15 && (!current || v.index > current.index),

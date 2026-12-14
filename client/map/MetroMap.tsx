@@ -7,7 +7,7 @@ import {
   Crosshair,
   LocateFixed,
   Layers3,
-  Landmark,
+  Building2,
   MapPin,
   Maximize2,
   Minus,
@@ -23,6 +23,7 @@ import { cityStyle } from './style'
 import { CityLayer } from './cityLayer'
 import { CityCredits } from '../city/Credits'
 import { CityTour, visitCamera, type VisitView } from './CityTour'
+import { stationSequence } from './visit'
 import { Trams } from './train'
 import type { Drawing } from './motion'
 import { collectMarkers, layoutMarkers, markerObstacles, moveVehicles, type MarkerRef } from './markers'
@@ -204,19 +205,20 @@ export function MetroMap(props: Props) {
     const switched = prev?.screen !== screen || prev.onboard !== onboard
     const moved = prev?.focus !== focus || prev?.map !== m
     const view = prev?.threeD !== settings.threeD ? mapView(settings.threeD) : undefined
-    const picking = current.current.pinMode && touring.current
+    const picking =
+      touring.current && (current.current.pinMode || touring.current.filter !== current.current.line)
     if (!resized && !switched && !moved && !view && !picking) return
     camera.current = { map: m, focus, screen, onboard, threeD: settings.threeD, width, height }
     if (moved) manualView.current = false
     if (resized) m.resize()
     if (touring.current) {
-      if (moved || view || onboard || current.current.pinMode) {
+      if (moved || view || onboard || picking) {
         m.jumpTo({ ...touring.current.previous, ...view })
         manualView.current = moved ? false : touring.current.manual
         touring.current = undefined
         setVisit(undefined)
       } else if (resized || switched) {
-        m.easeTo({ ...visitCamera(m, current.current, touring.current.index), duration: 0 })
+        m.easeTo({ ...visitCamera(m, current.current, touring.current), duration: 0 })
         return
       }
     }
@@ -368,7 +370,7 @@ export function MetroMap(props: Props) {
   }, [surface, railData, line, highlights])
   useLayoutEffect(() => {
     if (map) syncCamera(map)
-  }, [surface, focus, screen, onboard, settings.threeD, props.pinMode])
+  }, [surface, focus, screen, onboard, settings.threeD, props.pinMode, line])
   useLayoutEffect(() => {
     obstacles.current = undefined
     if (!map || screen === 'desktop' || screen === 'panel') return
@@ -444,8 +446,11 @@ export function MetroMap(props: Props) {
   }
   function showPlace(v?: VisitView) {
     if (!map) return
+    const selection =
+      v ?? stationSequence(tt, map.getCenter().toArray(), line, manualView.current ? undefined : station)
+    if (!selection) return
     const state = v ?? {
-      index: 0,
+      ...selection,
       manual: manualView.current,
       previous: {
         center: map.getCenter().toArray(),
@@ -456,7 +461,7 @@ export function MetroMap(props: Props) {
     }
     pan()
     setVisit(state)
-    map.easeTo({ ...visitCamera(map, props, state.index), duration: still ? 0 : 860 })
+    map.easeTo({ ...visitCamera(map, props, state), duration: still ? 0 : 860 })
   }
   function leaveTour() {
     if (!visit || !map) return
@@ -586,8 +591,13 @@ export function MetroMap(props: Props) {
           </p>
         )
       )}
-      {visit && !onboard && !props.pinMode && (
+      {visit && map && !onboard && !props.pinMode && (
         <CityTour
+          map={map}
+          open={(stop) => {
+            setVisit(undefined)
+            props.onStation(stop)
+          }}
           visit={visit}
           step={showPlace}
           close={leaveTour}
@@ -640,13 +650,13 @@ export function MetroMap(props: Props) {
             <button
               type="button"
               className="isolate visit-city"
-              aria-label="Repères 3D"
-              title="Repères 3D"
+              aria-label="Stations 3D"
+              title="Stations 3D"
               aria-pressed={!!visit}
               onClick={() => (visit ? leaveTour() : showPlace())}
             >
-              <Landmark size={19} />
-              {screen !== 'desktop' && 'Repères 3D'}
+              <Building2 size={19} />
+              {screen !== 'desktop' && 'Stations 3D'}
             </button>
           )}
           <button

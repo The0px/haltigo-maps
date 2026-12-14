@@ -61,6 +61,7 @@ type Command =
         | 'stop'
         | 'undo'
     }
+  | { type: 'plans'; station: string; line?: string }
   | { type: 'wake'; enabled: boolean }
   | { type: 'preferences'; voice?: boolean; sensors?: boolean; stops?: boolean }
   | { type: 'confirm'; stage: NativeTrip['stage'] }

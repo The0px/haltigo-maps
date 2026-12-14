@@ -61,8 +61,7 @@ def copyNetwork = tasks.register('copyNetwork', Exec) {
     inputs.files(new File(repository, 'data/metro.json.gz'),
         new File(repository, 'data/rails.json'), new File(repository, 'data/scenery.json.gz'),
         rootProject.file('scripts/assets.ts'),
-        new File(repository, 'client/map/railNetwork.ts'), new File(repository, 'client/city/access.ts'),
-        new File(repository, 'client/city/space.ts'), fileTree(new File(repository, 'shared')))
+        new File(repository, 'client/map/railNetwork.ts'), fileTree(new File(repository, 'shared')))
     outputs.dir generated
     commandLine 'bun', 'android/scripts/assets.ts', generated
 }

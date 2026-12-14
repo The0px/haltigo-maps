@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { stationEntrances } from '../../client/city/access'
+import { stationEntrances } from '../../shared/stationAccess'
 import { buildRails } from '../../client/map/railNetwork'
 import { Timetable, colors, headsign, stationLabel } from '../../shared/metro'
 import type { Network } from '../../shared/types'

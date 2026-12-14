@@ -18,9 +18,10 @@ function validFeature(f: Feature) {
   if (f.length !== 5 || frontage?.length !== 2 || path.length < 6) return false
   if (
     profile !== null &&
-    (!profile || ![1, 3, 4].includes(profile.length) || !profile.every(Number.isInteger))
+    (!profile || ![1, 3, 4, 5].includes(profile.length) || !profile.every(Number.isInteger))
   )
     return false
+  if (profile?.[4] != null && (profile[3] !== 1 || profile[4] < 10 || profile[4] > 50)) return false
   const [index, use] = frontage
   return (
     Number.isInteger(index) &&
@@ -84,6 +85,40 @@ describe('Plan commun à la carte et à la cabine', () => {
         }
       })
       expect([front, ends]).toEqual([1, 2])
+    }
+  })
+  test('les quatre pans respectent le contour, le faîte et le sens des murs', () => {
+    const measured = scenery.features.filter((f) => f[3]?.[4])
+    expect(measured.length).toBeGreaterThan(0)
+    for (const [path, area] of [
+      [home[2], 56],
+      [[0, 0, 10, 0, 10, 20, 0, 20], 200],
+      [[0, 20, 10, 20, 10, 0, 0, 0], 200],
+    ] as const) {
+      for (const angle of [0, 35, 90, 138]) {
+        const g = new Batch()
+        const shape = dimensions(['building', 0, [...path], [66, 31, angle, 1, 25]], 0)
+        roofTop(g, [...path], shape, '#58758b', '#ff9545')
+        const { geometry } = g.finish()
+        expect(coveredArea(geometry)).toBeCloseTo(area, 3)
+        geometry.computeBoundingBox()
+        expect(geometry.boundingBox!.min.y).toBeCloseTo(6.6)
+        if (area === 200) expect(geometry.boundingBox!.max.y).toBeCloseTo(9.7)
+        geometry.dispose()
+      }
+    }
+    for (const f of measured) {
+      const path = f[2]
+      const reference = new Batch(),
+        fitted = new Batch()
+      const shape = dimensions(f, 0)
+      roofTop(reference, path, { ...shape, rise: 0 }, '#58758b', '#ff9545')
+      roofTop(fitted, path, shape, '#58758b', '#ff9545')
+      const flat = reference.finish().geometry,
+        pitched = fitted.finish().geometry
+      expect(coveredArea(pitched) / coveredArea(flat)).toBeCloseTo(1, 3)
+      flat.dispose()
+      pitched.dispose()
     }
   })
   test('toit plat, en pente ou à plusieurs travées, les pans couvrent le même L', () => {

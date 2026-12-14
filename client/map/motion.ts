@@ -1,4 +1,4 @@
-import { bearing, clamp, distance, mix, move, turnAngle } from '../../shared/geo'
+import { bearing, clamp, distance, mix, move, projectVehicle, turnAngle } from '../../shared/geo'
 import type { Timetable, Train, Visit } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
 import { previewTime } from '../../shared/tracking'
@@ -33,11 +33,12 @@ export function targetPose(train: Train, network: RailNetwork): Pose {
     distance(position, rail.path.at(rail.offsets[platform.index])) < (observation.status === 1 ? 95 : 65)
   )
     return onRail(rail, rail.offsets[platform.index])
+  const end = rail && train.next?.index === observation.segmentEnd ? observation.segmentEnd : undefined
   let best = Infinity,
     result: Pose = raw
   for (const candidate of rail ? [rail] : network.tracks) {
     if (candidate.line !== train.line) continue
-    const here = candidate.path.project(position)
+    const here = projectVehicle(candidate.path, candidate.offsets, position, end)
     if (here.distance > (rail ? 75 : 40)) continue
     const direction =
       observation.bearing == null

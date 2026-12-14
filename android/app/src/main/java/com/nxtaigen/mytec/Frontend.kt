@@ -40,6 +40,7 @@ private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not Fou
 // the network for HTML, scripts or unknown assets, even on a missing file.
 class Frontend(private val activity: MainActivity, private val parent: FrameLayout) {
     private var web: WebView? = null
+    private var plans: WebView? = null
     private var reply: JavaScriptReplyProxy? = null
     private var paused = false
     private val repo = activity.repo
@@ -137,6 +138,71 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         view.loadUrl(ENTRY)
     }
 
+    // Keep the vendor map in a different renderer document. It has neither
+    // the native message listener nor access to files, sensors or the phone's GPS.
+    @SuppressLint("SetJavaScriptEnabled")
+    fun openPlans(id: String, line: String?) {
+        if (plans != null || paused || web == null) return
+        val target = "$ORIGIN/plans.html".toUri().buildUpon().appendQueryParameter("station", id)
+        if (line != null) target.appendQueryParameter("line", line)
+        val address = target.build().toString()
+        val view = WebView(activity)
+        plans = view
+        view.settings.apply {
+            javaScriptEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            setGeolocationEnabled(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportZoom(false)
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
+        view.webViewClient = object : WebViewClient() {
+            private fun fail() {
+                if (view === plans) {
+                    closePlans()
+                    activity.toast("Le plan d’accès est indisponible. Tes horaires restent accessibles.")
+                }
+            }
+
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                if (!request.isForMainFrame) return url.secureHost()?.endsWith(".apple-mapkit.com") != true
+                if (url.toString() == address) return false
+                if (url.toString() == "$ORIGIN/") parent.post { if (view === plans) closePlans() }
+                else if (request.hasGesture() && url.secureHost() in setOf("www.apple.com", "maps.apple.com", "legal.apple.com"))
+                    activity.open(android.content.Intent(android.content.Intent.ACTION_VIEW, url))
+                return true
+            }
+            override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) fail()
+            }
+            override fun onReceivedHttpError(v: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                if (request.isForMainFrame) fail()
+            }
+            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                fail()
+                return true
+            }
+        }
+        web?.apply { visibility = View.INVISIBLE; onPause() }
+        parent.addView(view, FrameLayout.LayoutParams(-1, -1))
+        view.loadUrl(address)
+    }
+
+    fun closePlans(): Boolean {
+        val view = plans ?: return false
+        plans = null
+        parent.removeView(view)
+        view.destroy()
+        web?.visibility = View.VISIBLE
+        if (!paused) {
+            web?.onResume()
+            if (reply != null) activity.publish(true)
+        }
+        return true
+    }
+
     private fun failed(v: WebView) {
         if (web !== v) return
         destroy()
@@ -145,24 +211,25 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
 
     fun send(message: JSONObject): Boolean {
         val channel = reply ?: return false
-        if (paused || web?.url != ENTRY || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
+        if (paused || plans != null || web?.url != ENTRY || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
         return runCatching { channel.postMessage(message.toString()) }.isSuccess
     }
 
     fun pause() {
         if (paused) return
         paused = true
-        web?.onPause()
+        (plans ?: web)?.onPause()
         web?.pauseTimers()
     }
     fun resume() {
         if (!paused) return
         web?.resumeTimers()
-        web?.onResume()
+        (plans ?: web)?.onResume()
         paused = false
     }
     fun destroy() {
         reply = null
+        closePlans()
         val view = web ?: return
         resume()
         web = null

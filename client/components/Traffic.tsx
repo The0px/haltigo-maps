@@ -172,6 +172,8 @@ export function About({ tt, now, back, offline, polling }: InfoProps & { polling
           Un point indique une rame suivie par le TEC. Entre deux relevés, le mouvement sur la voie est
           estimé d’après sa vitesse, au plus jusqu’au prochain arrêt. En cas de signal figé entre deux
           stations, MyTEC revient à une estimation. Les rames sans point suivent les horaires corrigés.
+          Quand deux voies sont très proches, MyTEC utilise aussi le rang de l’arrêt si le quai le
+          confirme.
         </p>
         {live?.standard && polling && (
           <>
@@ -220,11 +222,16 @@ export function About({ tt, now, back, offline, polling }: InfoProps & { polling
           . Les fonds de carte sont chargés auprès d’OpenFreeMap.
         </p>
         <p>
-          Le suivi GPS et l’analyse des mouvements se font sur ton appareil avec MyTEC visible. La
-          boussole à pied fonctionne aussi en aperçu si tu l’actives. Le cap reste sur ton téléphone.
-          MyTEC ne conserve aucune trace GPS ni mesure des capteurs. En cas de perte de signal, la
-          progression calculée sur les rails reste une estimation. Tes stations favorites et tes
-          paramètres restent dans ce navigateur.
+          Le plan d’accès charge Apple Plans uniquement quand tu l’ouvres. Apple reçoit la zone consultée
+          et les coordonnées publiques de l’entrée ou de l’arrêt pour retrouver la rue. MyTEC ne lui
+          transmet ni ta position GPS ni ton trajet.
+        </p>
+        <p>
+          Le suivi GPS et l’analyse des mouvements se font sur ton appareil. Dans l’application Android,
+          le guidage démarré peut continuer écran verrouillé. La boussole à pied fonctionne aussi en
+          aperçu si tu l’actives. Le cap reste sur ton téléphone. MyTEC ne conserve aucune trace GPS ni
+          mesure des capteurs. En cas de perte de signal, la progression calculée sur les rails reste une
+          estimation. Tes stations favorites et tes paramètres restent sur ton appareil.
         </p>
         <p>
           Les annonces françaises de MyTEC utilisent une piste audio commune à tout le réseau, générée

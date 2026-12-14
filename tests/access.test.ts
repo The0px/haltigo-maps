@@ -39,6 +39,9 @@ describe('Accès à MyTEC', () => {
       '/api/push',
       '/api/android',
       '/api/scenery',
+      '/plans.html',
+      '/api/plans',
+      '/api/passages',
       '/assets/app.js',
     ]) {
       expect(hosted.allows(new URL(path, origin))).toBe(true)

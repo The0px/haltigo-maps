@@ -51,6 +51,8 @@ export interface Observation {
   unchangedSince?: number
   stop?: string
   status?: number
+  /** Zero-based target in this trip, only when both TEC stop fields agree. */
+  segmentEnd?: number
 }
 export interface StopUpdate {
   seq?: number

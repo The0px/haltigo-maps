@@ -75,6 +75,17 @@ export function track(coords: Coord[]) {
   }
 }
 export type Track = ReturnType<typeof track>
+/** A verified target can break a near-tie between two legs at a crossing.
+ * The observation itself and its timestamp always stay untouched. */
+export function projectVehicle(path: Track, offsets: number[], point: Coord, end?: number) {
+  const hit = path.project(point)
+  if (end == null || !(end > 0 && end < offsets.length) || hit.distance > 55) return hit
+  const a = offsets[end - 1],
+    b = offsets[end]
+  if (!(a < b) || (hit.offset >= a - 25 && hit.offset <= b + 25)) return hit
+  const other = path.project(point, a, b)
+  return other.distance <= 55 && other.distance <= hit.distance + 10 ? other : hit
+}
 export const normalize = (s: string) =>
   s
     .toLocaleLowerCase('fr-BE')

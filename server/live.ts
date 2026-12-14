@@ -28,6 +28,7 @@ type Entity = {
     vehicle?: { id?: string }
     position?: { latitude: number; longitude: number; bearing?: number; speed?: number }
     currentStatus?: number
+    currentStopSequence?: number
     stopId?: string
   }
   tripUpdate?: {
@@ -71,9 +72,27 @@ const date = (d?: string) => (d ? isoDay(d) : undefined)
 const distinct = (a: string[]) => [...new Set(a)].sort()
 
 export function createDecoder(network: Network) {
-  const trips = new Map(network.trips.map((t) => [t.id, network.patterns[t.pattern].line]))
+  const trips = new Map(network.trips.map((t) => [t.id, network.patterns[t.pattern]]))
   const route = (r?: string) => r && (network.routes[r] || network.routes['gr:tec:' + r])
-  const getLine = (t?: Descriptor) => route(t?.routeId) || (t?.tripId ? trips.get(t.tripId) : undefined)
+  const getLine = (t?: Descriptor) =>
+    route(t?.routeId) || (t?.tripId ? trips.get(t.tripId)?.line : undefined)
+  function segmentEnd(v: NonNullable<Entity['vehicle']>, line: string) {
+    const pattern = v.trip?.tripId ? trips.get(v.trip.tripId) : undefined
+    const seq = v.currentStopSequence
+    if (
+      !pattern ||
+      pattern.line !== line ||
+      seq == null ||
+      !v.stopId ||
+      (v.currentStatus != null && v.currentStatus !== 0 && v.currentStatus !== 2)
+    )
+      return
+    // Some TEC vehicle reports count from zero while the published trips count
+    // from one. Never shift a sequence without confirming the actual platform.
+    const i = pattern.stops.indexOf(v.stopId)
+    if (i <= 0 || pattern.stops.lastIndexOf(v.stopId) !== i) return
+    if (seq === pattern.sequences[i] || (seq === i && pattern.sequences[i] === i + 1)) return i
+  }
   let lastStopped = new Map<string, number>()
   function vehicles(payload: Payload): Observation[] {
     const stopped = new Map<string, number>()
@@ -111,6 +130,7 @@ export function createDecoder(network: Network) {
             : undefined,
         stop: v.stopId,
         status: v.currentStatus,
+        segmentEnd: segmentEnd(v, line),
       })
     }
     lastStopped = stopped

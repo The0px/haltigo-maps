@@ -703,6 +703,7 @@ function marchienne(g: Batch, f: Frame) {
 }
 
 export type Landmark = {
+  station?: string
   name: string
   at: Frame
   draw: (g: Batch, at: Frame, path?: Clearance) => void
@@ -753,6 +754,7 @@ export const landmarks: Landmark[] = [
   },
   {
     name: 'Gare de Charleroi',
+    station: 'gs:tec:p_MCEN',
     at: place(-444, 805, 10),
     draw: central,
     zoom: 17.3,
@@ -770,6 +772,7 @@ export const landmarks: Landmark[] = [
   },
   {
     name: 'Station Piges',
+    station: 'tec:s-dampremypigesm',
     at: place(-552, -381),
     draw: piges,
     zoom: 18.26,
@@ -803,6 +806,7 @@ export const landmarks: Landmark[] = [
   },
   {
     name: 'Entrée de Palais',
+    station: 'tec:s-charleroipalaism',
     at: palaisAccess,
     draw: palaisEntrance,
     zoom: 19.95,
@@ -812,6 +816,7 @@ export const landmarks: Landmark[] = [
   },
   {
     name: 'Entrées de Waterloo',
+    station: 'tec:s-charleroiwaterloom',
     at: place(376.94, -556.08, 37.4),
     draw: waterlooEntrances,
     zoom: 20.61,

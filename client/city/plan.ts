@@ -20,7 +20,8 @@ export type Kind =
   | 'path'
 // Decimetres keep the wire format short. The heading follows the slope
 // across the ridge, measured clockwise from local east.
-export type Profile = [flat: number] | [eave: number, rise: number, angle: number, bays?: number]
+export type Profile =
+  [flat: number] | [eave: number, rise: number, angle: number, bays?: number, hipPercent?: number]
 export type Frontage = [edge: number, use: 'plain' | 'house' | 'hall' | 'shop' | 'office' | 'apartments']
 export type Feature = [
   kind: Kind,
@@ -50,7 +51,7 @@ export function checkProjection(data: Scenery) {
 
 // One immutable plan, including when switching between the two WebGL views.
 export function cityPlan() {
-  pending ??= api<Scenery>('scenery?v=5')
+  pending ??= api<Scenery>('scenery?v=6')
     .then((data) => {
       checkProjection(data)
       return data
@@ -102,5 +103,5 @@ export function dimensions([kind, height, path, profile]: Feature, seed: number,
     const i = side(0) < side(2) ? 0 : 2
     angle = (Math.atan2(path[i + 3] - path[i + 1], path[i + 2] - path[i]) * 180) / Math.PI
   }
-  return { top, rise, h: top - rise, angle, bays: profile?.[3] ?? 1 }
+  return { top, rise, h: top - rise, angle, bays: profile?.[3] ?? 1, hip: (profile?.[4] ?? 0) / 100 }
 }

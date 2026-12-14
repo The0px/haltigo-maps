@@ -38,7 +38,7 @@ Keep shared calculations in `shared/` and reusable UI in `client/components/`. K
 ## Invariants worth testing
 
 - **Time and routing.** Use `shared/time.ts` for Europe/Brussels service dates and Unix seconds. Browser animation clocks use milliseconds. An arrival deadline covers the final walk. Preserve the selected line, boarding station, walking pace and transfer margin when recalculating.
-- **Coordinates.** A `Coord` is `[longitude, latitude]`. Distances are in metres. Convert to local east, up and south axes with `client/city/space.ts`. Keep the surface entrances in `client/city/access.ts` separate from boarding coordinates. A walk can reach a door before it reaches the underground platform.
+- **Coordinates.** A `Coord` is `[longitude, latitude]`. Distances are in metres. Convert to local east, up and south axes with `client/city/space.ts`. Keep the surface entrances in `shared/stationAccess.ts` and `client/city/access.ts` separate from boarding coordinates. A walk can reach a door before it reaches the underground platform.
 - **Guidance.** Use the same path and metre offsets for the camera, turn prompts, voice and remaining time. Preview works without location permission. During live walking, pause on stale or inaccurate fixes. Clean up geolocation, speech, sensors and wake locks when the corresponding mode ends.
 - **Walking compass.** `client/walk/compass.ts` converts absolute sensor readings to degrees clockwise from north. Phone rotation changes the view and the direction cue only. Preserve the route-facing fallback, the north-up overview and the manual preview toggle. Keep raw readings on the device.
 - **Data quality.** Preserve provider timestamps through unchanged responses. Keep measured, estimated and simulated positions distinguishable. Share server fetches across tabs and remote alerts. Route provider requests through the quota ledger.
@@ -50,9 +50,14 @@ Keep shared calculations in `shared/` and reusable UI in `client/components/`. K
 2. Choose **Waterloo → Fontaine** on **M2**. Check boarding, intermediate stops, arrival and the transition out of the ride. Use a service day covered by the fixture in `tests/network.ts` for deterministic tests.
 3. For an address-to-address journey, set **Arrivée** and check both walking legs. Verify that a missed tram updates the available options without erasing an active walk.
 
+4. With **M2** selected, open **Stations 3D** at **Waterloo**, step toward **Palais** and open the schedule. On **Plan d’accès**, check the entrance pins and the same line’s departures. Test that departures remain available when the Apple map is unavailable.
+
 Use the built-in browser for Codex UI checks. Report which checks used a simulated location or viewport and which ran on a physical device.
 
 ## Data, privacy and releases
+
+- Keep Apple Maps credentials on the server. Use `server/appleMaps.ts` only for the public stop and entrance coordinates from `shared/stationAccess.ts`. Restrict short-lived browser tokens to the app domain and display Apple results only on the isolated Apple map in `client/plans/`. Never store them, pass them to the router or use them as building geometry.
+- Mapbox spending must remain zero. Use the local Earcut and Maki packages only. Do not configure a Mapbox access token, hosted services or billable SDKs. Local building shapes come from OSM and SPW. Confirm the stop sequence against the platform ID before using it as a tie-breaker in web and native train tracking.
 
 - Keep `BMC_API_KEY` server-side in the ignored `.env.local` or private Dokploy environment. Keep keys, tokens, push subscriptions, personal addresses and GPS traces out of logs, fixtures, Git, browser bundles and container images. Use public stations for examples.
 - Preserve `.cache/` and the `mytec-data` volume across restarts. They contain cached schedules, quota history and private push state. `bun run refresh` contacts LETEC and consumes quota. For intentional map regeneration, follow the ordered extraction steps and attribution notes in [README.md](./README.md).

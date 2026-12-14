@@ -18,6 +18,7 @@ import { Badge, DepartureRow, Favorite, Header, Lines, StationPicker } from './C
 import { DateField } from './Calendar'
 import { ChoiceField } from './ChoiceField'
 import { stationOptions } from './Planner'
+import { PlansButton } from './PlansButton'
 
 export function Stations({
   tt,
@@ -172,7 +173,10 @@ export function Schedule({
       <div className="schedule-station">
         <div>
           <StationPicker station={station} onClick={onChoose} />
-          <p>{station.city}</p>
+          <p className="station-area">
+            {station.city}
+            <PlansButton station={station} line={line || undefined} />
+          </p>
         </div>
         {mobileMap ? (
           star

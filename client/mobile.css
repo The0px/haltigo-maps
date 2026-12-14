@@ -39,6 +39,17 @@ html[data-phone] {
     min-height: 0;
     margin-bottom: calc(-1 * var(--edge));
   }
+  /* The 3D station card replaces the old stop's dock while browsing a line. */
+  .app:is([data-screen='home'], [data-screen='map']):has(.city-tour) {
+    --edge: var(--safe);
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    .map-stage {
+      margin-bottom: 0;
+    }
+    .sidebar {
+      display: none;
+    }
+  }
   [data-screen='pick'] {
     --edge: 0px;
   }
