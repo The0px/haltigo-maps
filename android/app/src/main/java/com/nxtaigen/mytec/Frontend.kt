@@ -1,0 +1,172 @@
+package com.nxtaigen.mytec
+
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.view.View
+import android.webkit.*
+import android.widget.FrameLayout
+import androidx.core.net.toUri
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+
+private const val ENTRY = "$ORIGIN/android"
+private const val TILES = "tiles.openfreemap.org"
+private const val POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+    "connect-src 'self' https://$TILES; img-src 'self' data: blob: https://$TILES; " +
+    "worker-src 'self' blob:; font-src 'self'; manifest-src 'self'; base-uri 'none'; " +
+    "frame-src 'none'; form-action 'none'; object-src 'none'"
+private val headers = mapOf("X-Content-Type-Options" to "nosniff", "Cache-Control" to "no-store",
+    "Content-Security-Policy" to POLICY, "Referrer-Policy" to "no-referrer")
+private val types = mapOf("js" to "application/javascript", "css" to "text/css",
+    "woff2" to "font/woff2", "woff" to "font/woff", "png" to "image/png", "svg" to "image/svg+xml",
+    "mp3" to "audio/mpeg", "webmanifest" to "application/manifest+json", "webp" to "image/webp", "json" to "application/json")
+private val asset = Regex("/(?:assets/)?[a-zA-Z0-9_-][a-zA-Z0-9_.-]*")
+private val endpoints = setOf("/api/live", "/api/search", "/api/walk")
+
+private fun Uri.secureHost() = if (scheme == "https" && userInfo == null && (port == -1 || port == 443))
+    host?.lowercase() else null
+private fun Uri.mytec() = secureHost() == ORIGIN.removePrefix("https://")
+
+private fun response(type: String, data: InputStream) =
+    WebResourceResponse(type, null, 200, "OK", headers, data)
+private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, null)
+
+// Serve a self-contained, signed UI at the HTTPS origin. Never fall through to
+// the network for HTML, scripts or unknown assets, even on a missing file.
+class Frontend(private val activity: MainActivity, private val parent: FrameLayout) {
+    private var web: WebView? = null
+    private var reply: JavaScriptReplyProxy? = null
+    private var paused = false
+    private val repo = activity.repo
+
+    private fun local(request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url
+        val path = url.encodedPath ?: return missing()
+        if (request.isForMainFrame) {
+            if (url.toString() != ENTRY || request.method != "GET") return missing()
+            return response("text/html", activity.assets.open("web/index.html"))
+        }
+        if (url.secureHost() == TILES && request.method == "GET") return null
+        if (!url.mytec()) return missing()
+        if (path in endpoints) return null
+        if (request.method != "GET") return missing()
+        if (path == "/api/network") {
+            val revision = url.getQueryParameter("published")?.toLongOrNull() ?: 0L
+            val data = repo.scheduleBytes(revision)
+            return response("application/json", ByteArrayInputStream(data))
+        }
+        if (path == "/api/scenery") return response("application/json", activity.assets.open("scenery.json"))
+        if (!asset.matches(path)) return missing()
+        val type = types[path.substringAfterLast('.')] ?: return missing()
+        return response(type, activity.assets.open("web$path"))
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun open() {
+        if (web != null) return
+        val view = WebView(activity)
+        web = view
+        view.setBackgroundColor(android.graphics.Color.WHITE)
+        view.isVerticalScrollBarEnabled = false
+        view.isHorizontalScrollBarEnabled = false
+        view.overScrollMode = View.OVER_SCROLL_NEVER
+        parent.addView(view, FrameLayout.LayoutParams(-1, -1))
+        view.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setGeolocationEnabled(true)
+            setSupportMultipleWindows(false)
+            setSupportZoom(false)
+            builtInZoomControls = false
+            mediaPlaybackRequiresUserGesture = true
+        }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(false)
+            setAcceptThirdPartyCookies(view, false)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(view, "MyTECNative", setOf(ORIGIN)) { sender, message, origin, main, proxy ->
+                if (!main || !origin.mytec() || sender !== web || sender.url != ENTRY || !sender.isShown ||
+                    message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+                val raw = message.data ?: return@addWebMessageListener
+                if (raw.length !in 2..Plan.MAX_MESSAGE) return@addWebMessageListener
+                val command = runCatching { JSONObject(raw) }.getOrNull() ?: return@addWebMessageListener
+                if (command.optString("type") == "ready") {
+                    reply = proxy
+                    activity.publish(true)
+                } else if (reply != null && !paused) activity.handle(command, raw)
+            }
+        } else activity.toast("Actualise Android System WebView pour le suivi écran verrouillé.")
+
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest) = true
+
+            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? =
+                try { local(request) } catch (_: Exception) { missing() }
+
+            override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame && v === web) failed(v)
+            }
+            override fun onReceivedHttpError(v: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                if (request.isForMainFrame && v === web) failed(v)
+            }
+            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (v === web) failed(v)
+                return true
+            }
+        }
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                if (!origin.toUri().mytec() || !view.isShown || view !== web || view.url != ENTRY) {
+                    callback.invoke(origin, false, false)
+                    return
+                }
+                activity.requestLocation {
+                    callback.invoke(origin, it && view.isShown && view === web && view.url == ENTRY, false)
+                }
+            }
+        }
+        view.loadUrl(ENTRY)
+    }
+
+    private fun failed(v: WebView) {
+        if (web !== v) return
+        destroy()
+        activity.showRetry()
+    }
+
+    fun send(message: JSONObject): Boolean {
+        val channel = reply ?: return false
+        if (paused || web?.url != ENTRY || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
+        return runCatching { channel.postMessage(message.toString()) }.isSuccess
+    }
+
+    fun pause() {
+        if (paused) return
+        paused = true
+        web?.onPause()
+        web?.pauseTimers()
+    }
+    fun resume() {
+        if (!paused) return
+        web?.resumeTimers()
+        web?.onResume()
+        paused = false
+    }
+    fun destroy() {
+        reply = null
+        val view = web ?: return
+        resume()
+        web = null
+        parent.removeView(view)
+        view.destroy()
+    }
+}

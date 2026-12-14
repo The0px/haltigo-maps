@@ -80,14 +80,30 @@ class PhoneSensors(private val context: Context, private val changed: () -> Unit
             fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
                 .addOnFailureListener { fallback() }
         }.onFailure { fallback() }
-        sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-            accelerometer = sensors.registerListener(this, it, 50000, 1000000)
-        }
-        enableRecognition()
+        setMotion(context.prefs.getBoolean("sensors", true))
     }
 
-    fun enableRecognition() {
-        if (!active || !context.canDetect() || pending != null) return
+    private fun stopMotion() {
+        ActivityReceiver.active = null
+        sensors.unregisterListener(this)
+        pending?.let { token ->
+            runCatching { activity.removeActivityUpdates(token).addOnCompleteListener { token.cancel() } }
+                .onFailure { token.cancel() }
+        }
+        pending = null
+        accelerometer = false
+        steps = false
+        activityReady = false
+        movement = Movement()
+    }
+
+    fun setMotion(enabled: Boolean) {
+        if (!enabled) { stopMotion(); return }
+        if (!active) return
+        if (!accelerometer) sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+            accelerometer = sensors.registerListener(this, it, 50000, 1000000)
+        }
+        if (!context.canDetect() || pending != null) return
         sensors.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let {
             steps = sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
@@ -104,7 +120,7 @@ class PhoneSensors(private val context: Context, private val changed: () -> Unit
         pending = token
         runCatching {
             activity.requestActivityUpdates(5000, token).addOnSuccessListener {
-                if (active) activityReady = true else runCatching { activity.removeActivityUpdates(token) }
+                if (active && pending == token) activityReady = true else runCatching { activity.removeActivityUpdates(token) }
             }
         }
     }
@@ -171,16 +187,9 @@ class PhoneSensors(private val context: Context, private val changed: () -> Unit
 
     fun close() {
         active = false
-        ActivityReceiver.active = null
-        sensors.unregisterListener(this)
+        stopMotion()
         runCatching { fused.removeLocationUpdates(callback) }
         runCatching { system.removeUpdates(this) }
-        pending?.let { token ->
-            runCatching { activity.removeActivityUpdates(token).addOnCompleteListener { token.cancel() } }
-                .onFailure { token.cancel() }
-        }
-        pending = null
         fix = null
-        movement = Movement()
     }
 }

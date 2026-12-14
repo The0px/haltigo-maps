@@ -27,6 +27,7 @@ import type { RouteState } from '../routing'
 import { recentRides, requiresPreview, type Ride, stepText } from '../../shared/journey'
 import { ChoiceField } from './ChoiceField'
 import { VoiceTrial } from './RunPanel'
+import { AndroidResume } from './AndroidControls'
 import { androidAvailable, AndroidJourney } from './AndroidJourney'
 import { MarginPicker } from './Preferences'
 import { Badge, DepartureRow, Header } from './Common'
@@ -419,6 +420,7 @@ export function JourneyPanel(props: Props) {
         }
       />
       <div className="content-scroll journey-body" ref={content}>
+        <AndroidResume />
         {walking && (
           <div className="directions-now">
             <WalkingGuide {...{ state, now, gpsError }} />

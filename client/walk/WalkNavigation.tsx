@@ -48,6 +48,7 @@ type Props = {
   pace: WalkingPace
   keepAwake: boolean
   autoCompass: boolean
+  nativeVoice?: { enabled: boolean; toggle: () => void }
   reduced: boolean
   start: () => void
   close: (keepTracking: boolean) => void
@@ -63,6 +64,7 @@ export function WalkNavigation({
   pace,
   keepAwake,
   autoCompass,
+  nativeVoice,
   reduced,
   start,
   close,
@@ -81,7 +83,9 @@ export function WalkNavigation({
   const position = Math.min(total, measured ?? player.position)
   const cue = walkCue(course, position, to)
   const done = ready && cue.done
-  const voice = useWalkVoice(course, cue, ready)
+  // The Android foreground service already reads live turn prompts, even with the screen locked.
+  const previewVoice = useWalkVoice(course, cue, ready && !nativeVoice)
+  const voice = nativeVoice ? { ...nativeVoice, available: true, error: undefined } : previewVoice
   const compass = useWalkCompass(live, autoCompass, ready, reduced)
   const [turned, turn] = useState(false)
   const [display, setDisplay] = useState<'street' | 'overview' | 'follow'>('street')

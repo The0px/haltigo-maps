@@ -34,4 +34,8 @@ const geometry = {
 }
 // AAPT strips .gz from asset names. Let the APK compress both JSON files itself.
 await Bun.write(join(output, 'metro.json'), raw)
+await Bun.write(
+  join(output, 'scenery.json'),
+  Bun.gunzipSync(await Bun.file('data/scenery.json.gz').bytes()),
+)
 await Bun.write(join(output, 'geometry.json'), JSON.stringify(geometry))

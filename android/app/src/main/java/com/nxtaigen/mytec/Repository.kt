@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.AtomicFile
-import android.webkit.CookieManager
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -20,7 +19,6 @@ import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
 const val ORIGIN = "https://mytec.nxtaigen.com"
-const val ACCESS_HOST = "nxtaigen.cloudflareaccess.com"
 
 class MyTec : Application() {
     val repository by lazy { Repository(this) }
@@ -28,25 +26,18 @@ class MyTec : Application() {
 val Context.repo: Repository get() = (applicationContext as MyTec).repository
 val Context.prefs get() = getSharedPreferences("preferences", Context.MODE_PRIVATE)
 
-enum class Connection { LOCAL, CONNECTING, ACCESS, OFFLINE, ONLINE, LIMITED }
+enum class Connection { LOCAL, CONNECTING, OFFLINE, ONLINE, LIMITED }
 
-private class LoginRequired : IOException()
-
-private fun readPrivate(path: String, limit: Int): ByteArray {
+private fun readPublic(path: String, limit: Int): ByteArray {
     require(path.startsWith("/") && !path.startsWith("//"))
     val url = ORIGIN + path
-    val session = CookieManager.getInstance().getCookie(url)
-        ?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("CF_Authorization=") }
-        ?: throw LoginRequired()
     val connection = URL(url).openConnection() as HttpsURLConnection
     try {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 6500
         connection.readTimeout = 8000
         connection.useCaches = false
-        connection.setRequestProperty("Cookie", session)
         connection.setRequestProperty("Accept", "application/json")
-        if (connection.responseCode in 300..399 || connection.responseCode in listOf(401, 403)) throw LoginRequired()
         if (connection.responseCode != 200 || connection.contentType?.startsWith("application/json") != true) throw IOException()
         return connection.inputStream.use { input ->
             val output = ByteArrayOutputStream()
@@ -95,26 +86,56 @@ class Repository(private val app: Application) {
     private fun emit() = listeners.toList().forEach { it() }
 
     private fun localJson(name: String) = app.assets.open(name).bufferedReader().use { JSONObject(it.readText()) }
+    @Synchronized private fun localSchedule(): Timetable {
+        cachedSchedule?.let { return it }
+        val bundled = app.assets.open("metro.json").use { it.readBytes() }
+        val raw = JSONObject(bundled.toString(Charsets.UTF_8))
+        val cached = runCatching {
+            val bytes = GZIPInputStream(cache.openRead()).use { it.readBytes() }
+            val json = JSONObject(bytes.toString(Charsets.UTF_8))
+            if (json.getLong("published") > raw.getLong("published"))
+                Timetable(json, geom).also { networkBytes = bytes }
+            else null
+        }.getOrNull()
+        val data = cached ?: Timetable(raw, geom).also { networkBytes = bundled }
+        cachedSchedule = data
+        return data
+    }
+
     private fun load() {
         worker.execute {
-            val result = runCatching {
-                val bundled = localJson("metro.json")
-                val cached = runCatching {
-                    val raw = GZIPInputStream(cache.openRead()).bufferedReader().use { JSONObject(it.readText()) }
-                    if (raw.getLong("published") > bundled.getLong("published")) Timetable(raw, geom) else null
-                }.getOrNull()
-                cached ?: Timetable(bundled, geom)
-            }
+            val result = runCatching { localSchedule() }
             main.post {
-                timetable = result.getOrNull()
-                loadingError = result.isFailure
+                if ((result.getOrNull()?.published ?: 0L) >= (timetable?.published ?: 0L)) timetable = result.getOrNull()
+                loadingError = timetable == null
                 emit()
             }
         }
     }
 
-    private fun network(revision: Long): Timetable {
-        val bytes = readPrivate("/api/network", 12_000_000)
+    @Volatile private var networkBytes: ByteArray? = null
+    @Volatile private var cachedSchedule: Timetable? = null
+
+    // Called on the WebView I/O thread. The first draw never waits on the radio.
+    // Once the live feed advertises a newer revision both clients use one copy.
+    fun scheduleBytes(published: Long): ByteArray {
+        if (networkBytes == null) runCatching { localSchedule() }
+        if (published > (cachedSchedule?.published ?: 0L)) {
+            val result = network(published)
+            main.post {
+                if (result.published > (timetable?.published ?: 0L)) {
+                    timetable = result
+                    loadingError = false
+                    emit()
+                }
+            }
+        }
+        return networkBytes ?: app.assets.open("metro.json").use { it.readBytes() }
+    }
+
+    @Synchronized private fun network(revision: Long): Timetable {
+        cachedSchedule?.takeIf { it.published >= revision }?.let { return it }
+        val bytes = readPublic("/api/network", 12_000_000)
         val result = Timetable(JSONObject(bytes.toString(Charsets.UTF_8)), geom)
         require(result.published >= revision)
         val stream = cache.startWrite()
@@ -127,6 +148,8 @@ class Repository(private val app: Application) {
             cache.failWrite(stream)
             throw e
         }
+        networkBytes = bytes
+        cachedSchedule = result
         return result
     }
 
@@ -139,7 +162,7 @@ class Repository(private val app: Application) {
         val publication = timetable?.published ?: 0L
         worker.execute {
             try {
-                val json = JSONObject(readPrivate(path, 8_000_000).toString(Charsets.UTF_8))
+                val json = JSONObject(readPublic(path, 8_000_000).toString(Charsets.UTF_8))
                 val snapshot = if (json.has("vehicles")) Live(json) else null
                 val published = json.getLong("published")
                 val next = json.optLong("nextPollMs", 20000L).coerceIn(5000L, 60000L)
@@ -163,8 +186,8 @@ class Repository(private val app: Application) {
             } catch (e: Exception) {
                 main.post {
                     inFlight = false
-                    connection = if (e is LoginRequired) Connection.ACCESS else Connection.OFFLINE
-                    due = SystemClock.elapsedRealtime() + if (e is LoginRequired) 60000L else 20000L
+                    connection = Connection.OFFLINE
+                    due = SystemClock.elapsedRealtime() + 20000L
                     revision = ""
                     emit()
                 }
@@ -172,15 +195,25 @@ class Repository(private val app: Application) {
         }
     }
 
-    fun checking() {
+    fun checkVersion(force: Boolean) {
+        if (checking || (!force && now() - prefs.getLong("checked", 0) in 0..21600L)) return
         checking = true
         checkMessage = null
         emit()
+        worker.execute {
+            val candidate = runCatching {
+                val json = JSONObject(readPublic("/api/android", 1024).toString(Charsets.UTF_8))
+                val version = json.getString("version")
+                Update.fromUrl(Update.RELEASES + "/tag/android-v" + version)
+                    ?.takeIf { it.version == version && it.code == json.getInt("code") }
+            }.getOrNull()
+            main.post { checked(candidate) }
+        }
     }
 
-    fun checked(value: Update?) {
+    private fun checked(value: Update?) {
         checking = false
-        if (value != null) {
+        if (value != null && value.code >= (latest?.code ?: 0)) {
             latest = value
             prefs.edit {
                 putInt("code", value.code)
@@ -189,8 +222,8 @@ class Repository(private val app: Application) {
             }
         }
         checkMessage = when {
-            value == null -> "Version privée inaccessible. Vérifie ta connexion GitHub dans Carte 3D ou ouvre GitHub."
-            available != null -> "Version ${value.version} disponible sur GitHub."
+            value == null -> "Vérification indisponible. Réessaie quand tu seras connecté à Internet."
+            available != null -> "Version ${available?.version} disponible sur GitHub."
             else -> "Tu utilises la dernière version."
         }
         emit()

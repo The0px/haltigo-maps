@@ -9,7 +9,7 @@ data class Frame(
     val progress: Int, val markers: List<Int> = emptyList(), val ride: Ride? = null,
     val index: Int? = null, val current: Int? = null, val action: String? = null,
     val warning: String? = null, val tunnel: Boolean = false, val short: String? = null,
-    val destinationTime: Long? = eta, val deadline: Long? = null
+    val destinationTime: Long? = eta, val deadline: Long? = null, val away: Boolean = false
 ) {
     val liveText get() = listOfNotNull(detail, source.label).joinToString(" · ")
     val late get() = deadline != null && destinationTime != null && destinationTime > deadline
@@ -206,7 +206,7 @@ class Navigation(plan: Plan, val started: Long) {
             source, timing.depart(r.from), 0, ride = r, index = r.from,
             current = if (here) r.from else null, action = if (timing.disrupted) null else "Je suis à bord",
             warning = when {
-                timing.disrupted -> "Choisis une autre rame dans Trajet."
+                timing.disrupted -> "Choisis une autre rame dans ton itinéraire."
                 departed -> "La rame semble déjà partie. Vérifie ton départ."
                 !here -> "Rejoins la station. Le suivi à bord reste disponible manuellement."
                 else -> null
@@ -263,7 +263,7 @@ class Navigation(plan: Plan, val started: Long) {
         return Frame(stage, title, detail, p.source, p.eta, progress, markers, r, p.previous, current,
             action = if (stage == Stage.ALIGHT) leaving else null,
             warning = if (t.disrupted) "Service perturbé. Vérifie les annonces dans la rame." else null,
-            tunnel = p.tunnel, short = if (atDestination) r.line else minutes(p.eta - at))
+            tunnel = p.tunnel, away = p.away, short = if (atDestination) r.line else minutes(p.eta - at))
     }
 
     private fun done() = Frame(Stage.DONE, "Tu es arrivé", "Fin du guidage", Source.USER, null, 1000)

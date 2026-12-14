@@ -35,6 +35,22 @@ class JourneyTest {
         return Live(JSONObject().put("updates", JSONObject().put("timestamp", at).put("items", JSONArray().put(u))))
     }
 
+    @Test fun lockedScreenStatePreservesTheCurrentPlatformAndFixTime() {
+        val n = Navigation(Plan(listOf(ride)), t)
+        n.correct(ride.from + 1, t)
+        val frame = n.tick(t)
+        val fix = gps(ride.from + 1)
+        val value = frame.toWeb(fix, "GPS", fix.time)
+        assertEquals("RIDE", value.getString("stage"))
+        assertEquals(ride.key, value.getJSONObject("ride").getString("key"))
+        assertEquals(ride.from + 1, value.getInt("current"))
+        assertEquals(fix.time, value.getLong("measured"))
+        assertEquals(fix.point.lon, value.getJSONObject("fix").getJSONArray("coord").getDouble(0), 0.00001)
+        assertFalse(value.has("before"))
+        assertFalse(value.has("after"))
+        assertFalse(frame.toWeb(null, "", null).has("fix"))
+    }
+
     @Test fun serviceDayIncludesSummerTimeChange() {
         val spring = LocalDate.parse("2026-03-29")
         assertEquals("12:00", clock(serviceStart(spring) + 43200))

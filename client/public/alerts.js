@@ -1,7 +1,7 @@
 self.addEventListener('install', (event) => event.waitUntil(self.skipWaiting()))
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 
-// Keep all private content behind Access. Only this generic offline screen is local.
+// Keep addresses, journeys and live responses out of the web cache.
 self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.mode !== 'navigate' || new URL(request.url).pathname !== '/') return
@@ -25,7 +25,7 @@ self.addEventListener('fetch', (event) => {
 })
 
 // The encrypted push contains the complete message. No open tab, GPS reading or
-// authenticated API call is needed when Android wakes this worker.
+// API call is needed when Android wakes this worker.
 self.addEventListener('push', (event) => {
   let payload
   try {

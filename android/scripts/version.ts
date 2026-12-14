@@ -1,17 +1,9 @@
 import { appendFile, writeFile } from 'node:fs/promises'
 import baseline from '../version.json'
+import { androidVersion } from '../../shared/androidVersion'
+export { androidVersion } from '../../shared/androidVersion'
 
 export type Release = { tag: string; sha: string; draft?: boolean; preview?: boolean }
-
-// This encoding leaves room for 1,000 patch and 1,000 minor versions per major.
-export function androidVersion(version: string) {
-  if (!/^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(version))
-    throw Error('Expected a numeric major.minor.patch version')
-  const [major, minor, patch] = version.split('.').map(Number)
-  const code = major * 1000000 + minor * 1000 + patch
-  if (code <= 0 || code > 2100000000) throw Error('Android versionCode is outside the installable range')
-  return { version, code }
-}
 
 export function nextRelease(releases: Release[], sha: string, requested = '') {
   const minimum = androidVersion(baseline.version)

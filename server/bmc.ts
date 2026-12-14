@@ -58,7 +58,7 @@ export function tecClient(
 const key = Bun.env.BMC_API_KEY?.trim()
 let quota: TecQuota | undefined
 export const tec = tecClient(() => {
-  const scope = !key ? 'anonymous' : Bun.env.MYTEC_MODE === 'access' ? 'vps' : 'local'
+  const scope = !key ? 'anonymous' : Bun.env.MYTEC_MODE === 'public' ? 'vps' : 'local'
   return (quota ??= new TecQuota(
     resolve(import.meta.dir, '../.cache/', key ? 'tec.sqlite' : 'tec-anonymous.sqlite'),
     scope,

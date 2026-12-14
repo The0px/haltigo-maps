@@ -1,53 +1,29 @@
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
-
 type Environment = Record<string, string | undefined>
 
-export function accessPolicy(env: Environment, dev = false, verificationKey?: JWTVerifyGetKey) {
-  const local = dev || !env.MYTEC_MODE || env.MYTEC_MODE === 'local'
-  if (local) {
+export function accessPolicy(env: Environment, dev = false) {
+  if (dev || !env.MYTEC_MODE || env.MYTEC_MODE === 'local') {
     return {
       hostname: '127.0.0.1',
       publicOrigin: undefined,
-      allows(_req: Request, url: URL) {
+      allows(url: URL) {
         return ['127.0.0.1', 'localhost'].includes(url.hostname)
       },
     }
   }
 
   const hostname = env.MYTEC_HOST?.trim().toLowerCase()
-  const team = env.CF_ACCESS_TEAM_DOMAIN?.trim().toLowerCase()
-  const audience = env.CF_ACCESS_AUD?.trim()
   if (
-    env.MYTEC_MODE !== 'access' ||
+    env.MYTEC_MODE !== 'public' ||
     !hostname ||
-    !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(hostname) ||
-    !team ||
-    !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(team) ||
-    !audience ||
-    !/^[a-f0-9]{64}$/i.test(audience)
+    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname)
   ) {
-    throw new Error('Configuration Cloudflare Access absente ou invalide.')
+    throw new Error('Domaine public MyTEC absent ou invalide.')
   }
-  const issuer = 'https://' + team
-  const keys = verificationKey ?? createRemoteJWKSet(new URL('/cdn-cgi/access/certs', issuer))
   return {
     hostname: '0.0.0.0',
     publicOrigin: 'https://' + hostname,
-    async allows(req: Request, url: URL) {
-      if (url.hostname !== hostname) return false
-      const token = req.headers.get('cf-access-jwt-assertion')
-      if (!token) return false
-      try {
-        await jwtVerify(token, keys, {
-          issuer,
-          audience,
-          algorithms: ['RS256'],
-          requiredClaims: ['exp'],
-        })
-        return true
-      } catch {
-        return false
-      }
+    allows(url: URL) {
+      return url.hostname === hostname
     },
   }
 }
@@ -58,4 +34,27 @@ export function acceptsOrigin(req: Request, origin: string, dev: boolean) {
     req.headers.get('sec-fetch-site') !== 'cross-site' &&
     (!source || source === origin || (dev && /^http:\/\/(127\.0\.0\.1|localhost):5173$/.test(source)))
   )
+}
+
+// Keep a bounded, short-lived budget for expensive requests. Live data is shared
+// across clients and already has a separate provider quota.
+export class RequestBudget {
+  private buckets = new Map<string, number>()
+  private minute = -1
+
+  allows(path: string, address: string, now = Date.now()) {
+    const limit =
+      path === '/api/walk' ? 120 : path === '/api/search' ? 45 : path === '/api/push' ? 30 : 0
+    if (!limit) return true
+    const minute = Math.floor(now / 60000)
+    if (minute !== this.minute) {
+      this.minute = minute
+      this.buckets.clear()
+    }
+    const key = path + ':' + address
+    const used = this.buckets.get(key) ?? 0
+    if (used >= limit || (!used && this.buckets.size >= 4096)) return false
+    this.buckets.set(key, used + 1)
+    return true
+  }
 }

@@ -26,7 +26,7 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
 COPY --from=build /app/shared ./shared
 COPY --from=build /app/data ./data
-ENV NODE_ENV=production MYTEC_MODE=access PORT=4173
+ENV NODE_ENV=production MYTEC_MODE=public PORT=4173
 USER bun
 EXPOSE 4173
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["bun", "-e", "const r = await fetch('http://127.0.0.1:4173/_health'); process.exit(r.status === 204 ? 0 : 1)"]

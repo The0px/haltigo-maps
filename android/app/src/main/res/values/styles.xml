@@ -1,6 +1,5 @@
 <resources>
     <color name="launcher_bg">#FFCE28</color>
-    <string name="signin">Connexion sécurisée · %1$s</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#006957</item>

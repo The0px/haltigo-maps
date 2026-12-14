@@ -1,32 +1,10 @@
 import { describe, expect, test, spyOn } from 'bun:test'
 import { api } from '../client/data'
-import { generateKeyPair, SignJWT } from 'jose'
-import { acceptsOrigin, accessPolicy } from '../server/access'
+import { acceptsOrigin, accessPolicy, RequestBudget } from '../server/access'
 
-const config = {
-  MYTEC_MODE: 'access',
-  MYTEC_HOST: 'mytec.example.org',
-  CF_ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
-  CF_ACCESS_AUD: 'ab'.repeat(32),
-}
+const config = { MYTEC_MODE: 'public', MYTEC_HOST: 'mytec.example.org' }
 const origin = 'https://' + config.MYTEC_HOST
-const url = new URL('/api/live', origin)
-const { privateKey, publicKey } = await generateKeyPair('RS256')
-const hosted = accessPolicy(config, false, async () => publicKey)
-const now = Math.floor(Date.now() / 1000)
-const claims = {
-  iss: 'https://' + config.CF_ACCESS_TEAM_DOMAIN,
-  aud: config.CF_ACCESS_AUD,
-  exp: now + 300,
-}
-
-function token(payload: Partial<typeof claims> = {}, key = privateKey) {
-  return new SignJWT({ ...claims, ...payload }).setProtectedHeader({ alg: 'RS256' }).sign(key)
-}
-function allowed(jwt: string, target = url) {
-  const request = new Request(target, { headers: { 'cf-access-jwt-assertion': jwt } })
-  return hosted.allows(request, target)
-}
+const hosted = accessPolicy(config)
 
 describe('Accès à MyTEC', () => {
   test('le Mac reste accessible uniquement en local', () => {
@@ -34,68 +12,55 @@ describe('Accès à MyTEC', () => {
     expect(local.hostname).toBe('127.0.0.1')
     for (const host of ['127.0.0.1', 'localhost', 'mytec.example.org', '127.0.0.1.example.org']) {
       const target = new URL('http://' + host + ':4173/')
-      expect(local.allows(new Request(target), target)).toBe(['127.0.0.1', 'localhost'].includes(host))
+      expect(local.allows(target)).toBe(['127.0.0.1', 'localhost'].includes(host))
     }
     expect(accessPolicy(config, true).hostname).toBe('127.0.0.1')
   })
 
   test('le mode hébergé refuse de démarrer sans configuration valide', () => {
     for (const invalid of [
-      { MYTEC_MODE: 'public' },
+      { MYTEC_MODE: 'invalid' },
       { MYTEC_HOST: '' },
       { MYTEC_HOST: 'https://mytec.example.org' },
-      { CF_ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com.attacker.test' },
-      { CF_ACCESS_TEAM_DOMAIN: '' },
-      { CF_ACCESS_AUD: '' },
-      { CF_ACCESS_AUD: 'wrong' },
+      { MYTEC_HOST: '*.example.org' },
+      { MYTEC_HOST: 'mytec.example.org/path' },
     ])
-      expect(() => accessPolicy({ ...config, ...invalid })).toThrow('Cloudflare Access')
+      expect(() => accessPolicy({ ...config, ...invalid })).toThrow('Domaine public')
     expect(hosted.hostname).toBe('0.0.0.0')
     expect(hosted.publicOrigin).toBe(origin)
   })
 
-  test('le serveur vérifie la signature, le domaine, la date et l’application', async () => {
-    const valid = await token()
-    expect(await allowed(valid)).toBe(true)
-    expect(await allowed(valid, new URL('https://other.example.org/'))).toBe(false)
-    expect(await allowed(await token({ aud: 'cd'.repeat(32) }))).toBe(false)
-    expect(await allowed(await token({ iss: 'https://other.cloudflareaccess.com' }))).toBe(false)
-    expect(await allowed(await token({ exp: now - 1 }))).toBe(false)
-    expect(await allowed(await token({ exp: undefined }))).toBe(false)
-    const other = await generateKeyPair('RS256')
-    expect(await allowed(await token({}, other.privateKey))).toBe(false)
-  })
-
-  test('les en-têtes seuls ne donnent accès ni à la carte ni aux données', async () => {
+  test('le domaine public accepte la carte et les API sans en-tête ou cookie', () => {
     for (const path of [
       '/',
-      '/assets/map.js',
-      '/api/network',
       '/api/live',
+      '/api/network',
       '/api/walk',
       '/api/push',
-      '/api/push/key',
+      '/api/android',
       '/api/scenery',
-      '/alerts.js',
-      '/manifest.webmanifest',
+      '/assets/app.js',
     ]) {
-      const target = new URL(path, origin)
-      const request = new Request(target, {
-        headers: {
-          'cf-access-authenticated-user-email': 'user@example.org',
-          'x-forwarded-host': config.MYTEC_HOST,
-        },
-      })
-      expect(await hosted.allows(request, target)).toBe(false)
-      expect(await allowed('incorrect', target)).toBe(false)
+      expect(hosted.allows(new URL(path, origin))).toBe(true)
+      expect(hosted.allows(new URL(path, origin + '.example.net'))).toBe(false)
     }
   })
 
-  test('le navigateur distingue une session expirée d’une indisponibilité', async () => {
+  test('limite les appels coûteux sans interrompre le direct ou un autre appareil', () => {
+    const budget = new RequestBudget()
+    for (let i = 0; i < 45; i++) expect(budget.allows('/api/search', 'a', 0)).toBe(true)
+    expect(budget.allows('/api/search', 'a', 59999)).toBe(false)
+    expect(budget.allows('/api/walk', 'a', 59999)).toBe(true)
+    expect(budget.allows('/api/search', 'b', 59999)).toBe(true)
+    expect(budget.allows('/api/live', 'a', 59999)).toBe(true)
+    expect(budget.allows('/api/search', 'a', 60000)).toBe(true)
+  })
+
+  test('un incident réseau ne propose jamais une connexion au compte', async () => {
     const fetcher = spyOn(globalThis, 'fetch')
     try {
       fetcher.mockResolvedValueOnce(new Response(null, { status: 403 }))
-      await expect(api('live')).rejects.toThrow('Reconnecte-toi')
+      await expect(api('live')).rejects.toThrow('momentanément indisponible')
       expect(fetcher.mock.calls[0][1]?.redirect).toBe('manual')
       fetcher.mockResolvedValueOnce(new Response('<html>Erreur</html>', { status: 502 }))
       await expect(api('network')).rejects.toThrow('momentanément indisponible')

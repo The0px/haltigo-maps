@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Fix, Notice } from '../shared/tracking'
 import { distance } from '../shared/geo'
 import type { Coord, Place } from '../shared/types'
+import { android, isAndroid } from './android'
 import { nowSeconds } from '../shared/time'
 
 function fixFor(p: GeolocationPosition): Fix {
@@ -120,6 +121,13 @@ export function useReroute(
 export function useWakeLock(active: boolean) {
   const [locked, setLocked] = useState(false)
   useEffect(() => {
+    if (active && isAndroid()) {
+      setLocked(android({ type: 'wake', enabled: true }))
+      return () => {
+        android({ type: 'wake', enabled: false })
+        setLocked(false)
+      }
+    }
     if (!active || !navigator.wakeLock) return
     let token: WakeLockSentinel | undefined
     let live = true

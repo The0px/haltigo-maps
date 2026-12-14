@@ -3,8 +3,6 @@ import { Timetable } from '../shared/metro'
 import type { Live, LiveReply, Network, Polling } from '../shared/types'
 import { nowSeconds } from '../shared/time'
 
-const session = new EventTarget()
-
 export async function api<T>(
   name: string,
   body?: unknown,
@@ -22,10 +20,6 @@ export async function api<T>(
     if (err.name === 'AbortError') throw err
     throw new Error('Connexion indisponible. Réessaie dans un instant.')
   })
-  if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
-    session.dispatchEvent(new Event('expired'))
-    throw new Error('Reconnecte-toi pour actualiser les données.')
-  }
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Le service est momentanément indisponible.')
   const value = await response.json()
@@ -88,26 +82,27 @@ export function useNetwork(now: number) {
   const [net, setNet] = useState<Network>()
   const [error, setError] = useState('')
   const [offline, setOffline] = useState(false)
-  const [needsLogin, setNeedsLogin] = useState(false)
   const [live, setLive] = useState<Live>()
   const [polling, setPolling] = useState<Polling>()
   const [attempt, retry] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     let stamp = 0
+    let published = 0
     let loading = false
-    function expired() {
-      setNeedsLogin(true)
-      setOffline(true)
-    }
-    session.addEventListener('expired', expired)
     async function load() {
       if (loading) return
       loading = true
       try {
-        const network = await api<Network>('network', undefined, controller.signal)
+        const wanted = published
+        const network = await api<Network>(
+          wanted ? 'network?published=' + wanted : 'network',
+          undefined,
+          controller.signal,
+        )
         stamp = network.published
         setNet(network)
+        if (published > stamp && published > wanted) window.setTimeout(load, 0)
         setError('')
       } catch {
         if (!controller.signal.aborted && !stamp) setError('Impossible de charger les horaires.')
@@ -118,8 +113,8 @@ export function useNetwork(now: number) {
     void load()
     watchLive(
       (data) => {
-        if (stamp && data.published > stamp) void load()
-        setNeedsLogin(false)
+        published = Math.max(published, data.published)
+        if (published > stamp) void load()
         if ('vehicles' in data) setLive(data)
         setPolling(data.polling)
         setOffline(false)
@@ -128,13 +123,12 @@ export function useNetwork(now: number) {
       controller.signal,
     )
     return () => {
-      session.removeEventListener('expired', expired)
       controller.abort()
     }
   }, [attempt])
   const minute = Math.floor(now / 30)
   const timetable = useMemo(() => (net ? new Timetable(net, live, now) : undefined), [net, live, minute])
-  return { timetable, polling, offline, needsLogin, error, retry: () => retry((a) => a + 1) }
+  return { timetable, polling, offline, error, retry: () => retry((a) => a + 1) }
 }
 export function readStored<T>(key: string, initial: T): T {
   try {

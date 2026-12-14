@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { androidProgress, activeRide, isAndroid, type NativeTrip } from '../client/android'
 import { androidAvailable, androidJourney } from '../client/components/AndroidJourney'
 import { stationEntrances, stationReference } from '../client/city/access'
 import { walkingAccess } from '../client/routing'
@@ -49,6 +50,65 @@ describe('transfert local vers Android', () => {
     expect(message.rides).toEqual([])
     expect(message.before.path).toEqual(walk.path)
     expect(message.after).toBeUndefined()
+  })
+})
+
+describe('retour du suivi Android vers la carte', () => {
+  const trip: NativeTrip = {
+    stage: 'RIDE',
+    title: 'M2',
+    detail: 'Prochain arrêt',
+    source: 'TEC',
+    label: 'TEC',
+    progress: 385,
+    index: ride.from.index + 1,
+    current: ride.from.index + 1,
+    measured: morning,
+    diagnostics: '',
+    eta: ride.to.arrival,
+    ride: {
+      trip: ride.run.trip.id,
+      date: ride.run.date,
+      from: ride.from.index,
+      to: ride.to.index,
+      key: ride.run.key,
+      line: ride.run.line,
+    },
+  }
+  test('reprend la même course et le bon quai avec la date réelle du relevé', () => {
+    expect(isAndroid()).toBe(false)
+    expect(activeRide(tt, trip)?.run.key).toBe(ride.run.key)
+    const p = androidProgress(tt, ride, trip)!
+    expect(p.current?.station).toEqual(ride.run.visits[ride.from.index + 1].station)
+    expect(p.next?.index).toBe(ride.from.index + 2)
+    expect(p.offset).toBe(tt.tracks[ride.run.trip.pattern].offsets[ride.from.index + 1])
+    expect(p.measured).toBe(morning)
+    expect(p.observed).toBe(true)
+  })
+  test('aucune estimation, correction ou position hors ligne ne confirme l’arrivée', () => {
+    for (const source of ['USER', 'CLOCK', 'SENSOR', 'STALE'] as const) {
+      const p = androidProgress(tt, ride, { ...trip, stage: 'ALIGHT', source, current: ride.to.index })
+      expect(p?.observed).toBe(false)
+      expect(p?.completed).toBe(true)
+    }
+    const p = androidProgress(tt, ride, { ...trip, current: ride.to.index, away: true })
+    expect(p?.observed).toBe(false)
+    expect(p?.completed).toBe(false)
+    expect(androidProgress(tt, ride, { ...trip, stage: 'WALK' })).toBeUndefined()
+    const other = { ...trip, ride: { ...trip.ride!, key: 'missing' } }
+    expect(activeRide(tt, other)).toBeUndefined()
+    expect(androidProgress(tt, ride, other)).toBeUndefined()
+  })
+  test('la marche envoie le choix des capteurs et les alertes, sans les données capteur', () => {
+    const payload = JSON.parse(
+      androidJourney(
+        { before: walk, rides: [ride] },
+        { aboard: false, voice: true, sensors: false, stops: false },
+      ),
+    )
+    expect(payload).toMatchObject({ aboard: false, voice: true, sensors: false, stops: false })
+    expect(payload.fix).toBeUndefined()
+    expect(payload.before.streets).toBeUndefined()
   })
 })
 

@@ -50,11 +50,17 @@ if (allowed.some((p) => !requested.includes(p)) || requested.some((p) => !allowe
 const files = run('unzip', '-Z1', apk).toString().trim().split('\n')
 if (files.some((f) => /(^|\/)\.env|\.p12$|\.keystore$|password$|\.jks$|\.pem$/i.test(f)))
   throw Error('Unexpected private file')
-for (const name of ['metro.json', 'geometry.json']) {
+for (const name of ['metro.json', 'geometry.json', 'scenery.json']) {
   const packed = run('unzip', '-p', apk, 'assets/' + name)
   if (digest(packed) !== digest(await Bun.file('android/app/build/timetable/' + name).bytes()))
     throw Error('Stale or transformed timetable asset')
   JSON.parse(packed.toString())
+}
+const html = run('unzip', '-p', apk, 'assets/web/index.html')
+if (digest(html) !== digest(await Bun.file('android/app/build/frontend/web/index.html').bytes()))
+  throw Error('Android and web entry points differ')
+for (const [, asset] of html.toString().matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
+  if (!files.includes('assets/web' + asset)) throw Error('Missing frontend asset')
 }
 const output = '.cache/android-release'
 const file = 'MyTEC-' + release.version + '.apk'

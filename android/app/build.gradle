@@ -59,14 +59,26 @@ def generated = layout.buildDirectory.dir('timetable').get().asFile
 def copyNetwork = tasks.register('copyNetwork', Exec) {
     workingDir repository
     inputs.files(new File(repository, 'data/metro.json.gz'),
-        new File(repository, 'data/rails.json'), rootProject.file('scripts/assets.ts'),
+        new File(repository, 'data/rails.json'), new File(repository, 'data/scenery.json.gz'),
+        rootProject.file('scripts/assets.ts'),
         new File(repository, 'client/map/railNetwork.ts'), new File(repository, 'client/city/access.ts'),
         new File(repository, 'client/city/space.ts'), fileTree(new File(repository, 'shared')))
     outputs.dir generated
     commandLine 'bun', 'android/scripts/assets.ts', generated
 }
-android.sourceSets.main.assets.srcDir(generated)
-tasks.named('preBuild').configure { dependsOn(copyNetwork) }
+// Package the very same Vite entry point and lazy chunks as the mobile site.
+// A clean Android-only build must not depend on a pre-existing dist folder.
+def webAssets = layout.buildDirectory.dir('frontend').get().asFile
+def buildWeb = tasks.register('buildWeb', Exec) {
+    workingDir repository
+    inputs.files(fileTree(new File(repository, 'client')), fileTree(new File(repository, 'shared')),
+        fileTree(new File(repository, 'data')) { include '*.json' },
+        new File(repository, 'vite.config.ts'), new File(repository, 'package.json'), new File(repository, 'bun.lock'))
+    outputs.dir new File(webAssets, 'web')
+    commandLine 'bun', 'run', 'build', '--outDir', new File(webAssets, 'web').absolutePath
+}
+android.sourceSets.main.assets.srcDirs(generated, webAssets)
+tasks.named('preBuild').configure { dependsOn(copyNetwork, buildWeb) }
 tasks.withType(Test).configureEach { systemProperty 'assets', generated.absolutePath }
 
 dependencies {

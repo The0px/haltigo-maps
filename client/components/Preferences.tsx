@@ -38,6 +38,8 @@ import type { SensorControl } from '../rideSensors'
 import { sendTest, subscription, supportsPush, type PushState } from '../push'
 import { testDelay } from '../../shared/notifications'
 import { InstallButton } from './Install'
+import { isAndroid } from '../android'
+import { AndroidPermissions, AndroidVersion } from './AndroidControls'
 import { Lines } from './Common'
 import { useSlide } from '../motion'
 import { useVoice, voiceAvailable } from '../voice'
@@ -96,6 +98,7 @@ export function MarginPicker({ margin, setMargin }: { margin: number; setMargin:
 }
 
 export function supportedRideSettings(p: RideSettings): RideSettings {
+  if (isAndroid()) return { ...p, background: false, notifications: false }
   const allowed = p.notifications && 'Notification' in window && Notification.permission === 'granted'
   return {
     alertMode: p.alertMode,
@@ -187,74 +190,80 @@ export function RideControls({
   return (
     <div className="rider-tools">
       <Switch label="Localisation hybride" icon={Smartphone} {...sensors} />
-      <Switch
-        label="Notifications"
-        icon={notifications ? BellRing : Bell}
-        active={notifications}
-        disabled={asking || !canNotify}
-        toggle={toggleNotifications}
-        detail={
-          !canNotify
-            ? 'Indisponibles sur ce navigateur'
-            : asking
-              ? 'En attente de ton autorisation…'
-              : !notifications
-                ? canPush
-                  ? 'Pendant le trajet, même écran verrouillé.'
-                  : 'Pendant que la page reste ouverte.'
-                : undefined
-        }
-      />
-      {notifications && canPush && (
+      {isAndroid() ? (
+        <AndroidPermissions />
+      ) : (
         <>
           <Switch
-            label="Écran verrouillé"
-            active={background}
-            icon={LockKeyhole}
-            disabled={asking}
-            toggle={() => (background ? change({ background: false }) : void enableBackground())}
+            label="Notifications"
+            icon={notifications ? BellRing : Bell}
+            active={notifications}
+            disabled={asking || !canNotify}
+            toggle={toggleNotifications}
             detail={
-              background
-                ? 'Suivi par le serveur. Les passages sans signal TEC sont indiqués comme estimés.'
-                : 'Active les alertes quand MyTEC est en veille.'
+              !canNotify
+                ? 'Indisponibles sur ce navigateur'
+                : asking
+                  ? 'En attente de ton autorisation…'
+                  : !notifications
+                    ? canPush
+                      ? 'Pendant le trajet, même écran verrouillé.'
+                      : 'Pendant que la page reste ouverte.'
+                    : undefined
             }
           />
-          {background && (
-            <div className="push-test">
-              {pushState === 'failed' || pushState === 'ended' ? (
-                <button className="soft-btn" onClick={retry} type="button">
-                  <RotateCcw size={16} />
-                  Relancer les alertes
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="soft-btn"
-                  onClick={testLock}
-                  disabled={test === 'pending' || test === 'scheduled'}
-                >
-                  <Send size={16} />
-                  {test === 'pending'
-                    ? 'Préparation…'
-                    : test === 'scheduled'
-                      ? 'Essai programmé'
-                      : 'Tester écran verrouillé'}
-                </button>
-              )}
-              <p role="status">
-                {test === 'scheduled'
-                  ? 'Verrouille ton écran maintenant. Une notification est prévue dans environ ' +
-                    testDelay +
-                    ' secondes.'
-                  : test === 'sent'
-                    ? 'Rien reçu ? Vérifie les notifications de MyTEC et de Chrome sur l’écran de verrouillage Android.'
-                    : !live
-                      ? 'Le test arrive après ' +
+          {notifications && canPush && (
+            <>
+              <Switch
+                label="Écran verrouillé"
+                active={background}
+                icon={LockKeyhole}
+                disabled={asking}
+                toggle={() => (background ? change({ background: false }) : void enableBackground())}
+                detail={
+                  background
+                    ? 'Suivi par le serveur. Les passages sans signal TEC sont indiqués comme estimés.'
+                    : 'Active les alertes quand MyTEC est en veille.'
+                }
+              />
+              {background && (
+                <div className="push-test">
+                  {pushState === 'failed' || pushState === 'ended' ? (
+                    <button className="soft-btn" onClick={retry} type="button">
+                      <RotateCcw size={16} />
+                      Relancer les alertes
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="soft-btn"
+                      onClick={testLock}
+                      disabled={test === 'pending' || test === 'scheduled'}
+                    >
+                      <Send size={16} />
+                      {test === 'pending'
+                        ? 'Préparation…'
+                        : test === 'scheduled'
+                          ? 'Essai programmé'
+                          : 'Tester écran verrouillé'}
+                    </button>
+                  )}
+                  <p role="status">
+                    {test === 'scheduled'
+                      ? 'Verrouille ton écran maintenant. Une notification est prévue dans environ ' +
                         testDelay +
-                        ' secondes. Pense à enregistrer tes réglages.'
-                      : 'L’essai ne modifie pas ton trajet.'}
-              </p>
-            </div>
+                        ' secondes.'
+                      : test === 'sent'
+                        ? 'Rien reçu ? Vérifie les notifications de MyTEC et de Chrome sur l’écran de verrouillage Android.'
+                        : !live
+                          ? 'Le test arrive après ' +
+                            testDelay +
+                            ' secondes. Pense à enregistrer tes réglages.'
+                          : 'L’essai ne modifie pas ton trajet.'}
+                  </p>
+                </div>
+              )}
+            </>
           )}
         </>
       )}
@@ -297,7 +306,7 @@ export function RideControls({
           </p>
         </div>
       )}
-      {(!live || notifications || voice) && (
+      {(isAndroid() || !live || notifications || voice) && (
         <div className="margin-picker">
           <span>Alertes</span>
           <ChoiceField<AlertMode>
@@ -313,7 +322,7 @@ export function RideControls({
           />
         </div>
       )}
-      {'wakeLock' in navigator && (
+      {(isAndroid() || 'wakeLock' in navigator) && (
         <Switch
           label={awake ? 'Écran maintenu allumé' : 'Garder l’écran allumé'}
           icon={MonitorSmartphone}
@@ -392,7 +401,7 @@ export function PreferencesModal({
       <div className="preference-content" ref={content}>
         {section === 'Trajets' && (
           <>
-            <InstallButton />
+            {isAndroid() ? <AndroidVersion /> : <InstallButton />}
             <div className="preference-block">
               <h3>Ligne par défaut</h3>
               <Lines
@@ -488,8 +497,9 @@ export function PreferencesModal({
         {section === 'À bord' && (
           <>
             <p className="preference-intro">
-              En direct, touche « Suivre à bord » pour lancer tes alertes. Pour les recevoir écran
-              verrouillé, le serveur utilise ta course et les arrêts, sans tes coordonnées GPS.
+              {isAndroid()
+                ? 'Démarre la marche ou le suivi à bord pour continuer écran verrouillé. La détection d’activité et les mesures des capteurs restent sur ce téléphone.'
+                : 'En direct, touche « Suivre à bord » pour lancer tes alertes. Pour les recevoir écran verrouillé, le serveur utilise ta course et les arrêts, sans tes coordonnées GPS.'}
             </p>
             <RideControls
               settings={draft}
@@ -497,8 +507,9 @@ export function PreferencesModal({
               sensors={{
                 active: draft.sensors,
                 toggle: () => change({ sensors: !draft.sensors }),
-                detail:
-                  'En cas de perte du signal, estimer ta progression sur les rails avec les capteurs de mouvement. MyTEC doit rester visible.',
+                detail: isAndroid()
+                  ? 'Estimer ta progression avec les capteurs du téléphone quand le signal faiblit.'
+                  : 'En cas de perte du signal, estimer ta progression sur les rails avec les capteurs de mouvement. MyTEC doit rester visible.',
               }}
             />
           </>
@@ -509,7 +520,9 @@ export function PreferencesModal({
           ? 'Réglages d’origine sélectionnés. Enregistre pour les appliquer.'
           : storageError
             ? 'Stockage indisponible. Ces réglages ne dureront que le temps de cette session.'
-            : 'Tes préférences restent dans ce navigateur.'}
+            : isAndroid()
+              ? 'Tes préférences restent sur ce téléphone.'
+              : 'Tes préférences restent dans ce navigateur.'}
       </p>
     </Modal>
   )

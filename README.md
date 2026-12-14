@@ -1,6 +1,6 @@
 # MyTEC · Métro de Charleroi
 
-Sur ton téléphone ou ton Mac, ouvre [MyTEC](https://mytec.nxtaigen.com/) et connecte-toi avec ton compte GitHub via Cloudflare Access. Une version locale reste disponible sur le Mac à l’adresse [127.0.0.1:4173](http://127.0.0.1:4173/). MyTEC affiche le réseau sur une carte 3D, compare les chemins à pied jusqu’aux stations et suit une course arrêt par arrêt. Le dépôt GitHub privé contient le code, un extrait public des horaires et les données cartographiques locales nécessaires aux trajets.
+Sur ton téléphone ou ton Mac, ouvre [MyTEC](https://mytec.nxtaigen.com/) sans compte. Le site et les données de transport sont publics. L’APK Android reste distribué via le dépôt GitHub privé. Une version locale est également disponible sur le Mac.
 
 ## Démarrer sur le Mac
 
@@ -17,36 +17,36 @@ Sur macOS, l’installation prépare le lanceur local à partir de `MyTEC.comman
 
 Par défaut, le serveur lancé sur le Mac écoute uniquement sur `127.0.0.1`. Le site hébergé fonctionne même quand le Mac est éteint. Internet reste nécessaire pour le fond de carte, le direct, la recherche d’adresses et les chemins hors de la zone de marche locale.
 
-## Hébergement privé
+## Hébergement sur le VPS
 
 Le service Docker Compose `mytec` du projet `perso`, environnement `production`, tourne sur le VPS principal de Dokploy. Il utilise le dépôt privé et la branche `main`. Le déploiement est manuel depuis Dokploy. La construction exécute `bun run check`. Le conteneur démarre sans privilèges et conserve les derniers horaires sur le volume `mytec-data`.
 
 - **Réseau.** L’enregistrement DNS `A` de `mytec.nxtaigen.com` pointe vers le VPS avec le proxy Cloudflare et TLS strict. Aucun tunnel n’est nécessaire. Traefik gère le certificat Let’s Encrypt dans Dokploy et transmet les requêtes HTTPS à `mytec` sur son port interne `4173`. Le conteneur ne publie aucun port sur le VPS.
-- **Accès.** Cloudflare Access protège la carte, les API et les fichiers statiques. Seul le chemin technique `/.well-known/acme-challenge/` est accessible sans connexion pour que Traefik puisse obtenir et renouveler le certificat via HTTP. Le serveur vérifie la signature, l’émetteur, l’audience et la date d’expiration du jeton Cloudflare Access. MyTEC refuse aussi les requêtes directes sans jeton. Sa sonde de santé `GET /_health` fonctionne uniquement depuis la boucle locale du conteneur.
-- **Configuration.** Dans les variables d’environnement privées de Dokploy, définir `MYTEC_HOST` (nom de domaine sans protocole), `CF_ACCESS_TEAM_DOMAIN` (domaine de l’équipe en `.cloudflareaccess.com`), `CF_ACCESS_AUD` (audience de l’application Access) et `BMC_API_KEY` (clé Standard). L’image active `MYTEC_MODE=access` et ne démarre pas si la configuration Access est invalide. Les variables de déploiement sont fournies à l’exécution et restent hors de l’image et du dépôt.
-- **Session.** Si le direct se met en pause à l’expiration de la session, choisis **Se reconnecter** puis reviens sur l’onglet du trajet. Les favoris et réglages sont propres au navigateur et à l’adresse utilisée. Ils ne sont pas synchronisés entre la version locale et le site hébergé.
+- L’accès à la carte, aux horaires et aux itinéraires est ouvert, y compris dans l’application Android. Le serveur vérifie le domaine, refuse les appels intersites du navigateur et limite les recherches, les calculs à pied et les demandes de notifications. Sa sonde `GET /_health` fonctionne uniquement depuis la boucle locale du conteneur.
+- Dans les variables privées de Dokploy, définir `MYTEC_HOST` (nom de domaine sans protocole) et `BMC_API_KEY` (clé Standard). L’image active `MYTEC_MODE=public`. La clé reste hors de l’image, du code client et du dépôt.
+- Les favoris et les réglages sont propres à chaque installation. Ils restent sur l’appareil.
 
 ## Installer MyTEC sur Android
 
 ### Application Android native
 
 1. Connecte-toi au compte GitHub qui a accès au dépôt privé. Ouvre la [dernière version Android](https://github.com/The0px/mytec/releases/latest), télécharge le fichier `MyTEC-…apk` dans les pièces jointes et ouvre-le. Si Android demande une autorisation d’installation, accorde-la au navigateur utilisé pour ce téléchargement. Tu peux la retirer ensuite.
-2. Ouvre **Trajet** et choisis par exemple **M2 · Waterloo → Fontaine**. Les horaires enregistrés sont accessibles hors connexion. Pour les positions TEC, les retards et les trajets par adresse, ouvre **Carte 3D**, connecte-toi à MyTEC et sélectionne **Suivi Android** sur un itinéraire.
-3. Lance le suivi pendant que l’application est visible. Autorise la position précise pendant l’utilisation, la détection d’activité et les notifications. Tu peux ensuite verrouiller l’écran. Dans **Réglages**, vérifie **Chaque arrêt**, le guide vocal et l’état des notifications en direct. Évite de lancer simultanément les alertes web du même trajet.
+2. La carte et les panneaux sont identiques à ceux du site mobile. Ouvre **Mon trajet** et choisis par exemple **M2 · Waterloo → Fontaine**. Les horaires enregistrés, les vues 3D et les annonces intégrées sont fournis avec l’APK. Le fond de carte, le direct et les itinéraires par adresse demandent Internet.
+3. Choisis **Démarrer la marche**, **Je suis à bord** ou **Suivre à bord** pendant que l’application est visible. Autorise la position précise pendant l’utilisation, la détection d’activité et les notifications. Tu peux ensuite verrouiller l’écran. Dans **Paramètres → À bord**, vérifie les alertes, le guide vocal et l’état des notifications en direct. Évite de lancer simultanément les alertes web du même trajet.
 4. Si MyTEC ne repère pas la montée, touche **Je suis à bord**. Utilise **Indiquer ma station** pour recaler le suivi ou **Changer de départ** si tu as raté la rame. Les estimations en tunnel peuvent dériver. Vérifie les annonces de la rame avant de descendre.
 
 Android 16 décide de la mise en avant des [notifications en direct](https://developer.android.com/develop/ui/views/notifications/live-update). Sur Galaxy, vérifie aussi [Now Bar → Contenu dynamique](https://www.samsung.com/fr/support/mobile-devices/how-to-use-the-now-bar-on-the-lock-screen-of-your-samsung-galaxy-device/). La notification classique reste utilisée lorsque la mise en avant est indisponible. Android peut restreindre le suivi si tu forces l’arrêt ou si la batterie est très limitée.
 
-**Mises à jour** · MyTEC vérifie les versions GitHub après connexion. Pour vérifier manuellement, ouvre **Réglages → Mises à jour GitHub**. Installe la nouvelle APK sans désinstaller l’ancienne. La publication privée et la signature sont décrites dans le [guide Android](android/README.md).
+**Mises à jour** · MyTEC vérifie le numéro de la dernière version publiée, sans compte. Tu peux le vérifier manuellement dans **Paramètres → Trajets → MyTEC Android**. Seul le téléchargement de l’APK sur GitHub demande d’être connecté. Installe la nouvelle version sans désinstaller l’ancienne. La publication privée et la signature sont décrites dans le [guide Android](android/README.md).
 
 ### Application web installable dans Chrome
 
-1. Ouvre [MyTEC](https://mytec.nxtaigen.com/) dans Chrome et connecte-toi. Dans **Paramètres → Trajets**, touche **Installer MyTEC** puis **Installer**. Si Chrome ne propose pas encore le bouton, utilise le [menu d’installation de Chrome](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=fr). Lance ensuite MyTEC depuis son icône.
+1. Ouvre [MyTEC](https://mytec.nxtaigen.com/) dans Chrome. Dans **Paramètres → Trajets**, touche **Installer MyTEC** puis **Installer**. Si Chrome ne propose pas encore le bouton, utilise le [menu d’installation de Chrome](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=fr). Lance ensuite MyTEC depuis son icône.
 2. Dans **Paramètres → À bord**, active **Notifications**, autorise-les dans Android et vérifie que **Écran verrouillé** est activé. Choisis **Chaque arrêt** ou **Avant et à l’arrivée**. Pour laisser le téléphone se verrouiller automatiquement, désactive **Garder l’écran allumé**.
 3. Touche **Tester écran verrouillé** et verrouille l’écran. Un essai est prévu environ 15 secondes plus tard, sans course active. Rouvre MyTEC et valide avec **Enregistrer**. Si tu ne reçois rien, vérifie les [notifications Android](https://support.google.com/android/answer/9079661?hl=fr) de MyTEC et Chrome, l’affichage sur l’écran verrouillé et ta connexion.
 4. Quand tu montes dans le tram, vérifie le sens, la course et ta station de descente. Touche **Suivre à bord** et attends **Alertes actives · écran verrouillé inclus**. Les alertes commencent au premier arrêt après le départ. Elles s’arrêtent à destination, avec **Terminer le suivi**, ou quand tu quittes volontairement le suivi. En cas de fermeture du navigateur, tu peux reprendre la course depuis l’accueil ou y arrêter les alertes avec la croix.
 
-Dans la version web, le direct et les alertes à distance nécessitent Internet. Les données privées restent soumises à Cloudflare Access. Une perte de connexion peut retarder ou empêcher une alerte. Si la session expire, reconnecte-toi pour retrouver la carte. Un suivi déjà enregistré sur le VPS continue sans onglet ouvert.
+Dans la version web, le direct et les alertes à distance nécessitent Internet. Une perte de connexion peut retarder ou empêcher une alerte. Un suivi web déjà enregistré sur le VPS continue sans onglet ouvert.
 
 ## Sur téléphone
 

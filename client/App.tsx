@@ -52,6 +52,8 @@ import { JourneyPanel } from './components/JourneyPanel'
 import { RunPanel } from './components/RunPanel'
 import { RidePanel } from './components/RidePanel'
 import { ResumeWatch } from './components/ResumeWatch'
+import { AndroidResume, AndroidTripModal } from './components/AndroidControls'
+import { activeRide, android, androidProgress, isAndroid, trackAndroid, useAndroid } from './android'
 import type { SavedWatch } from './push'
 import { useRoutes } from './routing'
 import { footPoint } from './city/access'
@@ -89,14 +91,15 @@ function Home({
   polling,
   now,
   offline,
-  needsLogin,
 }: {
   tt: Timetable
   polling?: Polling
   now: number
   offline: boolean
-  needsLogin: boolean
 }) {
+  const device = useAndroid()
+  const tripState = device?.trip
+  const [showTracking, setShowTracking] = useState(false)
   const rails = useMemo(() => buildRails(tt), [tt.data])
   const stationFocus = (s: Station): Focus => ({ points: [rails.station(s)], zoom: 15.8 })
   const [saved, storeSettings, storageError] = useStored<Partial<Preferences>>('preferences', {})
@@ -190,7 +193,10 @@ function Home({
     !ride.to.skipped
       ? ride.run.key
       : undefined
-  const { fix, error: gpsError, retry } = useLocation(walking || !!personal || !!walkPlan?.live)
+  const wantsFix = walking || !!personal || !!walkPlan?.live
+  const location = useLocation(wantsFix && !device?.tracking)
+  const fix = device?.tracking && wantsFix ? tripState?.fix : location.fix
+  const { error: gpsError, retry } = location
   const routeFields = walking && walkOrigin ? { ...fields, origin: walkOrigin } : fields
   const earliest = arriveBy == null ? (preview ?? now) : now
   const state = useRoutes(
@@ -222,10 +228,12 @@ function Home({
   const train = tracked && timeline.find((t) => t.key === tracked.run.key)
   const visibleLine = tracked?.run.line ?? line
   const track = ride && rails.tracks[ride.run.trip.pattern]
-  const sensors = useRideSensors(personal, settings.sensors)
+  const sensors = useRideSensors(device?.tracking ? undefined : personal, settings.sensors)
+  const nativeProgress =
+    onboard && !sim && !spectator && ride ? androidProgress(tt, ride, tripState) : undefined
   const previous = useRef<TrackingState | undefined>(undefined)
   const stateAt =
-    onboard && ride && track && !arrival && !sim
+    onboard && ride && track && !arrival && !sim && !nativeProgress
       ? hybridStep(
           {
             tt,
@@ -242,14 +250,15 @@ function Home({
       : undefined
   const progress =
     onboard && ride
-      ? (arrival ??
+      ? (nativeProgress ??
+        arrival ??
         stateAt?.progress ??
         rideProgress(tt, ride, at, undefined, undefined, undefined, sim))
       : undefined
   useLayoutEffect(() => {
     previous.current = stateAt
   }, [stateAt])
-  const projected = progress?.source === 'hybrid' ? progress : undefined
+  const projected = nativeProgress ?? (progress?.source === 'hybrid' ? progress : undefined)
   const trains = useMemo(() => {
     if (onboard && tracked) {
       if (projected && track) return [estimatedTrain(tracked, projected, track)]
@@ -383,6 +392,13 @@ function Home({
   function applySettings(value: Preferences) {
     const next = preferencesFor(tt, value)
     storeSettings(next)
+    if (isAndroid())
+      android({
+        type: 'preferences',
+        sensors: next.sensors,
+        voice: next.voice,
+        stops: next.alertMode === 'all',
+      })
     if (next.homeStation !== settings.homeStation || next.homeLine !== settings.homeLine) {
       setLine(next.homeLine || undefined)
       setStationId(next.homeStation)
@@ -532,14 +548,30 @@ function Home({
     )
     chooseRide({ run: t.run, from: t.run.visits[index], to: t.run.visits.at(-1)! })
   }
-  function board(r: Ride, watch?: SavedWatch, view: 'ride' | 'cab' | 'voice' = 'ride') {
+  function followRide(r: Ride) {
+    const next = current === 'run' && selected?.run.key === r.run.key ? continuation : routeAfter(r)
+    if (
+      isAndroid() &&
+      !trackAndroid(
+        { rides: next?.next ? [r, next.next] : [r], after: next?.walk, deadline: next?.target?.by },
+        settings,
+        true,
+      )
+    ) {
+      setNotice('Le suivi écran verrouillé est indisponible pour ce trajet.')
+    }
+  }
+  function board(r: Ride, watch?: SavedWatch, view: 'ride' | 'cab' | 'voice' | 'resume' = 'ride') {
     const cabOnly = view === 'cab'
     const voicePreview = view === 'voice'
     setTestGuide(voicePreview)
     previous.current = undefined
     setStationFix(undefined)
     setResumed(watch)
-    const example = voicePreview || (!watch && (requiresPreview(r, now, timed) || (cabOnly && !train)))
+    const example =
+      voicePreview ||
+      (view !== 'resume' && !watch && (requiresPreview(r, now, timed) || (cabOnly && !train)))
+    if (!example && view === 'ride') followRide(r)
     setWide(false)
     setCab(cabOnly)
     setSpectator(cabOnly && !example)
@@ -556,6 +588,44 @@ function Home({
     if (voicePreview) expand()
     if (voicePreview || (cabOnly && example && !reduced)) setPlaying(true)
   }
+  const lastStage = useRef<string>(undefined)
+  const lastTracking = useRef(false)
+  useEffect(() => {
+    if (!device) return
+    const stage = tripState?.stage
+    const stageKey = stage && stage + '-' + tripState?.ride?.key
+    const changed = stageKey !== lastStage.current
+    lastStage.current = stageKey
+    if (lastTracking.current && !device.tracking) {
+      setShowTracking(false)
+      if (walkPlan?.live) setWalkPlan(undefined)
+      setWalking(false)
+      if (onboard && !sim && !spectator) back()
+    }
+    lastTracking.current = device.tracking
+    if (!changed || !stage || !tripState) return
+    const r = activeRide(tt, tripState)
+    if ((stage === 'RIDE' || stage === 'ALIGHT') && r) {
+      if (walkPlan?.live) setWalkPlan(undefined)
+      if (!onboard || selected?.run.key !== r.run.key || sim || spectator) {
+        setShowTracking(false)
+        board(r, undefined, 'resume')
+      }
+    } else if (stage === 'WAIT') {
+      if (walkPlan?.live) setWalkPlan(undefined)
+      if (onboard && !sim && !spectator) back()
+      setShowTracking(true)
+    } else if (stage === 'WALK' && !tripState.ride && onboard && !sim && continuation?.walk) {
+      if (!walkPlan?.live) openWalk('fromStation', true)
+    } else if (stage === 'DONE' && walkPlan?.live) {
+      setNotice('Tu es arrivé à destination.')
+    }
+  }, [device, tt])
+  useEffect(() => {
+    const show = () => setShowTracking(true)
+    window.addEventListener('mytec-trip', show)
+    return () => window.removeEventListener('mytec-trip', show)
+  }, [])
   function testVoice(ride: Ride) {
     board(ride, undefined, 'voice')
   }
@@ -583,6 +653,10 @@ function Home({
         chooseRide(transfer, { ...continuation, next: undefined })
       } else back()
       return
+    }
+    if (nativeProgress) {
+      if (continueTrip && tripState?.stage === 'ALIGHT') android({ type: 'confirm', stage: 'ALIGHT' })
+      else android({ type: 'stop' })
     }
     const stop = ride.to.station
     if (!continueTrip) setArriveBy(undefined)
@@ -624,6 +698,29 @@ function Home({
     setPlaying(false)
     if (plan.live) {
       const approach = plan.leg === 'toStation'
+      if (isAndroid()) {
+        const toFinish =
+          plan.leg === 'fromStation' &&
+          (tripState?.stage === 'ALIGHT' || (tripState?.stage === 'WALK' && !tripState.ride))
+        if (toFinish && tripState?.stage === 'ALIGHT') android({ type: 'confirm', stage: 'ALIGHT' })
+        else if (!toFinish && !(approach && walking && device?.tracking)) {
+          const selected = approach ? state.selected : undefined
+          const reachable = selected && selected.leave <= now + 3600
+          if (
+            !trackAndroid(
+              {
+                before: plan.walk,
+                rides: reachable ? selected.rides : undefined,
+                after: reachable ? state.details?.fromStation : undefined,
+                deadline: plan.arriveBy ?? arriveBy,
+              },
+              settings,
+            )
+          ) {
+            setNotice('Le suivi écran verrouillé est indisponible pour ce trajet.')
+          }
+        }
+      }
       if (approach && !walking) {
         setAuto(false)
         setPreview(null)
@@ -668,6 +765,8 @@ function Home({
   }
   function changeWalking() {
     if (!walking) return openWalk('toStation', true)
+    if (device?.tracking && (tripState?.stage === 'WALK' || tripState?.stage === 'WAIT'))
+      android({ type: 'stop' })
     setWalking(false)
     minimize(false)
   }
@@ -793,6 +892,7 @@ function Home({
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || showTime || showSettings || walkPlan) return
+      if (picking || active || immersive || inCab || mapOnly || current !== 'home') e.preventDefault()
       if (picking) setPicking(undefined)
       else if (active) setActive(undefined)
       else if (immersive) setWide(false)
@@ -1057,7 +1157,9 @@ function Home({
                         </button>
                       </div>
                     )}
-                    {!editing && !mapOnly && <ResumeWatch tt={tt} resume={board} />}
+                    {!editing &&
+                      !mapOnly &&
+                      (isAndroid() ? <AndroidResume /> : <ResumeWatch tt={tt} resume={board} />)}
                     {screen === 'home' ? (
                       <MapDock
                         line={line}
@@ -1217,11 +1319,28 @@ function Home({
                       spectator={spectator}
                       join={() => {
                         previous.current = undefined
+                        followRide(ride)
                         setSpectator(false)
                       }}
-                      sensors={sensors.control}
+                      sensors={
+                        device?.tracking
+                          ? {
+                              active: settings.sensors,
+                              detail: tripState?.diagnostics ?? 'En attente des capteurs…',
+                              toggle: () => {
+                                const enabled = !settings.sensors
+                                storeSettings({ ...settings, sensors: enabled })
+                                android({ type: 'preferences', sensors: enabled })
+                              },
+                            }
+                          : sensors.control
+                      }
                       markStation={
-                        sensors.reading ? (index) => setStationFix({ index, time: now }) : undefined
+                        nativeProgress
+                          ? (index) => android({ type: 'correct', key: ride.run.key, index })
+                          : sensors.reading
+                            ? (index) => setStationFix({ index, time: now })
+                            : undefined
                       }
                       key={ride.run.key}
                       now={now}
@@ -1394,6 +1513,14 @@ function Home({
           )}
         </>
       )}
+      {showTracking && tripState && (
+        <AndroidTripModal
+          tt={tt}
+          trip={tripState}
+          close={() => setShowTracking(false)}
+          resume={(r) => board(r, undefined, 'resume')}
+        />
+      )}
       {walkPlan && (
         <WalkNavigation
           plan={walkPlan}
@@ -1405,29 +1532,34 @@ function Home({
           pace={settings.pace}
           keepAwake={settings.keepAwake}
           autoCompass={settings.walkCompass}
+          nativeVoice={
+            walkPlan.live && device?.tracking
+              ? {
+                  enabled: settings.voice,
+                  toggle: () => {
+                    const voice = !settings.voice
+                    if (android({ type: 'preferences', voice })) storeSettings({ ...settings, voice })
+                  },
+                }
+              : undefined
+          }
           reduced={reduced}
           start={() => launchWalk({ ...walkPlan, live: true })}
           close={(keepTracking) => {
             setWalkPlan(undefined)
+            if (
+              walkPlan.live &&
+              !keepTracking &&
+              device?.tracking &&
+              (tripState?.stage === 'WALK' || tripState?.stage === 'WAIT')
+            )
+              android({ type: 'stop' })
             if (walkPlan.live && walkPlan.leg === 'toStation') {
               setWalking(keepTracking)
               minimize(false)
             }
           }}
         />
-      )}
-      {needsLogin && !notice && !requesting && (
-        <div className="toast" role="status">
-          Direct en pause
-          <a
-            href="/"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Se reconnecter dans un autre onglet et garder ce trajet ouvert"
-          >
-            Se reconnecter
-          </a>
-        </div>
       )}
       {(notice || requesting) && (
         <div className="toast" role="status">
@@ -1444,7 +1576,7 @@ function Home({
 }
 export default function App() {
   const now = useClock()
-  const { timetable, polling, offline, needsLogin, error, retry } = useNetwork(now)
+  const { timetable, polling, offline, error, retry } = useNetwork(now)
   if (!timetable)
     return (
       <div className="splash">
@@ -1452,9 +1584,9 @@ export default function App() {
         <h1>MyTEC</h1>
         {error ? (
           <>
-            <p>{needsLogin ? 'Ta session a expiré.' : error}</p>
-            <button className="primary" onClick={needsLogin ? () => window.location.reload() : retry}>
-              {needsLogin ? 'Se reconnecter' : 'Réessayer'}
+            <p>{error}</p>
+            <button className="primary" onClick={retry}>
+              Réessayer
             </button>
           </>
         ) : (
@@ -1462,5 +1594,5 @@ export default function App() {
         )}
       </div>
     )
-  return <Home tt={timetable} polling={polling} now={now} offline={offline} needsLogin={needsLogin} />
+  return <Home tt={timetable} polling={polling} now={now} offline={offline} />
 }

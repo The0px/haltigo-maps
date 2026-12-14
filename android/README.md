@@ -1,6 +1,6 @@
 # MyTEC Android
 
-The Kotlin client targets Android 16 and supports Android 9 and later. The home screen, schedule, line search, deadline planning, route diagram, active guidance, voice, notifications and settings use native Android APIs. **Carte 3D** reuses the private MyTEC website for the address planner, the full network map and the cab and walking views. Connect there to use the protected live feeds.
+The Android app targets Android 16 and supports Android 9 and later. The signed APK packages the same Vite frontend as the public mobile website. The map, planner, walking view, cab, timetable and settings share one implementation. Kotlin handles permissions, tracking, speech during guidance, background notifications and update checks. No account is needed to use MyTEC.
 
 ## Development
 
@@ -19,12 +19,12 @@ Debug builds have a separate application ID. With no signing key the release tas
 ## Journey and privacy model
 
 - `scripts/assets.ts` imports the shared timetable and surveyed tracks, including real station entrances and tunnel spans. Native code uses the same service calendar, the Brussels noon anchor, longitude-first coordinates and metre offsets. A newer published network is fetched via MyTEC and cached in private storage. A changed route can use its published shape.
-- `PrivateMap` accepts a route only from the main frame of the exact HTTPS origin. It uses an origin-scoped AndroidX web message listener. `Plan` validates the line, service date, station IDs, bounds and connection. The rider must confirm in the visible activity. The web session stays behind Cloudflare Access. Only the MyTEC authorization cookie travels to the same host's API, without following redirects.
+- `Frontend` serves only bundled HTML, scripts, fonts, sound and scenery at the synthetic entry path `/android` on the MyTEC HTTPS origin. It allows the map tile host and the required JSON endpoints. `MyTECNative` accepts messages only from that exact main frame and visible activity. `Plan` validates the line, service date, station IDs, bounds and connection. Only a live guidance action starts the service. Viewing a cab, listening to a trial or exploring a timetable never starts location tracking.
 - `NavigationService` is a private location foreground service. Start it from the visible activity. It handles walking, waiting, boarding, each stop, transfers and the final walk without needing WebView to run. The service ends on user stop, confirmed arrival, lost permission or the four-hour safety limit. A forced stop or process kill requires starting the journey again. The itinerary is held in memory.
 - `PhoneSensors` uses fused location, GPS and network fallback, activity recognition, step events and an accelerometer. There is no general Bluetooth scan or assumed beacon database. Missing signals reduce confidence. The matching train can help after boarding. Motion can refine a predicted stop within a short time window. A schedule or vibration alone cannot trigger automatic boarding. Estimates remain labelled, and the rider can correct the station.
-- On Android 16 the ongoing navigation notification requests promotion and uses system progress styling. `Réglages` checks both eligibility and actual promotion. Samsung and other manufacturers decide which surfaces show it. Android notification settings and the per-channel choices still apply.
-- No TEC credential, GitHub token, private signing key or GPS trace belongs in an APK. Only preferences, public schedule data and browser session data persist. The web planner still exchanges the addresses and endpoints needed for routing with the private server. Native stop notifications are generated on the device. Voice uses an installed French offline voice.
-- The daily release check follows the private repository's latest-release redirect in a separate script-free WebView using GitHub's existing login session. Kotlin accepts only strict numeric tags under this repository. Downloads open in the user's browser. A private-repository 404 can mean a missing GitHub session.
+- On Android 16 the ongoing navigation notification requests promotion and uses system progress styling. `Paramètres → À bord` checks both eligibility and actual promotion. Samsung and other manufacturers decide which surfaces show it. Android notification settings and the per-channel choices still apply.
+- Keep TEC credentials, GitHub tokens, private keys and GPS traces out of the APK. The application stores local preferences, recent places, favourites and public timetable data. The planner exchanges search and route endpoints with the public service. Sensor readings stay on the device. Background guidance uses a private, in-process Android session.
+- At launch, at most once every six hours, MyTEC checks `GET /api/android` for the latest version number. A manual check is available under **Paramètres → Trajets → MyTEC Android**. The update link is constructed from a validated numeric version and a fixed private GitHub repository. The system browser handles downloads and GitHub sign-in.
 
 ## Private GitHub releases
 
@@ -34,11 +34,13 @@ The read-only build job runs the web checks, local JVM tests and Android lint. I
 
 The private environment `mytec-android` is restricted to the main branch. Its two secrets are `MYTEC_ANDROID_KEYSTORE_B64` and `MYTEC_ANDROID_KEY_PASSWORD`. The durable local originals are in `~/.android/mytec/` on the signing Mac. Keep an encrypted backup of both files. Never regenerate the key for an ordinary update. The expected public signing certificate SHA-256 is `d0f213b56d7e68f5176c661db70059b5e6bb58816dda45b132f347df4a5368e9`.
 
+The final job has only `id-token: write`. After publication it sends a short-lived, version-bound [GitHub OIDC assertion](https://docs.github.com/en/actions/reference/security/oidc) to MyTEC. The server verifies GitHub's signature, issuer, audience, private repository ID, workflow, branch and event. Only the monotonic version number is stored on the persistent data volume. A failed announcement can be retried by re-running that job. The APK stays on GitHub.
+
 ## Verification on a physical phone
 
 The JUnit suites replay synthetic positions, sensor windows and public stations. They do not verify device permissions, real GPS accuracy, actual Google Play services responses, sleep behavior or OEM interfaces.
 
-1. Install the signed APK. Check the offline line choices and departure times. In Carte 3D sign in to the private site, plan a route by address and select Suivi Android. Check that the selected tram, walking legs and deadline survive the handoff.
+1. Install the signed APK. Check the home map, offline departure times, Android Back and settings. Plan a route by address and start live guidance. Verify that the selected tram, walking legs and deadline survive screen locking.
 2. Start the M2 from Waterloo to Fontaine. Allow precise location, activity recognition and notifications. Walk to a station entrance, board and lock the phone. Check promotion and Samsung Now Bar settings, the fallback notification, and voice if enabled. Verify the source label around Leernes, the warning near Paradis and the exit at Fontaine.
 3. Deny optional permissions, disable location, test stale data and change to a later train. Check manual boarding, corrections, transfer and final-walk transitions. Stop from the notification and check the location indicator clears.
 4. Check portrait, landscape, large type, system insets, Android Back and a device without Google Play services. Install a higher signed version over the old build and confirm preferences survive.

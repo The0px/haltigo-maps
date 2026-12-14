@@ -3,8 +3,9 @@ import { resolve, sep } from 'node:path'
 import { refresh, cachedNetwork, bundledNetwork } from './import'
 import { liveReply, liveService } from './live'
 import { PushService } from './push'
+import { AndroidRelease } from './androidRelease'
 import { Timetable } from '../shared/metro'
-import { accessPolicy, acceptsOrigin } from './access'
+import { accessPolicy, acceptsOrigin, RequestBudget } from './access'
 import { search, walk, PublicError } from './places'
 import { nowSeconds, today } from '../shared/time'
 import type { Network } from '../shared/types'
@@ -40,6 +41,8 @@ function respond(value: unknown, status = 200) {
 }
 export async function serve(port: number, dev = false) {
   const access = accessPolicy(Bun.env, dev)
+  const budget = new RequestBudget()
+  const android = new AndroidRelease(resolve(import.meta.dir, '../.cache/android-version'))
   let state = await loadNetwork()
   let checking = false,
     lastCheck = 0
@@ -101,11 +104,19 @@ export async function serve(port: number, dev = false) {
         server.requestIP(req)?.address === '127.0.0.1'
       )
         return new Response(null, { status: 204, headers: baseHeaders })
-      if (!(await access.allows(req, url))) return respond({ message: 'Accès refusé.' }, 403)
+      if (!access.allows(url)) return respond({ message: 'Accès refusé.' }, 403)
       try {
         if (path.startsWith('/api/')) {
           if (!acceptsOrigin(req, access.publicOrigin ?? url.origin, dev))
             return respond({ message: 'Origine non autorisée' }, 403)
+          if (path === '/api/android' && req.method === 'GET') return respond(android.current)
+          if (access.publicOrigin && req.method === 'POST' && path.startsWith('/api/android/')) {
+            const accepted = await android.announce(
+              path.slice('/api/android/'.length),
+              req.headers.get('authorization'),
+            )
+            return new Response(null, { status: accepted ? 204 : 403, headers: baseHeaders })
+          }
           if ((path === '/api/push/key' || path === '/api/push') && !push)
             return respond({ message: 'Notifications à distance indisponibles.' }, 503)
           if (req.method === 'GET') {
@@ -134,6 +145,12 @@ export async function serve(port: number, dev = false) {
               return respond(liveReply(await state.live(), url.searchParams.get('revision')))
           }
           if (req.method === 'POST' && req.headers.get('content-type')?.startsWith('application/json')) {
+            if (access.publicOrigin) {
+              const address =
+                req.headers.get('cf-connecting-ip') || server.requestIP(req)?.address || 'unknown'
+              if (!budget.allows(path, address))
+                return respond({ message: 'Trop de demandes. Réessaie dans une minute.' }, 429)
+            }
             const data = await req.json().catch(() => null)
             if (!data) throw new PublicError('Requête vide.')
             if (path === '/api/push') return respond(await push!.handle(data))

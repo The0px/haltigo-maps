@@ -21,6 +21,7 @@ import { destinationArrival, type ArrivalTarget, type Ride } from '../../shared/
 import type { RideDisplay } from '../map/railNetwork'
 import { journeyNotice, previewAnnouncement, previewTime, type Progress } from '../../shared/tracking'
 import { useVoice } from '../voice'
+import { android, isAndroid, useAndroid } from '../android'
 import { arrivalMinute, clock, meters, minutes, preciseClock } from '../../shared/time'
 import { useWakeLock } from '../location'
 import { useRidePush, type SavedWatch } from '../push'
@@ -98,6 +99,8 @@ export function RidePanel({
   openWalk,
   finish,
 }: Props) {
+  const app = useAndroid()
+  const ownTrip = !preview && !spectator && app?.trip?.ride?.key === ride.run.key
   const { run, from, to } = ride
   const nextCurve = curves.find((t) => t > at)
   const time = preciseClock(at)
@@ -109,11 +112,11 @@ export function RidePanel({
     ),
   )
   const { keepAwake, alertMode: mode } = settings
-  const voice = !preview && !spectator && settings.voice
+  const voice = !ownTrip && !preview && !spectator && settings.voice
   const audio = useVoice(voice)
   const [guide, setGuide] = useState(preview && testGuide)
   const announced = useRef<number | undefined>(undefined)
-  const notifications = !spectator && settings.notifications
+  const notifications = !isAndroid() && !spectator && settings.notifications
   const [error, setError] = useState('')
   const sent = useRef(new Set<string>())
   const arrived = p.completed && p.observed && !run.cancelled && !to.skipped
@@ -129,21 +132,23 @@ export function RidePanel({
     ? guide
       ? 'Essai vocal'
       : 'Aperçu du trajet'
-    : hybrid
-      ? 'Capteurs · estimé'
-      : p.source === 'gps'
-        ? 'GPS · ± ' + Math.round(p.accuracy ?? 0) + ' m'
-        : p.source === 'tec'
-          ? 'Position TEC · ' + Math.max(0, now - p.measured) + ' s'
-          : p.source === 'outside'
-            ? 'Hors du tracé'
-            : p.source === 'lost'
-              ? 'Signal perdu'
-              : p.source === 'conflict'
-                ? 'Signal TEC incertain'
-                : p.source === 'waiting'
-                  ? 'Rame en approche'
-                  : 'Estimation horaire'
+    : ownTrip && app?.trip?.source === 'USER'
+      ? 'Station indiquée'
+      : hybrid
+        ? 'Capteurs · estimé'
+        : p.source === 'gps'
+          ? 'GPS · ± ' + Math.round(p.accuracy ?? 0) + ' m'
+          : p.source === 'tec'
+            ? 'Position TEC · ' + Math.max(0, now - p.measured) + ' s'
+            : p.source === 'outside'
+              ? 'Hors du tracé'
+              : p.source === 'lost'
+                ? 'Signal perdu'
+                : p.source === 'conflict'
+                  ? 'Signal TEC incertain'
+                  : p.source === 'waiting'
+                    ? 'Rame en approche'
+                    : 'Estimation horaire'
   const timeLeft = minutes(p.arrival - at)
   const warning = run.cancelled || to.skipped || from.skipped
   const push = useRidePush(
@@ -445,13 +450,17 @@ export function RidePanel({
                 <ChevronRight size={17} />
               </button>
             )}
-            {p.source === 'timetable' && push.state !== 'ready' && (
+            {p.source === 'timetable' && !ownTrip && push.state !== 'ready' && (
               <p className="hint">
                 Aucune position fiable. Les horaires seuls ne déclenchent pas de notifications.
               </p>
             )}
             {markStation &&
-              (hybrid || p.source === 'lost' || p.source === 'timetable' || p.source === 'conflict') && (
+              (ownTrip ||
+                hybrid ||
+                p.source === 'lost' ||
+                p.source === 'timetable' ||
+                p.source === 'conflict') && (
                 <div className="station-fix">
                   <div className="margin-picker">
                     <span>Indiquer ma station</span>
@@ -467,8 +476,10 @@ export function RidePanel({
                     />
                   </div>
                   <p className="hint">
-                    À quai, choisis ta station pour recaler le suivi. Une estimation ne déclenche aucune
-                    annonce d’arrivée.
+                    À quai, choisis ta station pour recaler le suivi.{' '}
+                    {ownTrip
+                      ? 'Une arrivée estimée reste à confirmer.'
+                      : 'Une estimation ne déclenche aucune annonce d’arrivée.'}
                   </p>
                 </div>
               )}
@@ -480,17 +491,36 @@ export function RidePanel({
               pushState={push.state}
               retry={push.retry}
               change={(patch) => {
+                if (ownTrip)
+                  android({
+                    type: 'preferences',
+                    voice: patch.voice,
+                    stops: patch.alertMode ? patch.alertMode === 'all' : undefined,
+                  })
                 setSettings((old) => ({ ...old, ...patch }))
                 setError('')
               }}
             />
             {error && <p className="note warning">{error}</p>}
             <p className="hint">
-              {push.state === 'ready'
-                ? 'Écran verrouillé, MyTEC suit ta rame avec le TEC et les horaires. La connexion et les réglages Android peuvent retarder les alertes. Le GPS et la voix restent liés à la page.'
-                : 'Garde MyTEC visible pour le GPS, la voix et les alertes locales.'}
+              {isAndroid()
+                ? ownTrip
+                  ? 'Le suivi Android reste actif quand l’écran est verrouillé. Les arrêts estimés sont signalés.'
+                  : 'Suivi à l’écran. Vérifie la localisation pour continuer écran verrouillé.'
+                : push.state === 'ready'
+                  ? 'Écran verrouillé, MyTEC suit ta rame avec le TEC et les horaires. La connexion et les réglages Android peuvent retarder les alertes. Le GPS et la voix restent liés à la page.'
+                  : 'Garde MyTEC visible pour le GPS, la voix et les alertes locales.'}
             </p>
           </>
+        )}
+        {ownTrip && (
+          <button
+            className="soft-btn"
+            type="button"
+            onClick={() => window.dispatchEvent(new Event('mytec-trip'))}
+          >
+            Options du suivi
+          </button>
         )}
         <StopList
           visits={stops}
@@ -541,7 +571,17 @@ export function RidePanel({
             <ChevronRight size={17} />
           </button>
         )}
-        <button className="soft-btn" onClick={arrived && !spectator ? () => finish() : back}>
+        <button
+          className="soft-btn"
+          onClick={
+            arrived && !spectator
+              ? () => finish()
+              : () => {
+                  if (ownTrip) android({ type: 'stop' })
+                  back()
+                }
+          }
+        >
           {preview ? (
             <>
               <X size={16} />

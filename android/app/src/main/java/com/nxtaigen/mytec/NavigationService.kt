@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 // The activity and service run in the same process. Never put coordinates, cookies or addresses in intents.
 object TripSession {
     internal var waiting: Plan? = null
+    internal var boarding = false
     internal var active: NavigationService? = null
     val plan get() = active?.plan ?: waiting
     val frame get() = active?.frame
@@ -20,9 +21,10 @@ object TripSession {
     fun remove(listener: () -> Unit) { observers.remove(listener) }
     internal fun emit() { observers.toList().forEach { it() } }
 
-    fun start(context: Context, plan: Plan) {
+    fun start(context: Context, plan: Plan, aboard: Boolean = false) {
         check(context.canLocate() && active == null && waiting == null && plan.canStart(now()))
         waiting = plan
+        boarding = aboard
         try {
             ContextCompat.startForegroundService(context,
                 Intent(context, NavigationService::class.java).setAction(NavigationService.START))
@@ -55,6 +57,7 @@ class NavigationService : Service() {
     var frame: Frame? = null
         private set
     val plan get() = navigation.plan
+    val fix get() = if (::sensors.isInitialized) sensors.fix else null
 
     private val timer = object : Runnable {
         override fun run() {
@@ -76,6 +79,8 @@ class NavigationService : Service() {
                 return START_NOT_STICKY
             }
             navigation = Navigation(plan, now())
+            if (TripSession.boarding) plan.rides.firstOrNull()?.let { navigation.correct(it.from, now()) }
+            TripSession.boarding = false
             notifications = TripNotifications(this, session)
             val first = navigation.tick(now(), live = repo.live)
             frame = first
@@ -134,9 +139,10 @@ class NavigationService : Service() {
         for (notice in navigation.takeNotices()) {
             if (notice.important || (prefs.getBoolean("stops", true) && value.stage != Stage.WALK))
                 notifications.announce(notice)
-            speak(notice.title + ". " + notice.text)
+            if (notice.important || value.stage == Stage.WALK || prefs.getBoolean("stops", true))
+                speak(notice.title + ". " + notice.text)
         }
-        if (old != value || value.stage == Stage.WAIT) TripSession.emit()
+        if (old != value || value.stage == Stage.WAIT || sensors.fix != null) TripSession.emit()
     }
 
     private fun prepareVoice() {
@@ -168,7 +174,7 @@ class NavigationService : Service() {
             voice?.stop()
             pendingSpeech = null
         }
-        sensors.enableRecognition()
+        sensors.setMotion(prefs.getBoolean("sensors", true))
         update()
     }
 
