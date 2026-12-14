@@ -7,8 +7,8 @@ const repository = 'The0px/mytec'
 const main = 'refs/heads/main'
 const keys = createRemoteJWKSet(new URL(issuer + '/.well-known/jwks'), { timeoutDuration: 5000 })
 
-// Only the version number crosses the boundary. The APK, private GitHub access
-// and signing keys never go to the server. An assertion is valid for one tag.
+// Only the version number crosses the boundary. The APK stays on GitHub.
+// A signed assertion is valid for one version of the official repository.
 export class AndroidRelease {
   private latest = androidVersion('0.1.0')
 
@@ -47,7 +47,7 @@ export class AndroidRelease {
         payload.aud !== audience ||
         payload.repository_id !== '1494289446' ||
         payload.repository !== repository ||
-        payload.repository_visibility !== 'private' ||
+        payload.repository_visibility !== 'public' ||
         payload.ref !== main ||
         payload.workflow_ref !== repository + '/.github/workflows/android.yml@' + main ||
         (payload.event_name !== 'push' && payload.event_name !== 'workflow_dispatch')

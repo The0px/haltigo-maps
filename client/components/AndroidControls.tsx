@@ -8,62 +8,141 @@ import {
   MapPin,
   Navigation,
   RefreshCw,
+  ShieldCheck,
   Smartphone,
   TramFront,
   Undo2,
   X,
 } from 'lucide-react'
-import { android, activeRide, changeDeparture, useAndroid, type NativeTrip } from '../android'
+import {
+  android,
+  activeRide,
+  changeDeparture,
+  useAndroid,
+  type NativeTrip,
+  type NativeUpdate,
+} from '../android'
 import type { Timetable } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
 import { clock, nowSeconds } from '../../shared/time'
 import { Modal, useModal } from './Modal'
 import { ChoiceField } from './ChoiceField'
 
+function transferLabel(update: NativeUpdate) {
+  return update.percent == null ? 'Téléchargement…' : 'Téléchargement · ' + update.percent + ' %'
+}
+
+function updateStatus(update: NativeUpdate) {
+  if (update.message) return update.message
+  switch (update.phase) {
+    case 'CHECKING':
+      return 'Vérification des mises à jour…'
+    case 'DOWNLOADING':
+      return transferLabel(update)
+    case 'VERIFYING':
+      return 'Vérification du fichier et de sa signature…'
+    case 'READY':
+      return 'La version ' + update.version + ' est prête.'
+    case 'IDLE':
+      return update.version
+        ? 'La version ' + update.version + ' est disponible.'
+        : 'Vérifie si une mise à jour est disponible.'
+  }
+}
+
+function updateHint(update: NativeUpdate, tracking = false) {
+  if (update.phase === 'DOWNLOADING') return 'Tu peux fermer ce panneau pendant le téléchargement.'
+  if (update.phase === 'IDLE' && update.version)
+    return 'MyTEC vérifie le fichier et sa signature avant de proposer l’installation.'
+  if (update.phase !== 'READY') return
+  if (tracking) return 'Termine ton suivi avant l’installation pour garder tes alertes de trajet.'
+  return update.permitted
+    ? 'Confirme la mise à jour dans Android. Tes réglages seront conservés.'
+    : 'Dans les réglages Android, active « Autoriser depuis cette source » pour MyTEC, puis reviens ici.'
+}
+
+export function AndroidUpdatePanel({
+  installed,
+  update,
+  tracking,
+}: {
+  installed?: string
+  update?: NativeUpdate
+  tracking?: boolean
+}) {
+  if (!update) return <p role="status">Lecture de la version installée…</p>
+  const phase = update.phase
+  const downloading = phase === 'DOWNLOADING'
+  const verifying = phase === 'VERIFYING'
+  const checking = phase === 'CHECKING'
+  const ready = phase === 'READY'
+  const available = update.version
+  const status = updateStatus(update)
+  const hint = updateHint(update, tracking)
+
+  return (
+    <div className="install-guide android-update">
+      <h3>Version installée · {installed ?? '…'}</h3>
+      <p role="status">{status}</p>
+      {(downloading || verifying || checking) && (
+        <progress aria-label={status} max={100} value={downloading ? update.percent : undefined} />
+      )}
+      {hint && <p className="hint">{hint}</p>}
+      <div className="update-actions">
+        {downloading && (
+          <button type="button" className="soft-btn" onClick={() => android({ type: 'cancelUpdate' })}>
+            <X size={17} /> Annuler le téléchargement
+          </button>
+        )}
+        {ready && (
+          <button
+            type="button"
+            className="primary"
+            disabled={tracking}
+            onClick={() => android({ type: update.permitted ? 'installUpdate' : 'allowUpdates' })}
+          >
+            {update.permitted ? <CircleCheck size={18} /> : <ShieldCheck size={18} />}
+            {update.permitted ? 'Installer la mise à jour' : 'Autoriser MyTEC'}
+          </button>
+        )}
+        {phase === 'IDLE' && available && (
+          <button type="button" className="primary" onClick={() => android({ type: 'downloadUpdate' })}>
+            <ArrowDownToLine size={17} /> Télécharger la mise à jour
+          </button>
+        )}
+        {(phase === 'IDLE' || ready) && (
+          <button
+            type="button"
+            className={available ? 'soft-btn' : 'primary'}
+            onClick={() => android({ type: 'check' })}
+          >
+            <RefreshCw size={17} /> Vérifier les mises à jour
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function AndroidVersion() {
   const app = useAndroid()
   const [open, show] = useState(false)
   const modal = useModal(() => show(false))
+  const update = app?.update
   return (
     <>
       <button className="install-button" type="button" aria-haspopup="dialog" onClick={() => show(true)}>
         <img src="/icon-192.png" width="32" height="32" alt="" />
-        {app?.update
-          ? 'MyTEC ' + app.update + ' disponible'
-          : 'MyTEC Android' + (app?.version ? ' · ' + app.version : '')}
+        {update?.phase === 'DOWNLOADING'
+          ? transferLabel(update)
+          : update?.version
+            ? 'MyTEC ' + update.version + (update.phase === 'READY' ? ' · Installer' : ' disponible')
+            : 'MyTEC Android' + (app?.version ? ' · ' + app.version : '')}
         <ChevronRight size={18} />
       </button>
       {open && (
         <Modal title="MyTEC Android" control={modal} icon={Smartphone}>
-          <div className="install-guide">
-            <h3>Version installée · {app?.version}</h3>
-            <p role="status">
-              {app?.checking
-                ? 'Vérification en cours…'
-                : (app?.message ??
-                  (app?.update
-                    ? 'La version ' + app.update + ' est disponible.'
-                    : 'Vérifie si une mise à jour est disponible.'))}
-            </p>
-            <div className="preference-block">
-              <button
-                type="button"
-                className="primary"
-                onClick={() => android({ type: 'check' })}
-                disabled={app?.checking}
-              >
-                <RefreshCw size={17} /> Vérifier les mises à jour
-              </button>
-              <button type="button" className="soft-btn" onClick={() => android({ type: 'release' })}>
-                <ArrowDownToLine size={17} />{' '}
-                {app?.update ? 'Télécharger la mise à jour' : 'Ouvrir GitHub'}
-              </button>
-            </div>
-            <p className="hint">
-              Seul le téléchargement de l’APK demande un accès au dépôt GitHub privé. Ouvre le fichier
-              sans désinstaller MyTEC pour conserver tes réglages.
-            </p>
-          </div>
+          <AndroidUpdatePanel installed={app?.version} update={update} tracking={app?.tracking} />
         </Modal>
       )}
     </>

@@ -35,12 +35,18 @@ export type NativeTrip = {
   fix?: Fix
   ride?: { trip: string; date: string; from: number; to: number; line: string; key: string }
 }
+export type NativeUpdate = {
+  phase: 'IDLE' | 'CHECKING' | 'DOWNLOADING' | 'VERIFYING' | 'READY'
+  version?: string
+  percent?: number
+  message?: string
+  permitted: boolean
+}
+
 type NativeState = {
   type: 'state'
   version: string
-  checking: boolean
-  message?: string
-  update?: string
+  update: NativeUpdate
   locate: boolean
   motion: boolean
   notify: boolean
@@ -54,7 +60,10 @@ type Command =
         | 'ready'
         | 'exit'
         | 'check'
-        | 'release'
+        | 'downloadUpdate'
+        | 'cancelUpdate'
+        | 'allowUpdates'
+        | 'installUpdate'
         | 'settings'
         | 'notifications'
         | 'request'

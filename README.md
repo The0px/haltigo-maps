@@ -1,6 +1,6 @@
 # MyTEC · Métro de Charleroi
 
-Sur ton téléphone ou ton Mac, ouvre [MyTEC](https://mytec.nxtaigen.com/) sans compte. Le site et les données de transport sont publics. L’APK Android reste distribué via le dépôt GitHub privé. Une version locale est également disponible sur le Mac.
+Sur ton téléphone ou ton Mac, ouvre [MyTEC](https://mytec.nxtaigen.com/) sans compte. Le site et les données de transport sont publics. L’[APK Android](https://github.com/The0px/mytec/releases/latest) est disponible sans compte et les mises à jour se téléchargent dans MyTEC. Une version locale est également disponible sur le Mac.
 
 ## Démarrer sur le Mac
 
@@ -19,7 +19,7 @@ Par défaut, le serveur lancé sur le Mac écoute uniquement sur `127.0.0.1`. Le
 
 ## Hébergement sur le VPS
 
-Le service Docker Compose `mytec` du projet `perso`, environnement `production`, tourne sur le VPS principal de Dokploy. Il utilise le dépôt privé et la branche `main`. Le déploiement est manuel depuis Dokploy. La construction exécute `bun run check`. Le conteneur démarre sans privilèges et conserve les derniers horaires sur le volume `mytec-data`.
+Le service Docker Compose `mytec` du projet `perso`, environnement `production`, tourne sur le VPS principal de Dokploy. Il utilise la branche `main` du [dépôt public MyTEC](https://github.com/The0px/mytec). Le déploiement est manuel depuis Dokploy. La construction exécute `bun run check`. Le conteneur démarre sans privilèges et conserve les derniers horaires sur le volume `mytec-data`.
 
 - **Réseau.** L’enregistrement DNS `A` de `mytec.nxtaigen.com` pointe vers le VPS avec le proxy Cloudflare et TLS strict. Aucun tunnel n’est nécessaire. Traefik gère le certificat Let’s Encrypt dans Dokploy et transmet les requêtes HTTPS à `mytec` sur son port interne `4173`. Le conteneur ne publie aucun port sur le VPS.
 - L’accès à la carte, aux horaires et aux itinéraires est ouvert, y compris dans l’application Android. Le serveur vérifie le domaine, refuse les appels intersites du navigateur et limite les recherches, les calculs à pied et les demandes de notifications. Sa sonde `GET /_health` fonctionne uniquement depuis la boucle locale du conteneur.
@@ -31,14 +31,21 @@ Le service Docker Compose `mytec` du projet `perso`, environnement `production`,
 
 ### Application Android native
 
-1. Connecte-toi au compte GitHub qui a accès au dépôt privé. Ouvre la [dernière version Android](https://github.com/The0px/mytec/releases/latest), télécharge le fichier `MyTEC-…apk` dans les pièces jointes et ouvre-le. Si Android demande une autorisation d’installation, accorde-la au navigateur utilisé pour ce téléchargement. Tu peux la retirer ensuite.
+1. Pour la première installation ou depuis une version antérieure à 0.1.7, garde MyTEC installé si tu l’as déjà. Ouvre la [dernière version Android](https://github.com/The0px/mytec/releases/latest), télécharge le fichier `MyTEC-…apk` dans les pièces jointes et ouvre-le. Si Android demande une autorisation d’installation, accorde-la au navigateur utilisé pour ce téléchargement. Tu peux la retirer ensuite.
 2. La carte et les panneaux sont identiques à ceux du site mobile. Ouvre **Mon trajet** et choisis par exemple **M2 · Waterloo → Fontaine**. Les horaires enregistrés, les vues 3D et les annonces intégrées sont fournis avec l’APK. Le fond de carte, le direct et les itinéraires par adresse demandent Internet.
 3. Choisis **Démarrer la marche**, **Je suis à bord** ou **Suivre à bord** pendant que l’application est visible. Autorise la position précise pendant l’utilisation, la détection d’activité et les notifications. Tu peux ensuite verrouiller l’écran. Dans **Paramètres → À bord**, vérifie les alertes, le guide vocal et l’état des notifications en direct. Évite de lancer simultanément les alertes web du même trajet.
 4. Si MyTEC ne repère pas la montée, touche **Je suis à bord**. Utilise **Indiquer ma station** pour recaler le suivi ou **Changer de départ** si tu as raté la rame. Les estimations en tunnel peuvent dériver. Vérifie les annonces de la rame avant de descendre.
 
 Android 16 décide de la mise en avant des [notifications en direct](https://developer.android.com/develop/ui/views/notifications/live-update). Sur Galaxy, vérifie aussi [Now Bar → Contenu dynamique](https://www.samsung.com/fr/support/mobile-devices/how-to-use-the-now-bar-on-the-lock-screen-of-your-samsung-galaxy-device/). La notification classique reste utilisée lorsque la mise en avant est indisponible. Android peut restreindre le suivi si tu forces l’arrêt ou si la batterie est très limitée.
 
-**Mises à jour** · MyTEC vérifie le numéro de la dernière version publiée, sans compte. Tu peux le vérifier manuellement dans **Paramètres → Trajets → MyTEC Android**. Seul le téléchargement de l’APK sur GitHub demande d’être connecté. Installe la nouvelle version sans désinstaller l’ancienne. La publication privée et la signature sont décrites dans le [guide Android](android/README.md).
+#### Mettre à jour MyTEC dès la version 0.1.7
+
+1. Un point vert sur les paramètres signale une nouvelle version. Ouvre **Paramètres → Trajets → MyTEC Android** puis touche **Vérifier les mises à jour**. L’app vérifie aussi la version à l’ouverture, au maximum toutes les six heures.
+2. Si une version est disponible, touche **Télécharger la mise à jour**. Tu peux fermer le panneau. Le téléchargement reste dans MyTEC, sans navigateur ni compte GitHub.
+3. Une fois le fichier vérifié, termine ton suivi si tu es en trajet. Si le bouton **Autoriser MyTEC** apparaît, touche-le, active l’autorisation pour MyTEC dans les réglages Android et reviens dans l’app.
+4. Touche **Installer la mise à jour** puis confirme dans Android. Garde l’ancienne version installée pour conserver tes réglages.
+
+Le [guide Android](android/README.md) détaille les contrôles de signature et la publication.
 
 ### Application web installable dans Chrome
 
@@ -149,7 +156,7 @@ MyTEC utilise les [quatre flux GTFS de LETEC](https://data.belgianmobility.io/fr
 
 Les [rotations prévues](https://gtfs.org/documentation/schedule/reference/#tripstxt) regroupent des courses théoriques par véhicule et jour de service. Elles ne suffisent pas à confirmer l’identité de la rame en direct. L’accessibilité d’une rame et celle de son quai sont deux données distinctes. Le champ vélo et la plupart des numéros de quai sont vides dans l’extrait tram de décembre 2026. MyTEC ne déduit aucune garantie d’accès de ces champs.
 
-Sur le Mac, la clé personnelle se trouve dans `.env.local` à la racine du projet. Sur le VPS, elle provient de la configuration privée de Dokploy. Seul le serveur l’envoie à Belgian Mobility. Sur ce Mac, elle est déjà configurée. Sur une nouvelle installation, crée un abonnement Standard depuis le [portail développeur Belgian Mobility](https://api-management-opendata-production.developer.azure-api.net/) puis copie `.env.example` vers `.env.local` et renseigne `BMC_API_KEY` dans un éditeur. Utilise `chmod 600 .env.local` et redémarre le serveur. Ne partage jamais ce fichier.
+Sur le Mac, la clé personnelle se trouve dans `.env.local` à la racine du projet. Sur le VPS, elle provient de la configuration privée de Dokploy. Seul le serveur l’envoie à Belgian Mobility. Sur une nouvelle installation, crée un abonnement Standard depuis le [portail développeur Belgian Mobility](https://api-management-opendata-production.developer.azure-api.net/) puis copie `.env.example` vers `.env.local` et renseigne `BMC_API_KEY` dans un éditeur. Utilise `chmod 600 .env.local` et redémarre le serveur. Ne partage jamais ce fichier.
 
 Avec l’accès Standard, tant que MyTEC est visible ou qu’un suivi à distance est actif, le serveur vérifie les **positions toutes les 5 secondes environ**, les changements d’horaires toutes les 30 secondes et les perturbations toutes les 90 secondes. Les onglets et le suivi écran verrouillé partagent les mêmes requêtes sur chaque serveur. Une réponse inchangée conserve l’heure du dernier relevé TEC. Une rame sans signal exploitable reste estimée. **Sources et confidentialité** indique l’heure de publication de chaque flux, le rythme prévu et le compteur de l’installation consultée.
 

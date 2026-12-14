@@ -36,7 +36,7 @@ if (import.meta.main) {
     ['gh', 'api', '--paginate', '--slurp', 'repos/' + repo + '/releases?per_page=100'],
     { stdout: 'pipe', stderr: 'inherit' },
   )
-  if (!result.success) throw Error('Unable to read private releases')
+  if (!result.success) throw Error('Unable to read Android releases')
   const pages: { tag_name: string; target_commitish: string; draft: boolean; prerelease: boolean }[][] =
     JSON.parse(result.stdout.toString())
   const releases = pages

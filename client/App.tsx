@@ -1157,7 +1157,9 @@ function Home({
                         <button
                           className="icon-btn settings-trigger"
                           type="button"
-                          aria-label="Paramètres"
+                          aria-label={
+                            device?.update?.version ? 'Paramètres, mise à jour disponible' : 'Paramètres'
+                          }
                           title="Paramètres"
                           aria-haspopup="dialog"
                           aria-expanded={showSettings}
@@ -1168,6 +1170,7 @@ function Home({
                           }}
                         >
                           <Settings size={20} />
+                          {device?.update?.version && <i aria-hidden="true" />}
                         </button>
                       </div>
                     )}

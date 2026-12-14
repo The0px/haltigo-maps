@@ -75,20 +75,3 @@ data class Plan(
         }
     }
 }
-
-data class Update(val code: Int, val version: String) {
-    init { require(code > 0 && version.matches(Regex("[0-9]{1,5}([.][0-9]{1,5}){2}"))) }
-    val url get() = "$RELEASES/tag/android-v$version"
-
-    companion object {
-        const val RELEASES = "https://github.com/The0px/mytec/releases"
-        private val tag = Regex(Regex.escape(RELEASES) + "/tag/android-v(0|[1-9][0-9]{0,3})[.](0|[1-9][0-9]{0,2})[.](0|[1-9][0-9]{0,2})/?", RegexOption.IGNORE_CASE)
-
-        fun fromUrl(url: String): Update? {
-            val parts = tag.matchEntire(url)?.groupValues?.drop(1) ?: return null
-            val code = parts[0].toLong() * 1000000 + parts[1].toLong() * 1000 + parts[2].toLong()
-            if (code !in 1..2100000000L) return null
-            return Update(code.toInt(), parts.joinToString("."))
-        }
-    }
-}

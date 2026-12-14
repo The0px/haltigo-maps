@@ -1,6 +1,6 @@
 # Working on MyTEC
 
-MyTEC has a public web app and a privately distributed Android app for the Charleroi light rail network. It helps a rider choose a line, walk to a station, catch a tram and arrive by a chosen time. Keep rider-facing text, voice guidance and notifications in Belgian French. Write Git commit messages and pull requests in English without assistant attribution.
+MyTEC has a public web app and a publicly distributed Android app for the Charleroi light rail network. It helps a rider choose a line, walk to a station, catch a tram and arrive by a chosen time. Keep rider-facing text, voice guidance and notifications in Belgian French. Write Git commit messages and pull requests in English without assistant attribution.
 
 ## Run and verify
 
@@ -20,7 +20,7 @@ Reuse a running dev server when possible. Check `git status -sb` before editing,
 
 Read [android/README.md](android/README.md) for the build, sensor model and signing process. From `android/`, run `sh gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease` with a single worker. Use local JVM tests for deterministic routes. Report physical-device coverage separately. Keep the notification service independent of WebView. Preserve the exact origin and main-frame checks on the itinerary handoff. Android packages the shared mobile frontend with Gradle. Change the UI once in `client/`, then check the signed Android assets, back gesture, notifications and physical insets. Keep native controls in `client/components/AndroidControls.tsx` and the message protocol in `client/android.ts` and `Frontend.kt`.
 
-The private Android workflow publishes a signed APK on pushes to `main` except documentation-only changes. Its signing environment is restricted to that branch. Keep the release key and password out of the repository, build output, messages and logs. Preserve the signing certificate across updates. No app-store submission or VPS hosting of APK files.
+The official Android workflow publishes a signed APK on pushes to `main` except documentation-only changes. Its signing environment is restricted to that branch. Keep the release key and password out of the repository, build output, messages and logs. Preserve the signing certificate across updates. The in-app updater reads public APKs from the official GitHub releases. Keep downloads native, validate the checksum, package, version and signer, and require Android user confirmation. No app-store submission or VPS hosting of APK files.
 
 ## Where to make changes
 
@@ -63,6 +63,6 @@ Use the built-in browser for Codex UI checks. Report which checks used a simulat
 
 - Keep `BMC_API_KEY` server-side in the ignored `.env.local` or private Dokploy environment. Keep keys, tokens, push subscriptions, personal addresses and GPS traces out of logs, fixtures, Git, browser bundles and container images. Use public stations for examples.
 - Preserve `.cache/` and the `mytec-data` volume across restarts. They contain cached schedules, quota history and private push state. `bun run refresh` contacts LETEC and consumes quota. For intentional map regeneration, follow the ordered extraction steps and attribution notes in [README.md](./README.md).
-- Use `gh` for GitHub operations and Git for local changes and pushes. The private repository uses `main`. For an authorized release, deploy the `mytec` Compose service manually in Dokploy under `perso` → `production`. Verify the deployed revision, build checks and container health.
+- Use `gh` for GitHub operations and Git for local changes and pushes. The public repository uses `main`. For an authorized release, deploy the `mytec` Compose service manually in Dokploy under `perso` → `production`. Verify the deployed revision, build checks and container health.
 - Traefik routes HTTPS to internal port `4173` on the VPS. The deployment uses a proxied DNS record without a tunnel. MyTEC intentionally opens without sign-in on both the web and Android. Preserve exact hostname checks, same-origin API checks, bounded POST budgets and the loopback-only health probe. Verify anonymous requests return the app and public JSON directly. The version announcement endpoint alone requires a version-bound GitHub Actions identity from the release workflow on `main`.
 - Use the `cf` CLI for Cloudflare operations unless the project has a `wrangler.jsonc` or `wrangler.toml` configuration.

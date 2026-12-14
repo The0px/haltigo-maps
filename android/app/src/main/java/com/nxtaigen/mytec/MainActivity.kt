@@ -21,6 +21,7 @@ import org.json.JSONObject
 class MainActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var screen: Frontend
+    private val updates by lazy { (application as MyTec).updates }
     private var grantCallback: ((Boolean) -> Unit)? = null
     private var pendingPlan: Plan? = null
     private var readyPlan: Plan? = null
@@ -91,7 +92,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         repo.observe(observer)
         TripSession.observe(observer)
-        repo.checkVersion(false)
+        updates.observe(observer)
+        updates.check(false)
     }
 
     override fun onPostResume() {
@@ -112,6 +114,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         repo.remove(observer)
+        updates.remove(observer)
         TripSession.remove(observer)
         handler.removeCallbacksAndMessages(null)
         inFlight = false
@@ -135,8 +138,7 @@ class MainActivity : ComponentActivity() {
         }
         val state = JSONObject().put("type", "state")
             .put("version", BuildConfig.VERSION_NAME)
-            .put("checking", repo.checking).put("update", repo.available?.version)
-            .put("message", repo.checkMessage).put("locate", canLocate())
+            .put("update", updates.state()).put("locate", canLocate())
             .put("motion", canDetect()).put("notify", canNotify()).put("promotion", promotionStatus())
             .put("tracking", TripSession.plan != null)
             .put("trip", frame?.toWeb(active.fix, active.diagnostics(), measured))
@@ -153,8 +155,15 @@ class MainActivity : ComponentActivity() {
                 if (repo.timetable?.stations?.containsKey(id) == true)
                     screen.openPlans(id, data.optString("line").takeIf { it.matches(Regex("M[1-9]")) })
             }
-            "check" -> repo.checkVersion(true)
-            "release" -> github(repo.available)
+            "check" -> updates.check(true)
+            "downloadUpdate" -> updates.download()
+            "cancelUpdate" -> updates.cancel()
+            "installUpdate" -> updates.install { request ->
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) open(request)
+            }
+            "allowUpdates" -> if (updates.needsPermission()) {
+                open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
+            }
             "settings" -> appSettings()
             "notifications" -> open(notificationSettings())
             "request" -> if (pendingPlan == null && grantCallback == null) requestExtras()
@@ -220,8 +229,6 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(intent) }.onFailure { toast("Cette option n’est pas disponible sur ce téléphone.") }
     }
     fun appSettings() = open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
-    fun github(update: Update? = null) =
-        open(Intent(Intent.ACTION_VIEW, (update?.url ?: Update.RELEASES + "/latest").toUri()))
 
     private fun explainLocation() {
         AlertDialog.Builder(this).setTitle("Autoriser la localisation")

@@ -1,7 +1,6 @@
 package com.nxtaigen.mytec
 
 import android.app.Application
-import androidx.core.content.edit
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -22,13 +21,14 @@ const val ORIGIN = "https://mytec.nxtaigen.com"
 
 class MyTec : Application() {
     val repository by lazy { Repository(this) }
+    val updates by lazy { AppUpdates(this) }
 }
 val Context.repo: Repository get() = (applicationContext as MyTec).repository
 val Context.prefs get() = getSharedPreferences("preferences", Context.MODE_PRIVATE)
 
 enum class Connection { LOCAL, CONNECTING, OFFLINE, ONLINE, LIMITED }
 
-private fun readPublic(path: String, limit: Int): ByteArray {
+internal fun readPublic(path: String, limit: Int): ByteArray {
     require(path.startsWith("/") && !path.startsWith("//"))
     val url = ORIGIN + path
     val connection = URL(url).openConnection() as HttpsURLConnection
@@ -61,7 +61,6 @@ class Repository(private val app: Application) {
     private var revision = ""
     private var inFlight = false
     private var due = 0L
-    private val prefs = app.prefs
     private val geom by lazy { localJson("geometry.json") }
     var timetable: Timetable? = null
         private set
@@ -71,13 +70,6 @@ class Repository(private val app: Application) {
         private set
     var connection = Connection.LOCAL
         private set
-    var latest = runCatching { Update(prefs.getInt("code", 0), prefs.getString("version", "")!!) }.getOrNull()
-        private set
-    var checking = false
-        private set
-    var checkMessage: String? = null
-        private set
-    val available get() = latest?.takeIf { it.code > BuildConfig.VERSION_CODE }
 
     init { load() }
 
@@ -197,39 +189,5 @@ class Repository(private val app: Application) {
                 }
             }
         }
-    }
-
-    fun checkVersion(force: Boolean) {
-        if (checking || (!force && now() - prefs.getLong("checked", 0) in 0..21600L)) return
-        checking = true
-        checkMessage = null
-        emit()
-        worker.execute {
-            val candidate = runCatching {
-                val json = JSONObject(readPublic("/api/android", 1024).toString(Charsets.UTF_8))
-                val version = json.getString("version")
-                Update.fromUrl(Update.RELEASES + "/tag/android-v" + version)
-                    ?.takeIf { it.version == version && it.code == json.getInt("code") }
-            }.getOrNull()
-            main.post { checked(candidate) }
-        }
-    }
-
-    private fun checked(value: Update?) {
-        checking = false
-        if (value != null && value.code >= (latest?.code ?: 0)) {
-            latest = value
-            prefs.edit {
-                putInt("code", value.code)
-                putString("version", value.version)
-                putLong("checked", now())
-            }
-        }
-        checkMessage = when {
-            value == null -> "Vérification indisponible. Réessaie quand tu seras connecté à Internet."
-            available != null -> "Version ${available?.version} disponible sur GitHub."
-            else -> "Tu utilises la dernière version."
-        }
-        emit()
     }
 }

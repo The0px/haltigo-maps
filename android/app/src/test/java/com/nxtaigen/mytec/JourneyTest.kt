@@ -178,18 +178,6 @@ class JourneyTest {
         assertFalse(data.routes("M2", origin.id, destination.id, time, live = cancelled, at = t).contains(ride))
     }
 
-    @Test fun onlyExactGitHubTagsMayOfferAnUpdate() {
-        val url = Update.RELEASES + "/tag/android-v"
-        assertEquals(1000, Update.fromUrl(url + "0.1.0")?.code)
-        assertEquals(1001, Update.fromUrl(url + "0.1.1")?.code)
-        assertEquals(1004010, Update.fromUrl(url + "1.4.10")?.code)
-        assertNull(Update.fromUrl(url + "0.1.0#extra"))
-        assertNull(Update.fromUrl(url + "1.8.0/elsewhere"))
-        assertNull(Update.fromUrl(url + "9999.1.0"))
-        assertNull(Update.fromUrl(url.replace("github.com", "github.com.example.net") + "2.0.0"))
-        assertNull(Update.fromUrl(url.replace("mytec", "other") + "2.0.0"))
-    }
-
     @Test fun bridgeChecksCalendarStationsAndBounds() {
         val ref = JSONObject().put("trip", ride.trip.id).put("date", ride.date.toString())
             .put("line", ride.line).put("from", ride.from).put("to", ride.to)
@@ -199,7 +187,5 @@ class JourneyTest {
         ref.put("line", "M4")
         assertTrue(runCatching { Plan.fromWeb(msg.toString(), data) }.isFailure)
         assertTrue(runCatching { Plan.fromWeb(" ".repeat(480001), data) }.isFailure)
-        assertTrue(runCatching { Update(2, "1.2.3/../../other") }.isFailure)
-        assertEquals("https://github.com/The0px/mytec/releases/tag/android-v1.2.3", Update(2, "1.2.3").url)
     }
 }

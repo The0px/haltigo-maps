@@ -266,6 +266,7 @@ svg {
   margin-left: auto;
 }
 .icon-btn.settings-trigger {
+  position: relative;
   margin-left: 7px;
 }
 .icon-btn.saved,
@@ -637,7 +638,8 @@ svg {
   place-items: center;
   position: relative;
 }
-.alerts-trigger i {
+.alerts-trigger i,
+.settings-trigger i {
   position: absolute;
   right: 10px;
   top: 9px;
@@ -646,6 +648,11 @@ svg {
   border: 2px solid white;
   border-radius: 50%;
   background: #f65e42;
+}
+.settings-trigger i {
+  right: 4px;
+  top: 4px;
+  background: #008356;
 }
 .preview-toolbar {
   align-items: center;

@@ -16,7 +16,7 @@ test('seul le workflow Android de main peut annoncer un numéro plus récent', a
       aud: 'https://mytec.nxtaigen.com/api/android/0.1.2',
       repository_id: '1494289446',
       repository: 'The0px/mytec',
-      repository_visibility: 'private',
+      repository_visibility: 'public',
       ref: 'refs/heads/main',
       event_name: 'push',
       workflow_ref: 'The0px/mytec/.github/workflows/android.yml@refs/heads/main',
@@ -40,7 +40,9 @@ test('seul le workflow Android de main peut annoncer un numéro plus récent', a
       { ref: 'refs/heads/topic' },
       { event_name: 'pull_request' },
       { workflow_ref: 'other' },
-      { repository_visibility: 'public' },
+      { repository_visibility: 'private' },
+      { repository_visibility: undefined },
+      { event_name: 'pull_request_target' },
       { iss: 'https://example.net' },
     ])
       expect(await releases.announce('0.1.2', await token(change))).toBe(false)

@@ -22,7 +22,7 @@ permissions: {}
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && github.repository == 'The0px/mytec' && github.event.repository.private
+    if: github.ref == 'refs/heads/main' && github.repository == 'The0px/mytec' && github.repository_id == '1494289446' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -85,9 +85,9 @@ jobs:
           compression-level: 0
 
   release:
-    name: Sign and publish to the private repository
+    name: Sign and publish the official Android APK
     needs: build
-    if: needs.build.outputs.version != '' && github.ref == 'refs/heads/main' && github.event.repository.private
+    if: needs.build.outputs.version != '' && github.ref == 'refs/heads/main' && github.repository == 'The0px/mytec' && github.repository_id == '1494289446' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: mytec-android
@@ -114,7 +114,8 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app-release-unsigned.apk > manifest.txt
           grep -Fq "name='com.nxtaigen.mytec' versionCode='$VERSION_CODE' versionName='$VERSION'" manifest.txt
           grep -Fq "targetSdkVersion:'36'" manifest.txt
-          if grep -Eq 'application-debuggable|ACCESS_BACKGROUND_LOCATION|REQUEST_INSTALL_PACKAGES' manifest.txt; then exit 1; fi
+          grep -Fq "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" manifest.txt
+          if grep -Eq 'application-debuggable|ACCESS_BACKGROUND_LOCATION|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|android.permission.INSTALL_PACKAGES' manifest.txt; then exit 1; fi
       - name: Sign with the personal MyTEC certificate
         env:
           KEY_B64: ${{ secrets.MYTEC_ANDROID_KEYSTORE_B64 }}
@@ -147,9 +148,11 @@ jobs:
           set -euo pipefail
           apk="MyTEC-$VERSION.apk"
           tag="android-v$VERSION"
-          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.id == 1494289446 and .visibility == "public"')" = true
           cat > notes.md <<'NOTES'
-          **Installation Android** · Télécharge le fichier APK ci-dessous depuis ton compte GitHub. Pour une mise à jour, ouvre le fichier en gardant MyTEC installé.
+          **Première installation et versions antérieures à 0.1.7** · Télécharge et ouvre le fichier APK ci-dessous, sans désinstaller MyTEC. Aucun compte GitHub n’est nécessaire.
+
+          **Mises à jour dans MyTEC** · Dans **Paramètres → Trajets → MyTEC Android**, télécharge la nouvelle version. Une fois le fichier vérifié, autorise MyTEC à installer des applications si Android le demande, puis confirme la mise à jour.
 
           MyTEC ouvre directement la carte, sans connexion. Choisis un trajet et lance le guidage. Pour le suivi écran verrouillé, autorise la localisation précise, la détection d’activité et les notifications.
 
@@ -164,6 +167,7 @@ jobs:
   announce:
     name: Announce the published version to MyTEC
     needs: [build, release]
+    if: github.ref == 'refs/heads/main' && github.repository == 'The0px/mytec' && github.repository_id == '1494289446' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
