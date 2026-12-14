@@ -11,11 +11,37 @@ export const maxBend = 59
 export const modelLength = (zoom: number, phone: boolean) =>
   clamp((phone ? 64 : 88) + (zoom - 14.4) * 17, phone ? 36 : 43, phone ? 98 : 131)
 
-export type Pose = { coord: Coord; bearing: number; rail?: Rail; offset: number }
+export type Pose = {
+  coord: Coord
+  bearing: number
+  rail?: Rail
+  offset: number
+  nearbyStop?: number
+  // Orientation and articulation only. An inconsistent report may never
+  // advance the cab, predict movement or establish a station call.
+  displayRail?: Rail
+}
 export type Motion = { from: Pose; to: Pose; time: number; duration: number }
 
 function onRail(rail: Rail, offset: number): Pose {
   return { rail, offset, coord: rail.path.at(offset), bearing: rail.path.bearingAt(offset, 8) }
+}
+
+// A stationary tram may already report the next platform. Match only a
+// neighbouring call on this branch, using the same anchor as the station dot.
+// This visual inference must never drive stop detection or notifications.
+function nearbyStop(train: Train, rail: Rail, offset: number) {
+  const { observation: fix, run, next } = train
+  if (!fix?.stop || !run || train.current || fix.speed == null || fix.speed >= 0.6) return
+  const radius = fix.status === 1 ? 85 : 45
+  for (const visit of run.visits) {
+    const stop = rail.offsets[visit.index]
+    if (visit.skipped || Math.abs(stop - offset) > radius) continue
+    const following = next?.index === visit.index + 1 && next.platform === fix.stop
+    if (fix.stop !== visit.platform && (fix.status === 1 || !following)) continue
+    if (distance(train.position, rail.path.at(stop)) <= radius)
+      return { ...onRail(rail, stop), nearbyStop: visit.index }
+  }
 }
 
 export function targetPose(train: Train, network: RailNetwork): Pose {
@@ -23,14 +49,28 @@ export function targetPose(train: Train, network: RailNetwork): Pose {
   const rail = run && network.tracks[run.trip.pattern]
   if (rail && !observation && train.offset != null) return onRail(rail, railOffset(rail, train.offset))
   const raw = { coord: position, bearing, offset: 0 }
-  if (!observation || train.inconsistent) return raw
+  if (!observation) return raw
+  const stopped = observation.status === 1 || (observation.speed != null && observation.speed < 0.6)
+  if (train.inconsistent) {
+    // At rest the feed can send 0° together with a contradictory stop ID.
+    // Ignore both, and only align to a nearby part of this exact service.
+    if (!stopped || !rail || rail.line !== train.line) return raw
+    const here = rail.path.project(position)
+    if (here.distance > 24) return raw
+    const { coord, bearing, offset } = onRail(rail, here.offset)
+    return { coord, bearing, offset, displayRail: rail }
+  }
   const platform = train.current
   if (
     rail &&
     platform &&
     !platform.skipped &&
     (observation.status === 1 || (observation.speed ?? 0) < 0.6) &&
-    distance(position, rail.path.at(rail.offsets[platform.index])) < (observation.status === 1 ? 95 : 65)
+    ((observation.status === 1 &&
+      observation.stop === platform.platform &&
+      train.inconsistent === false) ||
+      distance(position, rail.path.at(rail.offsets[platform.index])) <
+        (observation.status === 1 ? 95 : 65))
   )
     return onRail(rail, rail.offsets[platform.index])
   const end = rail && train.next?.index === observation.segmentEnd ? observation.segmentEnd : undefined
@@ -40,11 +80,12 @@ export function targetPose(train: Train, network: RailNetwork): Pose {
     if (candidate.line !== train.line) continue
     const here = projectVehicle(candidate.path, candidate.offsets, position, end)
     if (here.distance > (rail ? 75 : 40)) continue
+    if (rail) return nearbyStop(train, rail, here.offset) ?? onRail(rail, here.offset)
     const direction =
-      observation.bearing == null
+      stopped || observation.bearing == null
         ? 0
         : Math.abs(turnAngle(observation.bearing, candidate.path.bearingAt(here.offset)))
-    const score = here.distance + (rail ? 0 : direction * 0.18)
+    const score = here.distance + direction * 0.18
     if (score < best) {
       best = score
       result = onRail(candidate, here.offset)
@@ -107,6 +148,7 @@ export function estimatedPlatform(train: Train, drawing: Drawing) {
   const { rail, offset } = pose
   if (!rail || !train.observation || train.inconsistent) return
   if (pause) return pause.visit
+  if (pose.nearbyStop != null) return platformAt(rail, offset, train.run?.visits[pose.nearbyStop])
   if (offset > base.offset) return platformAt(rail, offset, train.current, train.next)
 }
 
@@ -121,8 +163,15 @@ export function trainDrawing(
 ): Drawing {
   const { observation: fix, run } = train
   const rail = run && network.tracks[run.trip.pattern]
-  const base =
-    fix && fix === last?.fix && last.base.rail === rail ? last.base : targetPose(train, network)
+  const previous = fix && fix === last?.fix ? last.base : undefined
+  const reusable =
+    previous &&
+    (train.inconsistent
+      ? !!rail && previous.displayRail === rail
+      : !previous.displayRail &&
+        previous.rail === rail &&
+        (previous.nearbyStop == null || !run?.visits[previous.nearbyStop]?.skipped))
+  const base = reusable ? previous : targetPose(train, network)
   const pose = animate ? livePose(train, base, time) : base
   const drawing: Drawing = { pose, base, time, fix }
   if (
@@ -179,10 +228,16 @@ function laneAt(rail: Rail, s: number, metersPerPixel: number) {
   const { offsets, lanes } = rail
   let i = 0
   while (i < lanes.length - 1 && offsets[i + 1] < s) i++
-  // Join different numbers of parallel lines underneath the station marker.
-  const blend = clamp(10 * metersPerPixel, 10, 55)
+  // The parallel lines share one dot per station. Taper the display offset
+  // on approach so the centre joint rests on that dot in both directions.
   const left = s - offsets[i],
     right = offsets[i + 1] - s
+  if (rail.names) {
+    const t = clamp(Math.min(left, right) / clamp(22 * metersPerPixel, 13, 80), 0, 1)
+    return lanes[i] * t * t * (3 - 2 * t)
+  }
+  // Unmarked track sections retain their lane through the junction.
+  const blend = clamp(10 * metersPerPixel, 10, 55)
   if (i && left < blend) return lanes[i] + (lanes[i - 1] - lanes[i]) * 0.5 * (1 - left / blend)
   if (i + 1 < lanes.length && right < blend)
     return lanes[i] + (lanes[i + 1] - lanes[i]) * 0.5 * (1 - right / blend)
@@ -197,20 +252,29 @@ export function laneMargin(rail: Rail | undefined, metersPerPixel: number) {
   return widest * laneWidth(metersPerPixel)
 }
 
-// Extend the end tangents so the last bogie remains behind its cab at a terminus.
+function lateralAt(rail: Rail, s: number, metersPerPixel: number) {
+  return metersPerPixel === 0
+    ? 0
+    : laneAt(rail, clamp(s, 0, rail.path.total), metersPerPixel) * laneWidth(metersPerPixel)
+}
+
 export function sample(rail: Rail, s: number, metersPerPixel = 0): Coord {
+  return pointOnTrack(rail, s, lateralAt(rail, s, metersPerPixel))
+}
+
+// Extend the end tangents so the last bogie remains behind its cab at a terminus.
+function pointOnTrack(rail: Rail, s: number, lateral: number): Coord {
   const path = rail.path
   const offset = clamp(s, 0, path.total)
   let p = path.at(offset)
-  const lateral =
-    metersPerPixel === 0 ? 0 : laneAt(rail, offset, metersPerPixel) * laneWidth(metersPerPixel)
   if (lateral) p = move(p, path.bearingAt(offset, clamp(Math.abs(lateral) * 2, 5, 50)) + 90, lateral)
   if (s !== offset) p = move(p, path.bearingAt(offset, 5), s - offset)
   return p
 }
 
 export function articulation(pose: Pose, scale: number, metersPerPixel = 0) {
-  const { rail, offset, coord, bearing: heading } = pose
+  const { offset, coord, bearing: heading } = pose
+  const rail = pose.rail ?? pose.displayRail
   if (!rail || !rail.path.total)
     return {
       coord,
@@ -222,21 +286,24 @@ export function articulation(pose: Pose, scale: number, metersPerPixel = 0) {
       rearAxle: heading,
       centerAxle: heading,
     }
-  const pivot = sample(rail, offset, metersPerPixel)
+  // Both carriages share the pivot's display lane. Sampling the taper at
+  // each axle would introduce an artificial bend on a straight platform.
+  const shift = lateralAt(rail, offset, metersPerPixel)
+  const at = (s: number) => pointOnTrack(rail, s, shift)
+  const pivot = at(offset)
   const arm = bogieArm * scale
-  const tangent = (s: number) =>
-    bearing(sample(rail, s - scale, metersPerPixel), sample(rail, s + scale, metersPerPixel))
+  const tangent = (s: number) => bearing(at(s - scale), at(s + scale))
   function end(direction: number) {
     // Solve for a fixed distance between pivots. On a curve the rail arc is
     // longer than this rigid wheelbase, especially with the enlarged map model.
     let arc = arm
     for (let i = 0; i < 6; i++) {
-      const error = arm - distance(pivot, sample(rail!, offset + direction * arc, metersPerPixel))
+      const error = arm - distance(pivot, at(offset + direction * arc))
       if (Math.abs(error) < 0.01) break
       arc = clamp(arc + error, arm * 0.65, arm * 1.32)
     }
     const s = offset + direction * arc
-    const axle = sample(rail!, s, metersPerPixel)
+    const axle = at(s)
     return { heading: direction > 0 ? bearing(pivot, axle) : bearing(axle, pivot), axle: tangent(s) }
   }
   const front = end(1),

@@ -184,7 +184,13 @@ export function crossing(g: Batch, [x, z, bearing, width]: Crossing, y: number) 
   }
 }
 
-export function townHouse(g: Batch, feature: Feature, detail = true, shade?: Batch) {
+export function townHouse(
+  g: Batch,
+  feature: Feature,
+  detail = true,
+  shade?: Batch,
+  adjacent?: number[],
+) {
   const path = feature[2],
     seed = seedAt(path[0], path[1])
   const shape = dimensions(feature, seed, detail)
@@ -192,8 +198,10 @@ export function townHouse(g: Batch, feature: Feature, detail = true, shade?: Bat
   const { front, wall, roof } = architecture(feature, seed, true)
   // Reserve windows, shop fronts and paintwork for the eye-level camera.
   // On the map the real footprint, roof and a soft base gradient carry the volume.
-  walls(path, front, ({ at: p, light }) => {
-    g.quad(p(0, 0), p(1, 0), p(1, h), p(0, h), wall, light * 0.74, light * 1.04)
+  walls(path, front, ({ at: p, light }, edge) => {
+    const adjoining = adjacent?.[edge] ?? 0
+    if (adjoining >= h) return
+    g.quad(p(0, adjoining), p(1, adjoining), p(1, h), p(0, h), wall, light * 0.74, light * 1.04)
     if (shade && light < 0.83) projectShadow(shade, p(0, sun.ground), p(1, sun.ground), h + 0.45 * rise)
   })
   roofTop(g, path, shape, roof, wall)

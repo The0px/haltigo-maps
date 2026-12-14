@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { Map as LibreMap } from 'maplibre-gl'
 import type { Map as BoxMap } from 'mapbox-gl'
 import { api } from '../api'
+import { isAndroid } from '../android'
 import { reserveMap } from './budget'
 
 type Local = typeof import('./localSdk')
@@ -22,7 +23,7 @@ export function cameraTools(map: LibreMap) {
 }
 
 type SDK = typeof import('./standardSdk').default
-type Standard = { sdk: SDK; token: string }
+type Standard = { sdk: SDK; token: string; slowStart: boolean }
 export type StandardView = { map: BoxMap; sdk: SDK }
 const engines = new WeakMap<LibreMap, StandardView>()
 const listeners = new Set<() => void>()
@@ -64,29 +65,52 @@ export async function loadStandard(): Promise<Standard | false> {
       (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
     )
       return false
+    const installed = isAndroid()
     let token = ''
     const allowed = await reserveMap('map', async () => {
-      const reply = await api<{ token?: string }>('mapbox', {}, AbortSignal.timeout(2700))
+      const reply = await api<{ token?: string }>(
+        'mapbox',
+        {},
+        AbortSignal.timeout(installed ? 5000 : 2700),
+      )
       token = reply.token ?? ''
       return token.startsWith('pk.')
     })
     if (!allowed || !navigator.onLine) return false
+    // Android reads the SDK from the signed app. Slow compilation of a
+    // local module is not a network failure.
+    const start = performance.now()
     let timer: number | undefined
     try {
       const module = await Promise.race([
         import('./standardSdk'),
         new Promise<undefined>((resolve) => {
-          timer = window.setTimeout(() => resolve(undefined), 5200)
+          timer = window.setTimeout(() => resolve(undefined), installed ? 16000 : 5200)
         }),
       ])
       const sdk = module?.default
-      return sdk?.supported() && navigator.onLine && !local ? { sdk, token } : false
+      return sdk?.supported() && navigator.onLine && !local
+        ? {
+            sdk,
+            token,
+            slowStart:
+              installed && (navigator.hardwareConcurrency <= 2 || performance.now() - start > 1800),
+          }
+        : false
     } finally {
       window.clearTimeout(timer)
     }
   } catch {
     return false
   }
+}
+
+// A worker can inherit the proxy's same-origin policy independently of the
+// document. Mapbox checks the HTTPS origin, never the rider's URL or query.
+export function standardRequest(url: string) {
+  return url.startsWith('https://api.mapbox.com/')
+    ? { url, referrerPolicy: 'strict-origin' as const }
+    : { url }
 }
 
 export function startStandard(
@@ -107,6 +131,10 @@ export function startStandard(
     container,
     style: 'mapbox://styles/mapbox/standard',
     accessToken: token,
+    transformRequest: standardRequest,
+    // Smooth roof edges on low-density screens without multiplying the
+    // framebuffer cost on a high-DPI phone or a slow WebView.
+    antialias: !provider.slowStart && window.devicePixelRatio < 1.5,
     projection: 'mercator',
     language: 'fr',
     maxPitch: 85,
@@ -129,7 +157,7 @@ export function startStandard(
         show3dObjects: options.pitch > 0,
         show3dBuildings: true,
         show3dTrees: true,
-        show3dFacades: true,
+        show3dFacades: false,
         show3dLandmarks: true,
       },
     },

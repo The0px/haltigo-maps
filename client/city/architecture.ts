@@ -1,5 +1,5 @@
 import type { Batch } from './batch'
-import { inCentre, type Feature } from './plan'
+import { dimensions, inCentre, seedAt, type Feature } from './plan'
 import type { Vec } from './space'
 
 const brick = ['#b46c52', '#cfb194', '#a46c5b', '#d9c7bc', '#b37e66', '#dad6d1', '#bf8c76', '#995543']
@@ -61,15 +61,55 @@ export type Facade = {
   end: boolean
 }
 
-// The signed area fixes the outward normal even when the OSM way is
-// wound backwards. All trim, glazing and porches use this same surface.
-export function walls(path: number[], front: number, draw: (side: Facade) => void) {
+function winding(path: number[]) {
   let area = 0
   for (let i = 0; i < path.length; i += 2) {
     const j = (i + 2) % path.length
     area += path[i] * path[j + 1] - path[j] * path[i + 1]
   }
-  const sign = Math.sign(area) || 1
+  return Math.sign(area) || 1
+}
+
+// Only join neighbours drawn together. A building removed for a walking
+// path, a platform or a different tile must leave a closed exterior wall.
+export function partyWalls(homes: Feature[], detail: boolean) {
+  const bases = new Map<Feature, number[]>()
+  const edges = new Map<string, { home: Feature; edge: number; side: number; h: number }>()
+  function join(home: Feature, edge: number, height: number) {
+    let levels = bases.get(home)
+    if (!levels) bases.set(home, (levels = []))
+    levels[edge] = height
+  }
+  for (const home of homes) {
+    const path = home[2],
+      sign = winding(path)
+    const { h } = dimensions(home, seedAt(path[0], path[1]), detail)
+    for (let i = 0; i < path.length; i += 2) {
+      const j = (i + 2) % path.length
+      const x = path[i],
+        z = path[i + 1],
+        u = path[j],
+        v = path[j + 1]
+      if (x === u && z === v) continue
+      const forward = x < u || (x === u && z < v)
+      const key = forward ? `${x},${z}/${u},${v}` : `${u},${v}/${x},${z}`
+      const side = forward ? sign : -sign
+      const other = edges.get(key)
+      if (!other) edges.set(key, { home, edge: i / 2, side, h })
+      else if (other.home !== home && other.side !== side) {
+        join(home, i / 2, other.h)
+        join(other.home, other.edge, h)
+        edges.delete(key)
+      }
+    }
+  }
+  return bases
+}
+
+// The signed area fixes the outward normal even when the OSM way is
+// wound backwards. All trim, glazing and porches use this same surface.
+export function walls(path: number[], front: number, draw: (side: Facade, edge: number) => void) {
+  const sign = winding(path)
   const ix = Math.max(0, 2 * front)
   const fx = path[(ix + 2) % path.length] - path[ix],
     fz = path[((ix + 2) % path.length) + 1] - path[ix + 1]
@@ -86,7 +126,7 @@ export function walls(path: number[], front: number, draw: (side: Facade) => voi
       b = (-sign * dx) / length
     const at = (u: number, y: number, out = 0): Vec => [x + dx * u + a * out, y, z + dz * u + b * out]
     const end = front !== -1 && Math.abs(fx * dx + fz * dz) < length * width * 0.44
-    draw({ at, length, light: 0.83 - 0.18 * a - 0.19 * b, front: i === 2 * front, end })
+    draw({ at, length, light: 0.83 - 0.18 * a - 0.19 * b, front: i === 2 * front, end }, i / 2)
   }
 }
 

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import type { BufferGeometry } from 'three'
-import { walls, architecture } from '../client/city/architecture'
+import { featureFilter } from '@maplibre/maplibre-gl-style-spec'
+import { MercatorCoordinate } from 'maplibre-gl'
+import { walls, architecture, partyWalls } from '../client/city/architecture'
 import { Batch, columns, tiles } from '../client/city/batch'
 import { roofTop, townHouse } from '../client/city/blocks'
 import { building } from '../client/cab/facades'
@@ -10,7 +12,7 @@ import { coordinates, location } from '../client/city/space'
 import { blockGeometry, cityBlocks } from '../client/map/cityLayer'
 import { sun } from '../client/city/sun'
 import { shadowMaterial } from '../client/map/shadows'
-import { centreline } from '../client/map/coverage'
+import { centreline, outsideCity, ownsBuilding } from '../client/map/coverage'
 import { scenery } from './scenery'
 
 function validFeature(f: Feature) {
@@ -87,6 +89,37 @@ describe('Plan commun à la carte et à la cabine', () => {
         }
       })
       expect([front, ends]).toEqual([1, 2])
+    }
+  })
+  test('deux maisons mitoyennes ne dessinent que le haut du mur visible dans les deux vues', () => {
+    const left: Feature = ['building', 6, [0, 0, 10, 0, 10, 10, 0, 10], [60], [1, 'shop']]
+    const right: Feature = ['building', 11, [10, 0, 10, 10, 18, 10, 18, 0], [110], [0, 'shop']]
+    for (const detail of [false, true]) {
+      const pair = partyWalls([left, right], detail)
+      expect(pair.get(left)?.[1]).toBe(11)
+      expect(pair.get(right)?.[0]).toBe(6)
+      // Removing one neighbour for track clearance restores the whole facade.
+      expect(partyWalls([left], detail).size).toBe(0)
+      for (const map of [false, true]) {
+        const batch = new Batch()
+        for (const f of [left, right]) {
+          if (map) townHouse(batch, f, detail, undefined, pair.get(f))
+          else building(batch, f, seedAt(f[2][0], f[2][1]), detail, pair.get(f))
+        }
+        const { geometry } = batch.finish()
+        const p = geometry.attributes.position,
+          indices = geometry.index!.array
+        let faces = 0
+        for (let i = 0; i < indices.length; i += 3) {
+          const tri = [indices[i], indices[i + 1], indices[i + 2]]
+          if (!tri.every((k) => p.getX(k) === 10)) continue
+          faces++
+          expect(Math.min(...tri.map((k) => p.getY(k)))).toBeCloseTo(6)
+          expect(Math.max(...tri.map((k) => p.getY(k)))).toBeCloseTo(11)
+        }
+        expect(faces).toBe(2)
+        geometry.dispose()
+      }
     }
   })
   test('les quatre pans respectent le contour, le faîte et le sens des murs', () => {
@@ -245,6 +278,49 @@ describe('Plan commun à la carte et à la cabine', () => {
       b = p(200, 0),
       c = p(200, 100)
     expect(centreline([a, p(40, 2), b, p(196, 70), c])).toEqual([a, b, c])
+  })
+  test('chaque immeuble est attribué au relief local ou à une extrusion vectorielle', () => {
+    const { filter } = featureFilter(outsideCity(), 'buildings')
+    const zoom = 14,
+      n = 2 ** zoom
+    // Exercise the real vector worker filter, including its tile rounding.
+    for (const [x, z, local] of [
+      [-840, -840, true],
+      [-700, -5950, true],
+      [-180, 665, true],
+      [2660, -1260, true],
+      [2400, 2200, false],
+    ] as const) {
+      const corners = [
+        [x, z],
+        [x + 8, z],
+        [x + 8, z + 12],
+        [x, z + 12],
+        [x, z],
+      ]
+      const at = corners.map(([x, z]) => MercatorCoordinate.fromLngLat(coordinates({ x, z })))
+      const tile = { z: zoom, x: Math.floor(at[0].x * n), y: Math.floor(at[0].y * n) }
+      const ring = at.map((p) => ({
+        x: Math.round((p.x * n - tile.x) * 8192),
+        y: Math.round((p.y * n - tile.y) * 8192),
+      }))
+      const extruded = filter(
+        { zoom },
+        { type: 'Polygon', properties: {}, geometry: [ring] },
+        tile as Parameters<typeof filter>[2],
+      )
+      expect(ownsBuilding(corners.flat())).toBe(local)
+      expect(extruded).toBe(!local)
+    }
+  })
+  test('les quartiers hors du masque restent visibles hors connexion', () => {
+    const homes: Feature[] = [['building', 8, [2400, 2200, 2408, 2200, 2408, 2212, 2400, 2212], [80]]]
+    const [block] = cityBlocks({ ...scenery, features: homes, trees: [], crossings: [], parking: [] })
+    for (const tiled of [false, true, false]) {
+      const { geometry } = blockGeometry(block, true, undefined, undefined, tiled)
+      expect(geometry.attributes.position.count > 0).toBe(!tiled)
+      geometry.dispose()
+    }
   })
   test('chaque texture occupe sa propre case, la peinture unie reste blanche', () => {
     const g = new Batch()

@@ -15,6 +15,7 @@ import {
   type CustomRenderMethodInput,
 } from 'maplibre-gl'
 import { Batch } from '../city/batch'
+import { partyWalls } from '../city/architecture'
 import { crossing, townHouse, tree } from '../city/blocks'
 import { landmarks, replacedBuilding } from '../city/landmarks'
 import { industry } from '../city/industry'
@@ -31,13 +32,14 @@ import { parkedCar, structure } from '../city/streets'
 import { location, origin } from '../city/space'
 import { clamp } from '../../shared/geo'
 import { landmarkShadows, shadowMaterial } from './shadows'
-import { outsideCity } from './coverage'
+import { outsideCity, ownsBuilding } from './coverage'
 
 const span = 264
 type Block = {
   x: number
   z: number
   homes: Feature[]
+  maskedHomes?: Feature[]
   trees: Planting[]
   streets: Crossing[]
   parking: Parked[]
@@ -81,10 +83,16 @@ export function blockGeometry(
   detail = true,
   material?: MeshBasicMaterial,
   shadow?: MeshBasicMaterial,
+  tiled = false,
 ) {
   const g = new Batch()
-  const shade = detail && shadow && (block.homes.length || block.trees.length) ? new Batch() : undefined
-  for (const f of block.homes) townHouse(g, f, detail, shade)
+  // Only test buildings in visible blocks, once, regardless of level of detail.
+  const homes = tiled
+    ? (block.maskedHomes ??= block.homes.filter((f) => ownsBuilding(f[2])))
+    : block.homes
+  const shade = detail && shadow && (homes.length || block.trees.length) ? new Batch() : undefined
+  const adjacent = partyWalls(homes, detail)
+  for (const f of homes) townHouse(g, f, detail, shade, adjacent.get(f))
   for (const f of block.bridges) structure(g, f)
   for (const [x, z] of block.trees) tree(g, x, z, detail, 0.02, shade)
   if (detail) {
@@ -131,6 +139,7 @@ export class CityLayer implements CustomLayerInterface {
   private frame?: number
   private disposed = false
   private fetching = false
+  private tiled = false
   private hidden = false
   private paint = new MeshBasicMaterial({ side: DoubleSide, vertexColors: true })
   private shade = shadowMaterial()
@@ -193,7 +202,9 @@ export class CityLayer implements CustomLayerInterface {
           .then((data) => {
             if (this.disposed) return
             // Keep the vector extrusions as fallback until the plan is ready.
-            this.map.setFilter('buildings', outsideCity())
+            // The offline GeoJSON layer has its own ground feature filter.
+            this.tiled = this.map.getSource('base')?.type === 'vector'
+            if (this.tiled) this.map.setFilter('buildings', outsideCity())
             this.blocks = data
             this.select()
           })
@@ -240,7 +251,7 @@ export class CityLayer implements CustomLayerInterface {
     do {
       const { block, detail } = this.queue.shift()!
       const old = this.objects.get(block)?.mesh
-      const mesh = blockGeometry(block, detail, this.paint, this.shade)
+      const mesh = blockGeometry(block, detail, this.paint, this.shade, this.tiled)
       if (old) releaseBlock(old)
       this.city.add(mesh)
       this.objects.set(block, { mesh, detail })

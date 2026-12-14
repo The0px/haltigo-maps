@@ -13,6 +13,7 @@ import {
 } from '../city/plan'
 import { surface, tree, crossing } from '../city/blocks'
 import { building } from './facades'
+import { partyWalls } from '../city/architecture'
 import { lights, parkedCar, structure } from '../city/streets'
 import { landmarks, replacedBuilding, type Landmark } from '../city/landmarks'
 import { industry } from '../city/industry'
@@ -236,15 +237,15 @@ export function neighborhood(route: Corridor, material?: MeshBasicMaterial) {
   }
   function build(id: number, detail: boolean) {
     const g = new Batch()
+    const homes: Feature[] = []
     for (const f of tiles.get(id) ?? []) {
       const [kind, , path] = f
       const { left, top, right, bottom } = bounds(path)
       const x = (left + right) * 0.5,
         z = (top + bottom) * 0.5
-      const seed = seedAt(path[0], path[1])
       if (kind === 'factory' || kind === 'building') {
         if (replacedBuilding(x, z) || blocked(x, z) || overTrack(path)) continue
-        building(g, f, seed, detail)
+        homes.push(f)
       } else if (kind === 'yard' || kind === 'plaza' || kind === 'parking') {
         surface(
           g,
@@ -257,6 +258,8 @@ export function neighborhood(route: Corridor, material?: MeshBasicMaterial) {
       } else if (kind === 'street' || kind === 'avenue' || kind === 'river') avenue(g, path, kind)
       else if (detail || kind === 'overpass' || kind === 'rail') structure(g, f, blocked)
     }
+    const adjacent = partyWalls(homes, detail)
+    for (const f of homes) building(g, f, seedAt(f[2][0], f[2][1]), detail, adjacent.get(f))
     const items = streetDetails.get(id)
     if (items) {
       for (const t of items.trees) {

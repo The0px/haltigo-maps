@@ -177,6 +177,8 @@ Les fenêtres sont glissantes. Les plafonds du VPS couvrent tous les visiteurs. 
 
 Pour le VPS, définir les variables privées `MAPBOX_MAP_ORIGIN=https://mytec.nxtaigen.com`, `MAPBOX_MAP_TOKEN` et `MAPBOX_API_TOKEN`. Le premier jeton doit être [limité au domaine](https://docs.mapbox.com/accounts/guides/tokens/) avec les droits publics `styles:read` et `fonts:read`. Seul ce jeton peut être délivré au navigateur par `POST /api/mapbox` après contrôle. Le second reste sur le serveur. Leur absence, une origine incorrecte ou deux valeurs identiques désactivent l’intégration en production. En local, `MAPBOX_PREVIEW` est réservé aux essais sur la boucle locale. Omettre toutes les variables pour couper les services hébergés.
 
+Pour vérifier l’activation après un déploiement, ouvrir **Paramètres → Carte** et attendre **Mapbox actif**. Dans l’onglet Réseau, vérifier qu’une requête de tuiles vers `api.mapbox.com/v4/` aboutit et que son en-tête `Referer` contient uniquement `https://mytec.nxtaigen.com/`. Un style chargé seul ne suffit pas. Le document et les requêtes du moteur de carte précisent `strict-origin` pour conserver ce contrôle même derrière un proxy qui renvoie `same-origin`. Éviter de copier les URL complètes, car elles contiennent le jeton public.
+
 ## Vie privée et limites
 
 - Le plan d’accès isolé utilise [Apple Plans](https://developer.apple.com/documentation/applemapsserverapi/) uniquement à la demande. Le serveur accepte un identifiant de station TEC et un indice d’entrée. Il transmet à Apple les coordonnées publiques de l’accès sélectionné pour obtenir une rue proche. Le navigateur reçoit un jeton MapKit JS temporaire limité au domaine. Les réponses géographiques d’Apple ne sont ni stockées ni reprises dans le routage ou les modèles 3D.

@@ -86,9 +86,10 @@ class Repository(private val app: Application) {
     private fun emit() = listeners.toList().forEach { it() }
 
     private fun localJson(name: String) = app.assets.open(name).bufferedReader().use { JSONObject(it.readText()) }
+    private fun bundledSchedule() = app.assets.open("metro.json").use { it.readBytes() }
     @Synchronized private fun localSchedule(): Timetable {
         cachedSchedule?.let { return it }
-        val bundled = app.assets.open("metro.json").use { it.readBytes() }
+        val bundled = bundledSchedule()
         val raw = JSONObject(bundled.toString(Charsets.UTF_8))
         val cached = runCatching {
             val bytes = GZIPInputStream(cache.openRead()).use { it.readBytes() }
@@ -119,6 +120,9 @@ class Repository(private val app: Application) {
     // Called on the WebView I/O thread. The first draw never waits on the radio.
     // Once the live feed advertises a newer revision both clients use one copy.
     fun scheduleBytes(published: Long): ByteArray {
+        // On first install the signed timetable is the only local revision.
+        // Serve it without blocking WebView behind the native routing index.
+        if (published == 0L && networkBytes == null && !cache.baseFile.isFile) return bundledSchedule()
         if (networkBytes == null) runCatching { localSchedule() }
         if (published > (cachedSchedule?.published ?: 0L)) {
             val result = network(published)
@@ -130,7 +134,7 @@ class Repository(private val app: Application) {
                 }
             }
         }
-        return networkBytes ?: app.assets.open("metro.json").use { it.readBytes() }
+        return networkBytes ?: bundledSchedule()
     }
 
     @Synchronized private fun network(revision: Long): Timetable {

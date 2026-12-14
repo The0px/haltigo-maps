@@ -133,6 +133,7 @@ export class Trams implements CustomLayerInterface {
       }
       if (
         m.to.rail === to.rail &&
+        m.to.displayRail === to.displayRail &&
         m.to.offset === to.offset &&
         m.to.coord[0] === to.coord[0] &&
         m.to.coord[1] === to.coord[1] &&
@@ -263,7 +264,7 @@ export class Trams implements CustomLayerInterface {
           (end.x - this.center.x) / this.unit,
           (this.center.y - end.y) / this.unit,
           scale,
-          travel + laneMargin(m.to.rail, laneScale),
+          travel + laneMargin(m.to.rail ?? m.to.displayRail, laneScale),
         )
         if (shown !== m.visible) {
           layout = true

@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { passage, Timetable, type Train, type Visit } from '../shared/metro'
+import { passage, Timetable, trainFix, type Train, type Visit } from '../shared/metro'
+import { distance, move, turnAngle } from '../shared/geo'
 import { journeyNotice, rideProgress } from '../shared/tracking'
 import { RunPanel } from '../client/components/RunPanel'
 import { buildRails, railOffset, rideDisplay } from '../client/map/railNetwork'
 import {
+  articulation,
   estimatedPlatform,
   trainDrawing,
   targetPose,
@@ -109,6 +111,141 @@ function observed(delta: number, when: number, speed = 0): Train {
 }
 
 describe('Dessin entre les rapports TEC', () => {
+  test('le centre de la rame rejoint le rond de chaque quai confirmé, même sur des voies parallèles', () => {
+    const calendar = { [day]: [...new Set(network.trips.map((t) => t.service))] }
+    const all = new Timetable({ ...network, calendar }, undefined, time)
+    const patterns = new Map(all.day(day).map((r) => [r.trip.pattern, r]))
+    expect(patterns.size).toBe(network.patterns.length)
+    for (const duty of patterns.values()) {
+      for (const stop of duty.visits) {
+        const observation = { ...vehicle(stop), trip: duty.trip.id, line: duty.line, speed: 0 }
+        const train = {
+          key: duty.key,
+          run: duty,
+          line: duty.line,
+          observation,
+          position: observation.coord,
+          ...trainFix(all, duty, observation),
+        }
+        const pose = targetPose(train, rails)
+        const dot = rails.station(stop.station)
+        for (const lane of [0, 0.4, 3.8]) {
+          expect(distance(articulation(pose, 2, lane).coord, dot)).toBeLessThan(0.01)
+        }
+      }
+    }
+  })
+
+  test('à Sambre, une rame immobile annonçant déjà la station suivante reste centrée dans les deux sens', () => {
+    const directions = new Set<string>()
+    const patterns = new Map(tt.day(day).map((r) => [r.trip.pattern, r]))
+    for (const duty of patterns.values()) {
+      if (duty.line !== 'M2') continue
+      const call = duty.visits.find((v) => v.station.name === 'Sambre')
+      if (!call) continue
+      const route = rails.tracks[duty.trip.pattern]
+      const at = route.offsets[call.index]
+      const position = route.path.at(at + 35)
+      const next = duty.visits[call.index + 1]
+      if (!next || directions.has(next.station.name)) continue
+      directions.add(next.station.name)
+      const observation = {
+        ...vehicle(call),
+        trip: duty.trip.id,
+        coord: position,
+        stop: next.platform,
+        status: 0,
+        speed: 0,
+      }
+      const train = {
+        key: duty.key,
+        run: duty,
+        line: duty.line,
+        observation,
+        position,
+        ...trainFix(tt, duty, observation),
+      }
+      expect(train.current).toBeUndefined()
+      const snapshot = structuredClone(observation)
+      const drawing = trainDrawing(train, rails, observation.time, true)
+      expect(drawing.pose.offset).toBe(at)
+      expect(estimatedPlatform(train, drawing)).toBe(call)
+      expect(train.observation).toEqual(snapshot)
+      expect(train.current).toBeUndefined()
+      for (const patch of [{ speed: 3 }, { speed: undefined }, { stop: 'autre' }]) {
+        const moving = { ...train, observation: { ...observation, ...patch } }
+        expect(targetPose(moving, rails).offset).toBeCloseTo(at + 35, 1)
+      }
+      const skipped = {
+        ...duty,
+        visits: duty.visits.map((v) => (v === call ? { ...v, skipped: true } : v)),
+      }
+      const changed = trainDrawing(
+        { ...train, run: skipped },
+        rails,
+        observation.time + 1,
+        true,
+        drawing,
+      )
+      expect(changed.pose.offset).toBeCloseTo(at + 35, 1)
+    }
+    expect(directions.size).toBe(2)
+  })
+
+  test('à Pont Neuf un cap nul à l’arrêt suit la voie sans valider le quai contradictoire', () => {
+    const duty = tt.day(day).find((r) => r.line === 'M2' && r.visits[1]?.station.name === 'Sambre')!
+    const rail = rails.tracks[duty.trip.pattern]
+    const tirou = duty.visits[2]
+    expect(tirou.station.name).toBe('Tirou')
+    const offset = rail.offsets[tirou.index] - 56
+    const centre = rail.path.at(offset)
+    const heading = rail.path.bearingAt(offset, 8)
+    const position = move(centre, heading - 90, 6)
+    const observation = {
+      ...vehicle(tirou),
+      trip: duty.trip.id,
+      stop: duty.visits[7].platform,
+      coord: position,
+      bearing: 0,
+      status: 0,
+      speed: 0,
+    }
+    const train: Train = {
+      key: duty.key,
+      line: duty.line,
+      run: duty,
+      position,
+      observation,
+      ...trainFix(tt, duty, observation),
+    }
+    expect(train.inconsistent).toBeTrue()
+    const original = structuredClone(observation)
+    const drawing = trainDrawing(train, rails, observation.time, true)
+    expect(drawing.pose.rail).toBeUndefined()
+    expect(estimatedPlatform(train, drawing)).toBeUndefined()
+    expect(distance(drawing.pose.coord, centre)).toBeLessThan(0.1)
+    for (const lane of [0, 0.22]) {
+      const model = articulation(drawing.pose, 1.3, lane)
+      for (const angle of [model.front, model.heading, model.rear])
+        expect(Math.abs(turnAngle(heading, angle))).toBeLessThan(1)
+    }
+    const next = trainDrawing(train, rails, observation.time + 2, true, drawing)
+    expect(next.pose).toBe(drawing.pose)
+    expect(train.observation).toEqual(original)
+    expect(train.bearing).toBe(0)
+    for (const [gap, speed] of [
+      [35, 0],
+      [6, 9],
+    ]) {
+      const coord = move(centre, heading - 90, gap)
+      const off = targetPose(
+        { ...train, position: coord, observation: { ...observation, coord, speed } },
+        rails,
+      )
+      expect(off.coord).toEqual(coord)
+      expect(off.displayRail).toBeUndefined()
+    }
+  })
   test('à 21 m du quai le capteur peut déjà nommer le suivant, la rame ne franchit pas le quai', () => {
     const arriving = { ...observed(-21, time, 10.3), current: leernes, next: visit('Paradis') }
     const fix = structuredClone(arriving.observation)

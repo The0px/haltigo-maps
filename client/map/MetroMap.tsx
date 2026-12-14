@@ -19,7 +19,7 @@ import type { Map as GlMap, MapMouseEvent } from 'maplibre-gl'
 import './map.css'
 import { cityStyle } from './style'
 import type { CityLayer } from './cityLayer'
-import { firstFrame } from './firstFrame'
+import { firstFrame, watchBasemap } from './firstFrame'
 import {
   cameraTools,
   loadLocal,
@@ -382,15 +382,20 @@ export function MetroMap(props: Props) {
       if (engine) setEngine(false)
       if (!engine || !refused) setSaved(true)
     }
-    const timeout = cached ? undefined : window.setTimeout(() => fallback(), engine ? 10000 : 5500)
+    const startup = watchBasemap(
+      cached ? 'saved' : !engine ? 'open' : engine.slowStart ? 'slow' : 'standard',
+      fallback,
+    )
     // An idle event is also emitted when every tile failed. Never declare a
     // usable map just because the renderer ran out of requests.
-    m.on('idle', () => {
+    const painted = () => {
       if (drawn || !basePaint.current) return
       drawn = true
-      window.clearTimeout(timeout)
+      startup.stop()
       if (engine) enableStandard(m)
-    })
+    }
+    if (engine) m.on('load', painted)
+    m.on('idle', painted)
     const lifetime = engine
       ? window.setTimeout(
           () => {
@@ -430,7 +435,10 @@ export function MetroMap(props: Props) {
     })
     m.on('sourcedata', (e) => {
       if (e.sourceId !== (engine ? 'composite' : 'base')) return
-      if (e.tile && e.tile.state === 'loaded') basePaint.current = true
+      if (!basePaint.current && e.tile?.state === 'loaded') {
+        basePaint.current = true
+        startup.progress('tile')
+      }
       if (e.isSourceLoaded && basePaint.current) setBaseReady(true)
     })
     m.on('webglcontextlost', () => {
@@ -442,6 +450,7 @@ export function MetroMap(props: Props) {
     })
     let stopGround: (() => void) | undefined
     m.on('style.load', () => {
+      startup.progress('style')
       if (cached) basePaint.current = true
       if (local?.needsGround) {
         stopGround?.()
@@ -450,7 +459,8 @@ export function MetroMap(props: Props) {
       if (!engine)
         try {
           const districts = new local!.sdk.CityLayer(() => !!current.current.onFirstMap)
-          m.addLayer(districts, cached ? undefined : 'major-labels')
+          // Labels painted on the road must also be occluded by roofs.
+          m.addLayer(districts, cached ? undefined : 'districts')
           city.current = districts
         } catch {
           // The vector map and clickable trams work without the extra city meshes.
@@ -476,7 +486,7 @@ export function MetroMap(props: Props) {
     observer.observe(m.getContainer())
     return () => {
       observer.disconnect()
-      window.clearTimeout(timeout)
+      startup.stop()
       window.clearTimeout(lifetime)
       clearTunnel.current = undefined
       stopGround?.()

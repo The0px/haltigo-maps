@@ -153,20 +153,27 @@ function flats(g: Batch, side: Facade, seed: number, h: number) {
     paint(0.08, 0.08 + Math.min(0.48, 2.4 / side.length), -0.33, 2.45, 0.17, '#e3e3da', 'door')
 }
 
-export function building(g: Batch, feature: Feature, seed: number, detail: boolean) {
+export function building(
+  g: Batch,
+  feature: Feature,
+  seed: number,
+  detail: boolean,
+  adjacent?: number[],
+) {
   const shape = dimensions(feature, seed, detail),
     { h } = shape
   const path = feature[2]
   const { front, shop, office, factory, wall, roof, accent, finish } = architecture(feature, seed, false)
   const floors = Math.max(1, Math.min(10, Math.round(h / 3.24)))
-  walls(path, front, (side) => {
+  walls(path, front, (side, edge) => {
     const { at: p, light, length } = side
-    const paint = face(g, side)
-    const close = detail && length >= 2.16
-    if (!close) {
-      g.quad(p(0, -0.45), p(1, -0.45), p(1, h), p(0, h), wall, light * 0.55, light * 1.11)
+    const adjoining = adjacent?.[edge]
+    if (!detail || length < 2.16 || adjoining != null) {
+      const base = adjoining ?? -0.45
+      if (base < h) g.quad(p(0, base), p(1, base), p(1, h), p(0, h), wall, light * 0.55, light * 1.11)
       return
     }
+    const paint = face(g, side)
     yard(g, side, h)
     if (factory) {
       hall(g, side, h, seed)

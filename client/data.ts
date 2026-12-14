@@ -4,6 +4,7 @@ import type { Live, LiveReply, Network, Polling } from '../shared/types'
 import { nowSeconds } from '../shared/time'
 
 import { api } from './api'
+import { isAndroid } from './android'
 export { api } from './api'
 export function useClock() {
   const [now, setNow] = useState(nowSeconds)
@@ -83,7 +84,12 @@ export function useNetwork(now: number) {
         const network = await api<Network>(
           wanted ? 'network?published=' + wanted : 'network',
           undefined,
-          AbortSignal.any([controller.signal, AbortSignal.timeout(16000)]),
+          // On Android the initial read is local. A cold WebView may share
+          // its I/O thread with the native timetable's first cache check.
+          AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(!wanted && isAndroid() ? 45000 : 16000),
+          ]),
         )
         if (controller.signal.aborted || network.published < stamp) return
         stamp = network.published

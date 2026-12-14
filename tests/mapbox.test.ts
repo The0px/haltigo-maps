@@ -12,6 +12,7 @@ import { eyeFrame } from '../client/walk/mapboxWalk'
 import { streetCourse } from '../client/walk/course'
 import { forward } from '../client/cab/look'
 import { recoverGround, savedPlan } from '../client/map/savedPlan'
+import { standardRequest } from '../client/map/standard'
 import { access, at, morning, station, tt } from './network'
 import { scenery } from './scenery'
 
@@ -62,6 +63,30 @@ function testProvider(result: () => Response, allowed = true) {
 }
 
 describe('Mapbox Standard et trajets du TEC', () => {
+  test('le document et les tuiles envoient uniquement l’origine HTTPS pour le jeton limité', async () => {
+    const page = await Bun.file(new URL('../client/index.html', import.meta.url)).text()
+    const policies: string[] = []
+    new HTMLRewriter()
+      .on('head meta[name=referrer]', {
+        element(tag) {
+          policies.push(tag.getAttribute('content') ?? '')
+        },
+      })
+      .transform(page)
+    expect(policies).toEqual(['strict-origin'])
+    for (const path of [
+      'styles/v1/mapbox/standard',
+      'v4/streets.json?secure',
+      'v4/streets/1/1/1.vector.pbf',
+    ]) {
+      const url = 'https://api.mapbox.com/' + path
+      expect(standardRequest(url)).toEqual({ url, referrerPolicy: 'strict-origin' })
+    }
+    for (const url of ['/api/live', 'https://api.mapbox.com.example.org/', 'http://api.mapbox.com/']) {
+      expect(standardRequest(url)).toEqual({ url })
+    }
+  })
+
   test('configuration publique séparée du jeton de développement et de celui du serveur', () => {
     const env = {
       MAPBOX_PREVIEW: sample('preview'),

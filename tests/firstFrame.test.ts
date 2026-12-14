@@ -1,6 +1,75 @@
 import { describe, expect, test } from 'bun:test'
 import type { Map as GlMap } from 'maplibre-gl'
-import { firstFrame } from '../client/map/firstFrame'
+import { firstFrame, watchBasemap } from '../client/map/firstFrame'
+
+function deadlines(kind: Parameters<typeof watchBasemap>[0]) {
+  const timers = new Map<number, () => void>()
+  const delays: number[] = []
+  let failures = 0
+  const control = watchBasemap(kind, () => failures++, {
+    setTimeout(fn, delay) {
+      if (typeof fn !== 'function') throw Error('Expected callback')
+      const id = delays.push(delay ?? 0)
+      timers.set(id, () => fn())
+      return id
+    },
+    clearTimeout(id) {
+      if (id !== undefined) timers.delete(id)
+    },
+  })
+  return {
+    ...control,
+    delays,
+    expire() {
+      for (const fn of timers.values()) fn()
+      timers.clear()
+      return failures
+    },
+  }
+}
+
+describe('Délai du fond de carte', () => {
+  test('un chargement lent progresse sans relancer indéfiniment le délai de secours', () => {
+    const map = deadlines('standard')
+    map.progress('style')
+    map.progress('style')
+    map.progress('tile')
+    map.progress('style')
+    map.progress('tile')
+    expect(map.delays).toEqual([10000, 12000, 16000])
+    expect(map.expire()).toBe(1)
+    map.progress('tile')
+    expect(map.expire()).toBe(1)
+  })
+
+  test('une carte prête ou arrêtée ne peut plus basculer au plan de secours', () => {
+    const map = deadlines('standard')
+    map.progress('style')
+    map.stop()
+    map.progress('tile')
+    expect(map.expire()).toBe(0)
+    expect(deadlines('standard').expire()).toBe(1)
+  })
+
+  test('un démarrage Android lent reste borné à chaque étape', () => {
+    const map = deadlines('slow')
+    map.progress('style')
+    map.progress('tile')
+    map.progress('tile')
+    expect(map.delays).toEqual([30000, 36000, 48000])
+    expect(map.expire()).toBe(1)
+  })
+
+  test('le plan local conserve ses délais et fonctionne complètement hors connexion', () => {
+    const open = deadlines('open')
+    open.progress('style')
+    expect(open.delays).toEqual([5500])
+    expect(open.expire()).toBe(1)
+    const saved = deadlines('saved')
+    saved.progress('tile')
+    expect(saved.expire()).toBe(0)
+  })
+})
 
 function stage() {
   const document = Object.assign(new EventTarget(), { hidden: false })

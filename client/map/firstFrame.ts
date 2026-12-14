@@ -1,6 +1,42 @@
 import type { Map as GlMap } from 'maplibre-gl'
 import { standardOf } from './standard'
 
+// A cold WebView may still be compiling the style when the original ten
+// seconds expire. Extend the deadline once per real milestone, never on a
+// repeated progress event. A disconnected provider cannot keep it alive.
+export function watchBasemap(
+  kind: 'standard' | 'slow' | 'open' | 'saved',
+  fallback: () => void,
+  host: Pick<Window, 'setTimeout' | 'clearTimeout'> = window,
+) {
+  let phase = 0
+  let timeout: number | undefined
+  function stop() {
+    host.clearTimeout(timeout)
+    timeout = undefined
+  }
+  function arm(delay: number) {
+    stop()
+    timeout = host.setTimeout(
+      () => {
+        timeout = undefined
+        fallback()
+      },
+      kind === 'slow' ? delay * 3 : delay,
+    )
+  }
+  if (kind !== 'saved') arm(kind === 'open' ? 5500 : 10000)
+  return {
+    stop,
+    progress(step: 'style' | 'tile') {
+      const next = step === 'style' ? 1 : 2
+      if (kind === 'open' || timeout === undefined || next <= phase) return
+      phase = next
+      arm(step === 'style' ? 12000 : 16000)
+    },
+  }
+}
+
 // A style can be loaded while all its vector tiles are still blank. Listen
 // after drawRails has submitted its data. Custom city meshes have a separate
 // work queue, and their last repaint will produce another idle event.

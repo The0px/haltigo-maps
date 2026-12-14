@@ -248,6 +248,22 @@ describe('Articulation des rames', () => {
     const reverse = testRail([...path.path.coords].reverse())
     expect(articulation(atOffset(reverse, 90), 3).bend).toBeCloseTo(-40, 2)
   })
+  test('le décalage graphique de plusieurs lignes ne plie pas la rame à quai', () => {
+    const a: Coord = [4.44, 50.41]
+    const rail = testRail([a, move(a, 90, 600)])
+    rail.offsets = [0, 300, rail.path.total]
+    rail.names = ['A', 'B', 'C']
+    rail.lanes = [-5.8, 5.8]
+    for (const scale of [1, 2.4, 6]) {
+      for (const delta of [-25, -4, 0, 9, 38]) {
+        const pose = atOffset(rail, 300 + delta)
+        const model = articulation(pose, scale, scale * 0.52)
+        expect(Math.abs(model.bend)).toBeLessThan(0.01)
+        expect(Math.abs(turnAngle(model.heading, 90))).toBeLessThan(0.01)
+        if (!delta) expect(model.coord).toEqual(pose.coord)
+      }
+    }
+  })
   test('les terminus, angles de ±180° et voies parallèles gardent leur orientation', () => {
     const a: Coord = [4.43, 50.41]
     const path = testRail([a, move(a, 180, 250)])
