@@ -428,6 +428,9 @@ button.walking-orientation {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 12px;
 }
+.walking-summary:not(:has(.walking-start)) {
+  grid-template-columns: minmax(0, 1fr);
+}
 .walking-metrics {
   min-width: 0;
   flex-wrap: wrap;

@@ -274,18 +274,22 @@ export function palais(h: Hall) {
     for (let d = -half; d < half; d += 2) {
       const t = Math.min(half, d + 2)
       const glow = 0.88 + 0.18 * Math.cos((Math.PI * d) / 4.5)
-      deck(0, s * w, level, d, t, '#909aad', 'pavers', glow, glow * 1.14)
-      deck(s * (w - 0.84), s * (w - 0.32), level + 0.015, d, t, '#ece8e1', 'tactile', 1.14, 1.18)
+      deck(0, s * (w - 0.84), level, d, t, '#909aad', 'pavers', glow, glow * 1.14)
+      deck(s * (w - 0.84), s * (w - 0.32), level, d, t, '#ece8e1', 'tactile', 1.14, 1.18)
+      deck(s * (w - 0.12), s * w, level, d, t, '#9ca7b5', undefined, glow, 1.03)
       deck(s * outer, s * edge, level, d, t, s > 0 ? '#cbc6c0' : '#b0a695', 'pavers', glow, 1.02)
     }
     for (const x of [w, outer]) {
       face(s * x, -0.23, level - 0.26, -half, half, '#6f6b6d', undefined, 0.48, 0.84)
       face(s * x, level - 0.26, level, -half, half, '#213d76')
     }
-    deck(s * (w - 0.32), s * (w - 0.12), level + 0.014, -half, half, '#fff2dc')
-    deck(s * 2.39, s * 2.16, level + 0.018, -half + 12, half - 5, white)
-    for (const d of [-half + 12, -12.1, 5.9, 22.9, half - 5])
-      deck(s * 1.99, s * (w - 0.78), level + 0.021, d, d + 0.24, white)
+    deck(s * (w - 0.32), s * (w - 0.12), level, -half, half, '#fff2dc')
+    let previous = -half + 12
+    for (const d of [previous, -12.1, 5.9, 22.9, half - 5]) {
+      if (d > previous) deck(s * 2.39, s * 2.16, level + 0.014, previous, d, white)
+      deck(s * 1.99, s * (w - 0.84), level + 0.014, d, d + 0.24, white)
+      previous = d + 0.24
+    }
     for (const d of [-half, half])
       box(s * (outer + edge) * 0.5, -0.15, d, edge - outer, 0.96, 0.14, blue)
     wallBays(h, s, edge)

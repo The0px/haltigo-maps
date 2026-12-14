@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowUpRight, CheckCircle2, ChevronRight, Info, Radio, TriangleAlert } from 'lucide-react'
+import { ArrowUpRight, CheckCircle2, ChevronRight, Radio, TriangleAlert } from 'lucide-react'
 import { clock, dayLabel, localTime, preciseClock, today } from '../../shared/time'
 import { fresh, headsign, type Timetable } from '../../shared/metro'
 import { concerns } from '../../shared/alerts'
@@ -36,15 +36,7 @@ export function Traffic({ tt, now, back, offline, info }: InfoProps & { info: ()
   const ok = !offline && fresh(tt.live?.alerts, now, 1800) && !tt.live?.alerts.error
   return (
     <>
-      <Header
-        title="Info trafic"
-        onBack={back}
-        actions={
-          <button className="icon-btn" aria-label="Sources et état du réseau" onClick={info}>
-            <Info size={20} />
-          </button>
-        }
-      />
+      <Header title="Info trafic" onBack={back} />
       <div className="sub-filters">
         <Lines value={line} lines={tt.lines} onChange={select} />
       </div>

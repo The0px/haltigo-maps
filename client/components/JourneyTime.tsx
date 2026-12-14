@@ -60,22 +60,14 @@ export type TimeChoice = {
   open: (mode: TimeMode) => void
 }
 
-function TimeModes({
-  mode,
-  select,
-  compact = false,
-}: {
-  mode: TimeMode
-  select: (m: TimeMode) => void
-  compact?: boolean
-}) {
+function TimeModes({ mode, select }: { mode: TimeMode; select: (m: TimeMode) => void }) {
   return (
     <div className="time-modes" role="group" aria-label="Type d’horaire">
       <button type="button" aria-pressed={mode === 'depart'} onClick={() => select('depart')}>
-        {compact ? 'Départ' : 'Partir à'}
+        Partir à
       </button>
       <button type="button" aria-pressed={mode === 'arrive'} onClick={() => select('arrive')}>
-        {compact ? 'Arrivée' : 'Arriver avant'}
+        Arriver avant
       </button>
     </div>
   )
@@ -87,27 +79,28 @@ export function JourneyTime({ choice }: { choice: TimeChoice }) {
   const value = arriveBy ?? departure
   const label = value == null ? 'Maintenant' : dayLabel(today(value), now) + ' ' + clock(value)
   return (
-    <div className="journey-time">
-      <span className="time-label">Horaire</span>
-      <TimeModes mode={mode} select={open} compact />
-      <button
-        type="button"
-        className="time-value"
-        onClick={() => open(mode)}
-        aria-label={
-          value == null
-            ? 'Départ maintenant'
-            : (mode === 'depart' ? 'Départ' : 'Arrivée au plus tard') + ' · ' + label
-        }
-        aria-haspopup="dialog"
-      >
-        <Clock3 size={15} />
-        <span>
-          <span className="time-prefix">{mode === 'arrive' ? 'Arriver avant' : 'Départ'} · </span>
-          {label}
-        </span>
-        <ChevronDown size={14} />
-      </button>
+    <div className="journey-time" role="group" aria-label="Horaire du trajet">
+      {(['depart', 'arrive'] as const).map((option) => {
+        const selected = option === mode
+        const title = option === 'depart' ? 'Départ' : 'Arriver avant'
+        return (
+          <button
+            key={option}
+            type="button"
+            className="time-value"
+            onClick={() => open(option)}
+            data-selected={selected || undefined}
+            aria-label={selected ? title + ' · ' + label : title + ' · Choisir l’heure'}
+            aria-haspopup="dialog"
+          >
+            <span>
+              <small>{title}</small>
+              <strong>{selected ? label : 'Choisir l’heure'}</strong>
+            </span>
+            {selected ? <ChevronDown size={16} /> : <Clock3 size={16} />}
+          </button>
+        )
+      })}
     </div>
   )
 }

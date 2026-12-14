@@ -280,6 +280,11 @@ describe('Articulation des rames', () => {
         2 * count,
         3 * count,
       ])
+      for (const m of batches) {
+        expect(m.geometry.attributes.position.array.every(Number.isFinite)).toBe(true)
+        if (m.geometry.attributes.normal)
+          expect(m.geometry.attributes.normal.array.every(Number.isFinite)).toBe(true)
+      }
       const joint = batches.find((m) => m.morphTexture)!
       const matrix = new Matrix4()
       joint.getMatrixAt(count - 1, matrix)
@@ -291,7 +296,10 @@ describe('Articulation des rames', () => {
     }
     const detailed = render(5)
     expect(render(5)).toEqual(detailed)
-    expect(render(5, true).triangles).toBeLessThan(detailed.triangles / 2)
+    const overview = render(5, true)
+    expect(overview.triangles).toBeLessThan(detailed.triangles / 2)
+    expect(detailed.triangles / 5).toBeLessThan(3000)
+    expect(overview.triangles / 5).toBeLessThan(900)
     expect(render(22).triangles).toBe((detailed.triangles / 5) * 22)
     expect(render(5).triangles).toBe(detailed.triangles)
     fleet.dispose()

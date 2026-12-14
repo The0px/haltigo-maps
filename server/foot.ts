@@ -1,6 +1,7 @@
 import { gunzipSync } from 'node:zlib'
 import { resolve } from 'node:path'
 import { bearing, clamp, distance, mix, turnAngle } from '../shared/geo'
+import { pavementRoute, type Sides, type Stretch } from './pavements'
 import { paceAdjustment } from '../shared/walking'
 import type { Coord, Step, Walk, WalkSummary, WalkingPace } from '../shared/types'
 
@@ -10,17 +11,34 @@ export type FootQuery = {
   mode: 'route' | 'from' | 'to'
   pace?: WalkingPace
 }
-const speeds = { foot: 1.32, road: 1.26, path: 1.15, main: 1.14, steps: 0.67 }
+const speeds = {
+  foot: 1.32,
+  sidewalk: 1.32,
+  crossing: 1.32,
+  road: 1.26,
+  path: 1.15,
+  main: 1.14,
+  steps: 0.67,
+}
 type Kind = keyof typeof speeds
 export type StreetData = {
   bounds: [number, number, number, number]
   nodes: Coord[]
-  ways: [string, Kind, number, number[]][]
+  ways: [string, Kind, number, number[], Sides?][]
+  pavements?: [way: number, segment: number, left: number, right: number][]
 }
-type Road = { name: string; kind: Kind; oneWay: boolean }
-type Edge = { a: number; b: number; length: number; road: Road }
-type Snap = { edge: Edge; point: Coord; t: number; gap: number }
-type Hop = { point: Coord; road: Road }
+type Road = { name: string; kind: Kind; oneWay: boolean; street?: string }
+type Edge = { a: number; b: number; length: number; road: Road; sides?: Sides }
+type Snap = { edge: Edge; point: Coord; t: number }
+type Hop = Stretch & { road: Road }
+
+// Favour separately mapped pavements, paths and crossings over parallel
+// carriageways. This is a choice cost and never inflates the displayed ETA.
+function costPerMeter(edge: Edge) {
+  const k = edge.road.kind
+  const factor = k === 'main' || k === 'road' ? (edge.sides ? 1.06 : 1.16) : 1
+  return factor / speeds[k]
+}
 export const walkSeconds = (s: number, pace: WalkingPace = 'normal') =>
   Math.ceil((s * (100 + paceAdjustment[pace])) / 6000) * 60
 
@@ -68,15 +86,29 @@ function endpoints(snap: Snap, reverse: boolean) {
   return ends
 }
 
-function directions(start: Coord, hops: Hop[]) {
+function directions(start: Coord, hops: Hop[], origin: Coord, target: Coord, pace?: WalkingPace) {
+  const { parts, shift } = pavementRoute(hops, origin, target)
+  const pavements: number[] = []
   const steps: Step[] = []
-  const path = [start]
-  let heading = 0
-  for (const { point, road } of hops) {
+  const path = [parts[0]?.[0] ?? start]
+  let heading = 0,
+    length = 0,
+    seconds = 0
+  for (const [i, { road, heading: next }] of hops.entries()) {
     const a = path.at(-1)!
-    const meters = distance(a, point)
-    if (meters < 0.05) continue
-    const next = bearing(a, point)
+    const section = parts[i]
+    let meters = 0
+    for (let j = 1; j < section.length; j++) {
+      const segment = distance(path.at(-1)!, section[j])
+      if (segment < 0.01) continue
+      if (shift[i] && pavements.length < streetLimit * 4)
+        appendSegment(pavements, path.at(-1)!, section[j])
+      meters += segment
+      path.push(section[j])
+    }
+    if (!meters) continue
+    length += meters
+    seconds += meters / speeds[road.kind]
     const turn = turnAngle(heading, next)
     const angle = Math.abs(turn)
     const prev = steps.at(-1)
@@ -93,12 +125,21 @@ function directions(start: Coord, hops: Hop[]) {
         distance: meters,
       })
     } else prev.distance += meters
-    path.push(point)
     heading = next
   }
   if (path.length === 1) path.push(start)
   steps.push({ type: 'arrive', coord: path.at(-1)!, name: '', distance: 0 })
-  return { path, steps }
+  return { path, steps, pavements, summary: { distance: length, duration: walkSeconds(seconds, pace) } }
+}
+
+const streetLimit = 1600
+function appendSegment(list: number[], a: Coord, b: Coord) {
+  list.push(
+    Math.round(a[0] * 1e6),
+    Math.round(a[1] * 1e6),
+    Math.round(b[0] * 1e6),
+    Math.round(b[1] * 1e6),
+  )
 }
 
 // Approximately 100 × 100 m at Charleroi. Use OSM node identities for connectivity so
@@ -112,20 +153,31 @@ export class FootGraph {
   private nodes: Coord[]
   private links: Edge[][]
   private bounds: StreetData['bounds']
-  constructor({ bounds, nodes, ways }: StreetData) {
+  constructor({ bounds, nodes, ways, pavements = [] }: StreetData) {
     this.bounds = bounds
     this.nodes = nodes.map(([x, y]) => [x / 1e6, y / 1e6])
     this.links = Array.from({ length: nodes.length }, () => [])
-    for (const [name, kind, oneWay, ids] of ways) {
-      const road = { name, kind, oneWay: !!oneWay }
+    let cursor = 0
+    for (const [way, [name, kind, oneWay, ids, sides]] of ways.entries()) {
+      if (!Object.hasOwn(speeds, kind)) throw Error('Type de voie inconnu')
+      const road: Road = { name, kind, oneWay: !!oneWay }
+      if ((kind === 'road' || kind === 'main') && !sides?.some((side) => side < 0)) road.street = name
       for (let i = 1; i < ids.length; i++) {
         const a = ids[i - 1],
           b = ids[i]
         const p = this.nodes[a],
           q = this.nodes[b]
         const length = distance(p, q)
+        const edge: Edge = { a, b, length, road }
+        const surveyed = pavements[cursor]
+        let [left, right] = sides ?? [0, 0]
+        if (surveyed && surveyed[0] === way && surveyed[1] === i - 1) {
+          cursor++
+          if (left >= 0 && surveyed[2]) left = surveyed[2]
+          if (right >= 0 && surveyed[3]) right = surveyed[3]
+        }
+        if (left > 0 || right > 0) edge.sides = [left, right]
         if (!length) continue
-        const edge = { a, b, length, road }
         this.links[a].push(edge)
         this.links[b].push(edge)
         for (let x = cellX(Math.min(p[0], q[0])); x <= cellX(Math.max(p[0], q[0])); x++)
@@ -159,9 +211,10 @@ export class FootGraph {
           const t = clamp(((lon - a[0]) * scale * x + (lat - a[1]) * y) / (x * x + y * y), 0, 1)
           const point = mix(a, b, t),
             gap = distance(coord, point)
-          const score = gap + (edge.road.kind === 'main' ? 8 : edge.road.kind === 'road' ? 3 : 0)
+          const k = edge.road.kind
+          const score = gap + (k === 'main' ? 8 : k === 'road' ? 4 : k === 'sidewalk' ? -1 : 0)
           if (score < best && gap < 150) {
-            result = { edge, point, t, gap }
+            result = { edge, point, t }
             best = score
           }
         }
@@ -169,9 +222,8 @@ export class FootGraph {
     return result
   }
 
-  private surroundings(path: Coord[], route: Set<Edge>) {
-    const roads: number[] = [],
-      paths: number[] = []
+  private surroundings(path: Coord[], route: Set<Edge>, paths: number[]) {
+    const roads: number[] = []
     // Keep the streets being walked and both endpoints before spending the
     // remaining budget on neighbouring blocks. A long walk should not lose
     // its street context just before arrival.
@@ -191,7 +243,7 @@ export class FootGraph {
     }
     for (const id of corridor) blocks.add(id)
     for (const id of corridor) around(id)
-    const limit = 1600
+    const limit = streetLimit - paths.length / 4
     fill: for (const id of blocks) {
       for (const edge of this.grid.get(id) ?? []) {
         if (route.size >= limit) break fill
@@ -199,10 +251,9 @@ export class FootGraph {
       }
     }
     for (const edge of route) {
+      if (roads.length + paths.length >= streetLimit * 4) break
       const list = edge.road.kind === 'road' || edge.road.kind === 'main' ? roads : paths
-      for (const node of [this.nodes[edge.a], this.nodes[edge.b]])
-        list.push(Math.round(node[0] * 1e6), Math.round(node[1] * 1e6))
-      if (roads.length + paths.length >= limit * 4) break
+      appendSegment(list, this.nodes[edge.a], this.nodes[edge.b])
     }
     return { roads, paths }
   }
@@ -212,15 +263,13 @@ export class FootGraph {
     if (!start || targets.some((t) => !t)) return
     const reverse = mode === 'to'
     const costs = new Float64Array(this.nodes.length).fill(Infinity)
-    const meters = new Float64Array(this.nodes.length)
-    const via = mode === 'route' ? new Map<number, Edge>() : undefined
+    const via = new Array<Edge | undefined>(this.nodes.length)
     const queue = new Queue()
     const pending = new Set<number>()
     for (const t of targets) for (const end of endpoints(t!, !reverse)) pending.add(end.id)
     for (const init of endpoints(start, reverse)) {
-      const cost = init.meters / speeds[start.edge.road.kind]
+      const cost = init.meters * costPerMeter(start.edge)
       costs[init.id] = cost
-      meters[init.id] = init.meters
       queue.add(init.id, cost)
     }
     while (pending.size) {
@@ -232,55 +281,76 @@ export class FootGraph {
       for (const edge of this.links[id]) {
         if (edge.road.oneWay && (edge.a === id) === reverse) continue
         const next = edge.a === id ? edge.b : edge.a
-        const total = cost + edge.length / speeds[edge.road.kind]
+        const total = cost + edge.length * costPerMeter(edge)
         if (total >= costs[next]) continue
         costs[next] = total
-        meters[next] = meters[id] + edge.length
-        via?.set(next, edge)
+        via[next] = edge
         queue.add(next, total)
       }
     }
-    function finish(target: Snap) {
-      let time = Infinity,
-        length = 0,
+    const used = mode === 'route' ? new Set([start.edge]) : undefined
+    const finish = (target: Snap, requested: Coord) => {
+      let best = Infinity,
         last = -1
-      const delta = reverse ? start!.t - target.t : target.t - start!.t
-      if (target.edge === start!.edge && (!target.edge.road.oneWay || delta >= 0)) {
-        length = Math.abs(delta) * target.edge.length
-        time = length / speeds[target.edge.road.kind]
-      }
+      const delta = reverse ? start.t - target.t : target.t - start.t
+      if (target.edge === start.edge && (!target.edge.road.oneWay || delta >= 0))
+        best = Math.abs(delta) * target.edge.length * costPerMeter(target.edge)
       for (const end of endpoints(target, !reverse)) {
-        const total = costs[end.id] + end.meters / speeds[target.edge.road.kind]
-        if (total < time) {
-          time = total
-          length = meters[end.id] + end.meters
+        const cost = costs[end.id] + end.meters * costPerMeter(target.edge)
+        if (cost < best) {
+          best = cost
           last = end.id
         }
       }
-      if (!Number.isFinite(time)) return
-      const summary = { distance: length, duration: walkSeconds(time, pace) }
-      return { summary, last }
+      if (!Number.isFinite(best)) return
+      // Recover the same geometry for matrix times and turn instructions.
+      // Keep side selection relative to the actual walking direction, even
+      // when the Dijkstra search ran backwards from a destination.
+      const hops: Hop[] = []
+      function add(edge: Edge, a: Coord, b: Coord, positive: boolean) {
+        used?.add(edge)
+        const length = distance(a, b)
+        if (length < 0.01) return
+        const [from, to] = reverse ? [b, a] : [a, b]
+        const sides = edge.sides
+        hops.push({
+          from,
+          to,
+          heading: bearing(from, to),
+          length,
+          road: edge.road,
+          street: edge.road.street,
+          sides: sides && positive === reverse ? [sides[1], sides[0]] : sides,
+        })
+      }
+      if (last === -1) add(target.edge, start.point, target.point, target.t > start.t)
+      else {
+        add(target.edge, this.nodes[last], target.point, last === target.edge.a)
+        let id = last
+        while (via[id]) {
+          const edge = via[id]!
+          const prev = edge.a === id ? edge.b : edge.a
+          add(edge, this.nodes[prev], this.nodes[id], edge.b === id)
+          id = prev
+        }
+        add(start.edge, start.point, this.nodes[id], id === start.edge.b)
+      }
+      return reverse
+        ? directions(target.point, hops, requested, origin, pace)
+        : directions(start.point, hops.reverse(), origin, requested, pace)
     }
-    if (!via) return targets.map((t) => finish(t!)?.summary ?? null)
-    const end = targets[0]!
-    const result = finish(end)
+    if (!used) return targets.map((t, i) => finish(t!, points[i])?.summary ?? null)
+    const result = finish(targets[0]!, points[0])
     if (!result) return
-    const hops: Hop[] = [{ point: end.point, road: end.edge.road }]
-    const edges = new Set([start.edge, end.edge])
-    for (let id = result.last; id !== -1;) {
-      const edge = via.get(id)
-      if (edge) edges.add(edge)
-      hops.push({ point: this.nodes[id], road: edge?.road ?? start.edge.road })
-      id = edge ? (edge.a === id ? edge.b : edge.a) : -1
-    }
-    const route = directions(start.point, hops.reverse())
+    const { path, steps, summary } = result
     return {
-      ...result.summary,
-      ...route,
-      streets: this.surroundings(route.path, edges),
+      ...summary,
+      path,
+      steps,
+      streets: this.surroundings(path, used, result.pavements),
       source: 'local',
-      startGap: start.gap,
-      endGap: end.gap,
+      startGap: distance(origin, path[0]),
+      endGap: distance(points[0], path.at(-1)!),
     }
   }
 }

@@ -9,7 +9,7 @@ export const bogieArm = 8.64
 export const halfGap = 1.32
 export const maxBend = 59
 export const modelLength = (zoom: number, phone: boolean) =>
-  clamp((phone ? 77 : 106) + (zoom - 14.4) * 12, phone ? 36 : 43, phone ? 98 : 131)
+  clamp((phone ? 64 : 88) + (zoom - 14.4) * 17, phone ? 36 : 43, phone ? 98 : 131)
 
 export type Pose = { coord: Coord; bearing: number; rail?: Rail; offset: number }
 export type Motion = { from: Pose; to: Pose; time: number; duration: number }

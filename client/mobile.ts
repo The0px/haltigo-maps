@@ -8,19 +8,6 @@ function subscribe(change: () => void) {
   return () => match.removeEventListener('change', change)
 }
 
-// A pinch can start on a map label and finish over the sheet. Leave single
-// taps and pinch-to-read on timetables, forms and settings up to the browser.
-export function guardMapPinch(event: TouchEvent) {
-  if (!event.cancelable || event.defaultPrevented || event.touches.length < 2) return
-  for (const touch of event.touches) {
-    const target = touch.target as Partial<Element>
-    if (target.closest?.('[data-map-surface]')) {
-      event.preventDefault()
-      break
-    }
-  }
-}
-
 // The on-screen keyboard can leave the layout viewport at its original height.
 // Keep both the planner and dialogs within the visible area, without undoing pinch zoom.
 export function usePhoneLayout() {
@@ -44,9 +31,6 @@ export function usePhoneLayout() {
         })
       }
     }
-    const app = document.getElementById('root')
-    app?.addEventListener('touchstart', guardMapPinch, { passive: false })
-    app?.addEventListener('touchmove', guardMapPinch, { passive: false })
     root.setAttribute('data-phone', '')
     measure()
     view?.addEventListener('resize', measure)
@@ -55,8 +39,6 @@ export function usePhoneLayout() {
       cancelAnimationFrame(frame)
       view?.removeEventListener('resize', measure)
       view?.removeEventListener('scroll', measure)
-      app?.removeEventListener('touchstart', guardMapPinch)
-      app?.removeEventListener('touchmove', guardMapPinch)
       root.removeAttribute('data-phone')
       root.removeAttribute('data-keyboard')
       root.style.removeProperty('--view-height')

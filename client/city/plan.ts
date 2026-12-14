@@ -37,6 +37,7 @@ export type Scenery = {
   origin: number[]
   scale: number[]
   features: Feature[]
+  kerbs?: [feature: number, segment: number, leftDm: number, rightDm: number][]
   trees: Planting[]
   crossings: Crossing[]
   lights: Crossing[]
@@ -51,7 +52,7 @@ export function checkProjection(data: Scenery) {
 
 // One immutable plan, including when switching between the two WebGL views.
 export function cityPlan() {
-  pending ??= api<Scenery>('scenery?v=6')
+  pending ??= api<Scenery>('scenery?v=7')
     .then((data) => {
       checkProjection(data)
       return data

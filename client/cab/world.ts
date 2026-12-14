@@ -8,6 +8,7 @@ import {
   PlaneGeometry,
   Scene,
   WebGLRenderer,
+  Vector3,
 } from 'three'
 import { renderScale } from '../render'
 import { clamp } from '../../shared/geo'
@@ -20,6 +21,15 @@ import { cabPaint } from './materials'
 import { tramInterior, type Readout } from './instruments'
 import { landscape } from './landscape'
 import { displayGroup, type PlatformTime } from './signs'
+
+const up = new Vector3(0, 1, 0)
+
+// Turning around the pitched sightline banks the horizon at the side
+// windows. Pan around gravity, then tilt around the new right axis.
+export function orientCamera(camera: PerspectiveCamera, yaw: number, tilt: number) {
+  camera.rotateOnWorldAxis(up, yaw)
+  camera.rotateX(tilt)
+}
 
 function dispose(group: Group | Mesh, surfaces: MeshBasicMaterial) {
   group.removeFromParent()
@@ -50,10 +60,15 @@ export function cabWorld(
   const surfaces = cabPaint()
   const cab = tramInterior(renderer, surfaces)
   const terrain = landscape()
-  // Only the camera, the cab and the ground move. Update each static mesh once, when
-  // its section enters the view, instead of walking the whole scene per frame.
+  // Keep the millimetre details of the desk close to the origin, even
+  // several kilometres from Charleroi. A quay or a wall on the inside of a
+  // bend must never draw over the panels. The windows remain real openings.
+  const interior = new Scene()
+  interior.add(cab.root)
+  interior.matrixWorldAutoUpdate = false
+  const head = new PerspectiveCamera(60, 1, 0.08, 26)
   scene.matrixWorldAutoUpdate = false
-  const camera = new PerspectiveCamera(60, 1, 0.12, 400)
+  const camera = new PerspectiveCamera(60, 1, 0.65, 400)
   const fog = new Fog('#b6cdd4', 65, 320)
   scene.fog = fog
   const day = fog.color.clone(),
@@ -62,7 +77,7 @@ export function cabWorld(
   floor.rotation.x = -Math.PI / 2
   const town = streamTown(rail, surfaces, refresh, noCity)
   const { buildings } = town
-  scene.add(floor, buildings, cab.root, terrain.mesh)
+  scene.add(floor, buildings, terrain.mesh)
   const sections = new Map<number, { group: Group; screens?: ReturnType<typeof displayGroup> }>()
   let previousSection: number | undefined, previousEnd: number | undefined
   let trackQueue: number[] = []
@@ -80,11 +95,8 @@ export function cabWorld(
     const { camera: eye, target } = cameraView(rail, s)
     camera.position.set(...eye)
     camera.lookAt(...target)
-    cab.root.position.copy(camera.position)
-    cab.root.quaternion.copy(camera.quaternion)
-    cab.root.updateMatrixWorld(true)
-    camera.rotateY(yaw)
-    camera.rotateX(tilt)
+    head.rotation.set(tilt, yaw, 0, 'YXZ')
+    orientCamera(camera, yaw, tilt)
     const portal = rail.tunnels?.find(([a, b]) => s >= a && s <= b)?.[1]
     const exit = portal === rail.path.total ? Infinity : portal
     const sight = sightDistance(exit == null ? undefined : exit - s)
@@ -100,7 +112,7 @@ export function cabWorld(
       floor.updateMatrixWorld()
     }
     const cover = exit == null ? 0 : clamp((exit - s - 16) / 55, 0, 1)
-    cab.show(reading, cover, yaw, tilt)
+    cab.show(reading, cover)
     fog.color.copy(day).lerp(night, cover)
     fog.near = 65 - 50 * cover
     fog.far = 320 - 206 * cover
@@ -110,20 +122,23 @@ export function cabWorld(
       previousSection = current
       previousEnd = end
       for (const [id, chunk] of sections)
-        if (id < current - 1 || id > end) {
+        if (id < current - 2 || id > end) {
           dispose(chunk.group, surfaces)
           sections.delete(id)
         }
       trackQueue = []
-      for (let id = current; id <= end; id++) if (!sections.has(id)) trackQueue.push(id)
-      if (!sections.has(current - 1)) trackQueue.push(current - 1)
+      // The centre of a hall may be in the previous section. Load the
+      // foreground on both sides before scheduling distant scenery.
+      for (const id of [current, current - 1, current + 1, current - 2])
+        if (id <= end && !sections.has(id)) trackQueue.push(id)
+      for (let id = current + 2; id <= end; id++) if (!sections.has(id)) trackQueue.push(id)
     }
     // A seek can replace every section. Draw the foreground immediately,
     // then share a small build budget between distant track and streets.
     const deadline = performance.now() + 2.5
     while (trackQueue.length) {
       const id = trackQueue[0]
-      if (id > current + 1 && performance.now() >= deadline) break
+      if (Math.abs(id - current) > 1 && performance.now() >= deadline) break
       trackQueue.shift()
       const part = new Group()
       const { mesh, boards } = makeSection(rail, id, surfaces)
@@ -138,6 +153,13 @@ export function cabWorld(
     const info = platformTime()
     for (const { screens } of sections.values()) screens?.refresh(info)
     renderer.render(scene, camera)
+    renderer.autoClear = false
+    try {
+      renderer.clearDepth()
+      renderer.render(interior, head)
+    } finally {
+      renderer.autoClear = true
+    }
     return trackQueue.length > 0 || pendingTown
   }
   function resize(w: number, h: number) {
@@ -146,10 +168,12 @@ export function cabWorld(
     height = h
     ratio = 0
     if (w < 1 || h < 1) return
-    camera.aspect = w / h
-    camera.fov = clamp(88 - 20 * camera.aspect, 52, 85)
+    camera.aspect = head.aspect = w / h
+    camera.fov = head.fov = clamp(88 - 20 * camera.aspect, 52, 85)
     camera.updateProjectionMatrix()
+    head.updateProjectionMatrix()
     cab.resize(w, h, camera.fov)
+    interior.updateMatrixWorld(true)
   }
   return {
     draw,

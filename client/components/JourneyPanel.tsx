@@ -405,20 +405,7 @@ export function JourneyPanel(props: Props) {
   }, [timeId])
   return (
     <>
-      <Header
-        title={dest ? 'Mon itinéraire' : 'Rejoindre une station'}
-        onBack={back}
-        actions={
-          <button
-            className={dest ? 'icon-btn quick-time' : 'icon-btn'}
-            title="Modifier l’horaire du trajet"
-            aria-label={arriveBy == null ? 'Changer le départ' : 'Changer l’arrivée'}
-            onClick={() => timing.open(arriveBy == null ? 'depart' : 'arrive')}
-          >
-            <Clock3 size={20} />
-          </button>
-        }
-      />
+      <Header title={dest ? 'Mon itinéraire' : 'Rejoindre une station'} onBack={back} />
       <div className="content-scroll journey-body" ref={content}>
         <AndroidResume />
         {walking && (
@@ -427,7 +414,7 @@ export function JourneyPanel(props: Props) {
           </div>
         )}
         {dest && <DirectionRow a={start} b={dest} />}
-        {dest && <JourneyTime choice={timing} />}
+        <JourneyTime choice={timing} />
 
         {!moveOptions && stationChoice}
         {!error && !loading && state.accessPoint && state.detailError && (
@@ -610,9 +597,6 @@ export function JourneyPanel(props: Props) {
                   </>
                 )}
               </p>
-              <button type="button" className="soft-btn" onClick={() => timing.open('arrive')}>
-                Modifier l’heure d’arrivée
-              </button>
             </div>
           </>
         ) : (
@@ -620,9 +604,7 @@ export function JourneyPanel(props: Props) {
             <Route size={26} />
             <h3>Aucun trajet disponible</h3>
             <p>Vérifie les stations, la ligne choisie et la date de départ.</p>
-            <button onClick={back} className="soft-btn">
-              Modifier le trajet
-            </button>
+            <p>Reviens en arrière pour modifier ton trajet.</p>
           </div>
         )}
       </div>

@@ -15,7 +15,8 @@ import {
 import { color } from '../../shared/metro'
 import type { Line } from '../../shared/types'
 import { Batch } from '../city/batch'
-import { cabLayout, driverDesk, passengerCar } from './interior'
+import { cabLayout, driverDesk } from './interior'
+import { passengerCar, saloonSign } from './saloon'
 
 export type Readout = { line: Line; label: string; station: string; range: string }
 
@@ -60,17 +61,28 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
   const { mirror, redraw } = reflection(renderer, saloon)
   const canvas = document.createElement('canvas')
   canvas.width = 768
-  canvas.height = 256
+  const dashHeight = 256,
+    signHeight = Math.round((canvas.width * saloonSign.h) / saloonSign.w)
+  canvas.height = dashHeight + signHeight
   const ctx = canvas.getContext('2d', { alpha: false })!
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
   texture.anisotropy = 4
   const glowing = new MeshBasicMaterial({ map: texture, fog: false })
-  const lcd = new Mesh(new PlaneGeometry(1, 1), glowing)
-  const passengerSign = new Mesh(lcd.geometry, glowing)
-  passengerSign.position.set(0, 0.465, 3.55)
+  // Separate UVs on one texture keep the driver display and the much wider
+  // passenger sign legible without uploading a second texture every second.
+  function display(top: number, height: number) {
+    const panel = new PlaneGeometry(1, 1)
+    const uv = panel.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++)
+      uv.setY(i, 1 - (top + 1 + (1 - uv.getY(i)) * (height - 2)) / canvas.height)
+    return new Mesh(panel, glowing)
+  }
+  const lcd = display(0, dashHeight)
+  const passengerSign = display(dashHeight, signHeight)
+  passengerSign.position.set(0, saloonSign.y, saloonSign.distance)
   passengerSign.rotation.y = Math.PI
-  passengerSign.scale.set(0.868, 0.261, 1)
+  passengerSign.scale.set(saloonSign.w, saloonSign.h, 1)
   root.add(saloon, lcd, passengerSign, mirror)
   let desk: Mesh | undefined
   let previous: Readout | undefined
@@ -87,19 +99,15 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
     root.add(desk)
     const { screenW, screenH, centerY, distance } = layout
     lcd.scale.set(screenW, screenH, 1)
-    lcd.position.set(0, centerY, -distance + 0.082)
-    mirror.position.set(0, layout.mirrorY, -distance + 0.001)
+    lcd.position.set(0, centerY, -distance + 0.035)
+    mirror.position.set(0, layout.mirrorY, -distance + 0.003)
     mirror.scale.set(-layout.mirrorW, layout.mirrorH, 1)
     aspect = screenW / screenH
     previous = undefined
   }
-  function show(readout: Readout, cover: number, yaw: number, tilt: number) {
-    finish.color.setRGB(1 - 0.48 * cover, 1 - 0.48 * cover, 1 - 0.37 * cover)
+  function show(readout: Readout, cover: number) {
+    finish.color.setRGB(1 - 0.28 * cover, 1 - 0.28 * cover, 1 - 0.2 * cover)
     mirror.material.color.copy(finish.color)
-    // Keep the carriage, LED sign and the desk in the same scene, but skip
-    // them entirely when the driver is looking the other way.
-    passengerSign.visible = saloon.visible = Math.abs(yaw) > 0.18 || Math.abs(tilt) > 0.12
-    if (desk) desk.visible = Math.abs(yaw) < 2.97
     const { line, label, station, range } = readout
     if (
       previous &&
@@ -140,6 +148,17 @@ export function tramInterior(renderer: WebGLRenderer, surfaces: MeshBasicMateria
     ctx.font = '760 ' + size + 'px Inter, sans-serif'
     ctx.fillStyle = '#ffe49c'
     ctx.fillText(station, 22, 171 + size * 0.38, w - 44)
+    ctx.setTransform(1, 0, 0, 1, 0, dashHeight)
+    ctx.fillStyle = '#09111b'
+    ctx.fillRect(0, 0, canvas.width, signHeight)
+    ctx.fillStyle = '#ffbd58'
+    ctx.font = '650 54px Inter, sans-serif'
+    ctx.fillText(line, 30, 70)
+    ctx.font = '550 47px Inter, sans-serif'
+    ctx.fillText(range === 'En station' ? 'En station' : 'Prochain arrêt', 153, 69)
+    ctx.fillStyle = '#ffcf7e'
+    ctx.font = '700 96px Inter, sans-serif'
+    ctx.fillText(station, 27, 178, canvas.width - 54)
     texture.needsUpdate = true
   }
   return {

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { standalone } from './gestures'
 
 type Prompt = Event & {
   prompt(): Promise<void>
@@ -18,8 +19,7 @@ function subscribe(fn: () => void) {
 export function registerInstall() {
   const display = window.matchMedia('(display-mode: standalone)')
   function refresh() {
-    installed =
-      display.matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+    installed = standalone(display)
     update()
   }
   refresh()

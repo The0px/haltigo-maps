@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { PerspectiveCamera, Raycaster, Vector3 } from 'three'
+import { orientCamera } from '../client/cab/world'
 import { cabLayout, driverDesk, passengerCar } from '../client/cab/interior'
 import { altitude, landscape } from '../client/cab/landscape'
 import { cabLook, easeGaze, forward, look } from '../client/cab/look'
@@ -7,6 +9,7 @@ import {
   design,
   islandSpacing,
   laneEdge,
+  platform,
   platformCenters,
   regularSpacing,
   spacing,
@@ -16,7 +19,7 @@ import {
 import { cabRoute, trackLimit } from '../client/cab/alignment'
 import { makeSection, sectionLength } from '../client/cab/track'
 import { Batch } from '../client/city/batch'
-import { coordinates } from '../client/city/space'
+import { coordinates, place } from '../client/city/space'
 import { buildRails, railOffset, underground } from '../client/map/railNetwork'
 import { tt, ride } from './network'
 
@@ -48,6 +51,47 @@ describe('Cabine panoramique', () => {
       expect(geometry.attributes.position.count).toBeLessThan(32000)
       geometry.dispose()
     }
+  })
+  test('les vitres sont ouvertes sur les quais et la coque reste fermée quand on tourne la tête', () => {
+    for (const [w, h, fov] of [
+      [390, 844, 79],
+      [844, 390, 52],
+    ]) {
+      const body = new Batch()
+      driverDesk(body, cabLayout(w, h, fov))
+      passengerCar(body)
+      const mesh = body.finish()
+      try {
+        const ray = new Raycaster(new Vector3(0, 0, 0), new Vector3(), 0.08, 3.8)
+        for (let angle = 1; angle < 360; angle += 11) {
+          const yaw = (angle * Math.PI) / 180
+          for (const pitch of [-1.04, 1.04]) {
+            ray.ray.direction.set(
+              Math.sin(yaw) * Math.cos(pitch),
+              Math.sin(pitch),
+              -Math.cos(yaw) * Math.cos(pitch),
+            )
+            expect(ray.intersectObject(mesh, false).length).toBeGreaterThan(0)
+          }
+        }
+        for (const x of [-1, 1]) {
+          ray.ray.direction.set(x, 0, 0)
+          expect(ray.intersectObject(mesh, false).length).toBe(0)
+        }
+      } finally {
+        mesh.geometry.dispose()
+      }
+    }
+  })
+  test('l’horizon reste droit des deux côtés même à la sortie d’une rampe', () => {
+    const camera = new PerspectiveCamera()
+    for (const slope of [-0.15, 0, 0.15])
+      for (const direction of [0, 0.9, 1.57, 2.1, 3.14, -1.57]) {
+        camera.lookAt(0, slope, -1)
+        orientCamera(camera, direction, 0.12)
+        const across = new Vector3(1, 0, 0).applyQuaternion(camera.quaternion)
+        expect(across.y).toBeCloseTo(0, 7)
+      }
   })
   test('on peut faire le tour sans renverser la vue ni repartir par le côté opposé', () => {
     const spin = look(forward, (400 * Math.PI * 2) / 2.34, 0, 400, 700)
@@ -138,6 +182,27 @@ describe('Quais et voies', () => {
       }
     }
     expect(directions.size).toBe(6)
+  })
+  test('le nez de quai, la bande jaune et les pavés n’ont jamais deux surfaces superposées', () => {
+    const stop = station('Leernes')
+    const section = new Batch()
+    platform(section, place(0, 0), place(0, -2), stop, stop.s, false, 1, 1)
+    const mesh = section.finish()
+    try {
+      const ray = new Raycaster(new Vector3(0, 0.68, -0.813), new Vector3(-1, 0, 0), 0, 1.8)
+      const edge = ray.intersectObject(mesh, false)
+      expect(edge).toHaveLength(1)
+      expect(edge[0].distance).toBeCloseTo(1.48)
+      ray.ray.direction.set(0, -1, 0)
+      for (const x of [-1.54, -1.77, -1.88, -2.14, -4.71, -6.72, -7.03]) {
+        ray.ray.origin.set(x, 1.27, -0.813)
+        const hits = ray.intersectObject(mesh, false)
+        expect(hits).toHaveLength(1)
+        expect(hits[0].point.y).toBeCloseTo(0.78, 4)
+      }
+    } finally {
+      mesh.geometry.dispose()
+    }
   })
   test('les aiguillages respectent la voie unique et la circulation à gauche sur l’antenne de Gilly', () => {
     for (const route of tracks) {

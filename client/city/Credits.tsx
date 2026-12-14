@@ -59,8 +59,16 @@ export function CitySources() {
         <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" target="_blank" rel="noreferrer">
           CC BY 4.0
         </a>
-        . Là où les données manquent, les volumes sont approximatifs. MyTEC utilise les outils libres
-        Earcut et Maki de Mapbox pour les surfaces 3D et les pictogrammes des stations.
+        . Là où les données manquent, les volumes sont approximatifs.
+      </p>
+      <p>
+        À pied, MyTEC privilégie les chemins et passages piétons cartographiés. Les bords de voirie du
+        PICC aident à estimer la position du trottoir. Si elle reste inconnue, le tracé peut suivre l’axe
+        de la rue. Fie-toi aux aménagements sur place pour traverser.
+      </p>
+      <p>
+        MyTEC utilise les outils libres Earcut et Maki de Mapbox pour les surfaces 3D et les pictogrammes
+        des stations.
       </p>
       <p>
         Le relief à l’horizon de la cabine provient du modèle{' '}

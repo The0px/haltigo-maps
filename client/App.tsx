@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   Bell,
   ChevronUp,
@@ -60,6 +69,7 @@ import { footPoint } from './city/access'
 import type { OpenWalk, WalkPlan } from './walk/course'
 import { WalkNavigation } from './walk/WalkNavigation'
 import { asPlace, locate, useLocation, useReroute } from './location'
+import { Startup } from './components/Startup'
 import './panels.css'
 
 const Cabin = lazy(() =>
@@ -71,7 +81,17 @@ const Cabin = lazy(() =>
     ),
   })),
 )
-const MetroMap = lazy(() => import('./map/MetroMap').then((m) => ({ default: m.MetroMap })))
+function MissingMap({ onFirstMap }: { onFirstMap?: () => void }) {
+  useEffect(() => onFirstMap?.(), [onFirstMap])
+  return (
+    <p role="status" className="map-pending">
+      Carte indisponible. Les horaires restent accessibles.
+    </p>
+  )
+}
+const MetroMap = lazy(() =>
+  import('./map/MetroMap').then((m) => ({ default: m.MetroMap })).catch(() => ({ default: MissingMap })),
+)
 type Page =
   | 'home'
   | 'planner'
@@ -91,7 +111,9 @@ function Home({
   polling,
   now,
   offline,
+  onFirstMap,
 }: {
+  onFirstMap?: () => void
   tt: Timetable
   polling?: Polling
   now: number
@@ -972,6 +994,7 @@ function Home({
   return (
     <div
       className={'app' + (active ? ' searching' : '') + (picking ? ' pinning' : '')}
+      inert={!!onFirstMap}
       data-screen={screen}
       data-page={current}
       data-cab={inCab ? '' : undefined}
@@ -1005,10 +1028,10 @@ function Home({
               active={mapVisible && !dialogOpen}
               interval={reduced ? 0 : sim ? (playing ? frameTime : 0) : 1000}
               stopping={!!drawing?.pause}
-              onExit={switchView}
             />
           ) : (
             <MetroMap
+              onFirstMap={onFirstMap}
               tunnel={tunnelMap}
               tt={tt}
               settings={{ ...settings, reduceMotion: reduced }}
@@ -1094,15 +1117,6 @@ function Home({
                 <Grip
                   raise={mapOnly ? expand : screen === 'home' ? openPlanner : undefined}
                   lower={mapOnly ? undefined : collapse}
-                  label={
-                    mapOnly
-                      ? 'Ouvrir le panneau'
-                      : screen === 'home'
-                        ? 'Préparer un trajet'
-                        : hasMapAction
-                          ? 'Réduire le panneau'
-                          : 'Revenir en arrière'
-                  }
                 />
               )}
               {homePage ? (
@@ -1397,18 +1411,21 @@ function Home({
           </MapAction.Provider>
           {!onboard && mapVisible && (
             <div data-map-surface="" className="top-controls">
-              <TimeChip {...{ at, now, connected }} preview={timed} onClick={timeButton} />
-              <button
-                className="alerts-trigger"
-                aria-label="Perturbations"
-                onClick={() => {
-                  if (current === 'traffic') back()
-                  else push('traffic')
-                }}
-              >
-                <Bell size={21} />
-                {hasAlerts && <i />}
-              </button>
+              <TimeChip
+                {...{ at, now, connected }}
+                preview={timed}
+                onClick={phone || (!homePage && current !== 'routes') ? timeButton : undefined}
+              />
+              {current !== 'traffic' && (
+                <button
+                  className="alerts-trigger"
+                  aria-label="Perturbations"
+                  onClick={() => push('traffic')}
+                >
+                  <Bell size={21} />
+                  {hasAlerts && <i />}
+                </button>
+              )}
             </div>
           )}
           {showSettings && (
@@ -1480,37 +1497,36 @@ function Home({
                 <Info size={15} />
               </button>
             ) : (
-              <button
-                data-map-surface=""
-                className="preview-toolbar soft-btn no-service"
-                onClick={timeButton}
-              >
+              <div role="status" data-map-surface="" className="preview-toolbar no-service">
                 {connected
                   ? 'Aucune rame' + (line ? ' ' + line : '') + ' signalée'
-                  : 'Aucun passage prévu'}{' '}
-                · Horaires
-              </button>
+                  : 'Aucun passage prévu'}
+              </div>
             ))}
-          {!onboard && mapVisible && (
-            <button
-              data-map-surface=""
-              className="data-link"
-              aria-label="Sources et confidentialité"
-              onClick={() => push('about')}
-            >
-              <Info size={13} />
-              LETEC
-              {!phone && (
-                <>
-                  {' '}
-                  · Open Data ·{' '}
-                  {new Date(tt.data.published * 1000).toLocaleDateString('fr-BE', {
-                    timeZone: 'Europe/Brussels',
-                  })}
-                </>
-              )}
-            </button>
-          )}
+          {!onboard &&
+            mapVisible &&
+            current !== 'traffic' &&
+            current !== 'about' &&
+            !(showDirect && trains.length) && (
+              <button
+                data-map-surface=""
+                className="data-link"
+                aria-label="Sources et confidentialité"
+                onClick={() => push('about')}
+              >
+                <Info size={13} />
+                LETEC
+                {!phone && (
+                  <>
+                    {' '}
+                    · Open Data ·{' '}
+                    {new Date(tt.data.published * 1000).toLocaleDateString('fr-BE', {
+                      timeZone: 'Europe/Brussels',
+                    })}
+                  </>
+                )}
+              </button>
+            )}
         </>
       )}
       {showTracking && tripState && (
@@ -1577,22 +1593,20 @@ function Home({
 export default function App() {
   const now = useClock()
   const { timetable, polling, offline, error, retry } = useNetwork(now)
-  if (!timetable)
-    return (
-      <div className="splash">
-        <img width={58} src="/metro.svg" alt="" />
-        <h1>MyTEC</h1>
-        {error ? (
-          <>
-            <p>{error}</p>
-            <button className="primary" onClick={retry}>
-              Réessayer
-            </button>
-          </>
-        ) : (
-          <span>Chargement du réseau…</span>
-        )}
-      </div>
-    )
-  return <Home tt={timetable} polling={polling} now={now} offline={offline} />
+  const [ready, setReady] = useState(false)
+  const reveal = useCallback(() => setReady(true), [])
+  return (
+    <>
+      <Startup network={!!timetable} ready={ready} error={error} retry={retry} skip={reveal} />
+      {timetable && (
+        <Home
+          tt={timetable}
+          polling={polling}
+          now={now}
+          offline={offline}
+          onFirstMap={ready ? undefined : reveal}
+        />
+      )}
+    </>
+  )
 }

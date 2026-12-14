@@ -70,8 +70,8 @@
   cursor: grabbing;
 }
 .cab canvas:focus-visible {
-  outline: 3px solid #ffc32e;
-  outline-offset: -7cqw;
+  outline: 2px solid #ffc32e;
+  outline-offset: -3px;
 }
 .look-button,
 .cab-info {
@@ -102,10 +102,24 @@
   left: max(var(--gutter), env(safe-area-inset-left));
   pointer-events: none;
   max-width: calc(100% - 220px);
+  padding: 6px 12px 6px 8px;
+  min-height: 48px;
 }
-.cab-info span {
+.cab-info .line-badge {
+  flex-shrink: 0;
+}
+.cab-info > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.cab-info strong,
+.cab-info small {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.cab-info strong {
+  font-size: 14px;
 }
 .cab-info small {
   color: #b6d6ef;
@@ -133,34 +147,31 @@
     padding: 0 12px;
   }
   .cab-info {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 2px;
     max-width: calc(100% - 198px);
-    padding: 3px 10px;
+    padding: 5px 9px;
+    min-height: 44px;
     left: max(9px, env(safe-area-inset-left));
-  }
-  .cab-info span,
-  .cab-info small {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .cab-credit {
     font-size: 10px;
     bottom: max(3px, env(safe-area-inset-bottom));
   }
 }
-@container (max-width:379px) {
-  .cab-credit {
-    font-size: clamp(8px, 2.9cqw, 10px);
+@container (max-width:490px) {
+  .look-button.forward {
+    width: 44px;
+    padding: 0;
   }
   .look-button.forward span {
     display: none;
   }
   .cab-info {
     max-width: calc(100% - 83px);
+  }
+}
+@container (max-width:379px) {
+  .cab-credit {
+    font-size: clamp(8px, 2.9cqw, 10px);
   }
 }
 @container (max-height:350px) {

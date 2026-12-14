@@ -4,7 +4,6 @@ import {
   Footprints,
   Flag,
   LocateFixed,
-  Map as MapIcon,
   MapPin,
   Maximize2,
   Navigation,
@@ -258,14 +257,13 @@ export function WalkNavigation({
                 {voice.enabled ? <Volume2 size={21} /> : <VolumeX size={21} />}
               </button>
             )}
-            {!failure && !gapAtStart && (
+            {map && !failure && !gapAtStart && (
               <button
-                aria-pressed={map}
-                aria-label={map ? 'Revenir à la première personne' : 'Voir le plan du parcours'}
-                title={map ? 'Vue à la première personne' : 'Plan du parcours'}
-                onClick={() => setDisplay(map ? 'street' : 'follow')}
+                aria-label="Revenir à la première personne"
+                title="Vue à la première personne"
+                onClick={() => setDisplay('street')}
               >
-                {map ? <ScanEye size={22} /> : <MapIcon size={21} />}
+                <ScanEye size={22} />
               </button>
             )}
             {map && !gapAtStart && (
@@ -301,7 +299,8 @@ export function WalkNavigation({
             <button
               className="walking-inset"
               aria-label="Agrandir le plan"
-              onClick={() => setDisplay('overview')}
+              title="Suivre la marche sur le plan"
+              onClick={() => setDisplay('follow')}
             >
               <WalkMap
                 course={course}
@@ -358,17 +357,17 @@ export function WalkNavigation({
                   <Navigation size={17} />
                   Guidage GPS
                 </button>
-              ) : (
+              ) : leg === 'toStation' ? (
                 <button
                   className="walking-start"
                   onClick={() => {
-                    keepFollowing.current = leg === 'toStation'
+                    keepFollowing.current = true
                     control.cancel()
                   }}
                 >
-                  {leg === 'toStation' ? (done ? 'Départs' : 'Mon trajet') : 'Terminer'}
+                  {done ? 'Départs' : 'Mon trajet'}
                 </button>
-              )}
+              ) : null}
               <div className="walking-goal">
                 {leg === 'toStation' ? <MapPin size={15} /> : <Flag size={14} />}
                 <strong>{to}</strong>

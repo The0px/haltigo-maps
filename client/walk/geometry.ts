@@ -57,6 +57,7 @@ export function approachStreets(walk: Walk, material?: MeshBasicMaterial) {
 // The two edges meet on the angle bisector, with a bounded join at very
 // sharp turns. The second UV coordinate is distance along the real route.
 export function ribbonGeometry(path: Track) {
+  const halfWidth = 0.51
   const points: { x: number; z: number; at: number }[] = []
   for (const [i, coord] of path.coords.entries()) {
     const [x, z] = location(coord)
@@ -89,15 +90,17 @@ export function ribbonGeometry(path: Track) {
       const d = Math.hypot(ax + bx, az + bz)
       const mx = d < 0.02 ? bx : (ax + bx) / d
       const mz = d < 0.02 ? bz : (az + bz) / d
-      const half = 0.66 / clamp(mx * bx + mz * bz, 0.42, 1)
+      const half = halfWidth / clamp(mx * bx + mz * bz, 0.42, 1)
       // Keep the oblique join local. Interpolating from one corner all
       // the way to the next would shear every chevron along the street.
       const before = at - (points[i - 1]?.at ?? at)
       const after = (points[i + 1]?.at ?? at) - at
       const inset = Math.min(1.6, Math.abs(half * (mx * az - mz * ax)) + 0.1)
-      if (before > 2 * inset) section(x - az * inset, z + ax * inset, at - inset, ax * 0.66, az * 0.66)
+      if (before > 2 * inset)
+        section(x - az * inset, z + ax * inset, at - inset, ax * halfWidth, az * halfWidth)
       section(x, z, at, mx * half, mz * half)
-      if (after > 2 * inset) section(x + bz * inset, z - bx * inset, at + inset, bx * 0.66, bz * 0.66)
+      if (after > 2 * inset)
+        section(x + bz * inset, z - bx * inset, at + inset, bx * halfWidth, bz * halfWidth)
     }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(pos, 3))

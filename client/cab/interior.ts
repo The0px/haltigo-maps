@@ -1,493 +1,494 @@
 import { clamp } from '../../shared/geo'
-import { Batch } from '../city/batch'
-import { offset, place, point, type Frame } from '../city/space'
+import type { Batch } from '../city/batch'
+import { place, point, type Frame, type Vec } from '../city/space'
+import { alloy, disc, enamel, front, graphite, sides, trim, tube } from './fittings'
+import { partition } from './saloon'
+export { passengerCar } from './saloon'
 
-const black = '#1e2732',
-  iron = '#495262',
-  rim = '#76838a',
-  shell = '#e3ded2',
-  ivory = '#f9f4e3'
-const sides = [-1, 1]
-const base = place(0, 0)
+const rim = '#75808d'
+const basalt = '#414955'
+const glass = '#0c141e'
+const shoulder = 0.665
+const sideWall = 1.174
+const floor = -1.406
+const roof = 0.746
+const angle = 41
+const wing = (sideWall - shoulder) / Math.cos((angle * Math.PI) / 180)
+const retreat = wing * Math.sin((angle * Math.PI) / 180)
 
-// The desk is set back on narrow screens. Size the instrument in metres at
-// that depth so it stays legible, with a clear view of the rails above it.
+// Frame the view around the eye, not the top-left of a full-size canvas.
+// LCD proportions vary within a small range so the line and stop stay
+// legible when the phone rotates or the bottom sheet changes height.
 export function cabLayout(width: number, height: number, fov: number) {
-  const half = Math.tan((fov * Math.PI) / 360)
-  const distance = clamp(1.02 / ((width / height) * half), 0.8, 1.52)
-  const h = half * distance,
+  const scale = Math.tan((fov * Math.PI) / 360)
+  const distance = clamp(0.98 / ((scale * width) / height), 0.876, 1.116)
+  const h = scale * distance,
     w = (h * width) / height
-  const unit = (2 * h) / height
-  const screenW = Math.min(width * 0.62, clamp(width * 0.31, 238, 368)) * unit
-  const screenH =
-    Math.min(height * 0.17, clamp(height * 0.132, 54, 106), (screenW / unit) * 0.445) * unit
-  const centerY = -h * (height < 425 ? 0.611 : 0.68)
-  const top = centerY + screenH * 0.5 + Math.min(0.066, 0.081 * h)
-  const bottom = Math.min(centerY - screenH * 0.5 - 0.062, top - 0.29)
-  const roof = clamp(h * 1.12, 0.73, 1.48)
-  const mirrorW = Math.min(w * 0.455, 0.41)
+  const screenW = Math.min(0.413, w * 0.987, h * 0.793)
+  const screenH = Math.min(h * 0.305, screenW * 0.52, 0.211)
+  const centerY = -h * (height < 350 ? 0.601 : 0.645)
+  const top = centerY + screenH / 2 + Math.min(0.058, 0.093 * h)
+  const bottom = centerY - screenH / 2 - Math.min(0.081, 0.134 * h)
+  const mirrorW = clamp(w * 0.437, 0.217, 0.34)
   const mirrorH = mirrorW / 3.3
-  const mirrorY = Math.min(roof - mirrorH, h * (width < 724 ? 0.594 : 0.746))
+  const mirrorY = Math.min(roof - 0.159, h * (width < 724 ? 0.6 : 0.732))
   return { distance, w, h, top, bottom, roof, centerY, screenW, screenH, mirrorW, mirrorH, mirrorY }
 }
 export type CabLayout = ReturnType<typeof cabLayout>
 
-function circle(g: Batch, f: Frame, x: number, y: number, d: number, r: number, color: string, n = 16) {
-  const p = (a: number) =>
-    point(f, x + Math.sin((a * 2 * Math.PI) / n) * r, y + Math.cos((a * 2 * Math.PI) / n) * r, d)
-  const c = point(f, x, y, d)
-  for (let i = 0; i < n; i++) g.triangle(p(i), p(i + 1), c, color, 0.79, 1.15)
-}
-
-function mounting(g: Batch, f: Frame, x: number, y: number, d: number) {
-  circle(g, f, x, y, d, 0.006, iron, 8)
-  circle(g, f, x, y, d - 0.001, 0.0035, '#c8d0d3', 6)
-}
-
-function dial(g: Batch, x: number, y: number, d: number, r: number, side: number) {
-  g.box(base, x, y - r * 1.18, d, r * 2.35, r * 2.36, 0.018, black)
-  g.box(base, x, y - r * 1.05, d - 0.01, r * 2.1, r * 2.1, 0.005, '#e6e5db')
-  const tick = (a: number, l: number, depth = 0.014) =>
-    point(base, x + Math.sin(a) * l * r, y + Math.cos(a) * l * r, d - depth)
-  for (let i = -9; i <= 9; i++) {
-    const a = i * 0.225
-    g.quad(
-      tick(a - 0.025, 0.93),
-      tick(a + 0.025, 0.93),
-      tick(a + 0.023, i % 3 ? 0.83 : 0.67),
-      tick(a - 0.023, i % 3 ? 0.83 : 0.67),
-      i > 6 ? '#bc3b2b' : black,
-    )
-  }
-  g.triangle(tick(-1, 0.11, 0.015), tick(1.68, 0.09, 0.015), tick(side * 0.46, 0.87, 0.015), '#363a3d')
-  circle(g, base, x, y, d - 0.016, r * 0.115, black, 10)
-}
-const caps = ['#d9e3df', '#8fafbd', '#fff6cf', '#438a66', '#fcda54', '#de513f']
-function keycap(g: Batch, f: Frame, x: number, y: number, d: number, s: number, code: number) {
-  g.box(f, x, y - s * 0.5, d, s * 0.99, s, s * 0.48, black)
-  g.box(f, x, y - s * 0.4, d - s * 0.23, s * 0.8, s * 0.8, s * 0.16, caps[code], 1.28)
-  g.box(f, x, y + s * 0.27, d - s * 0.32, s * 0.64, 0.003, 0.0015, ivory)
-  const z = d - s * 0.34
-  if (code % 2) g.box(f, x, y - s * 0.04, z, s * 0.39, s * 0.08, 0.002, iron)
-  else {
-    circle(g, f, x, y, z, s * 0.2, iron, 9)
-    circle(g, f, x, y, z - 0.001, s * 0.128, caps[code], 9)
-  }
-}
-
-function panel(g: Batch, layout: CabLayout, side: number) {
-  const { distance: d, screenW, top, bottom } = layout
-  const left = screenW * 0.5 + 0.039
-  const area = Math.max(0.31, 0.761 - left)
-  const u = (v: number) => side * (left + v * area)
-  const v = (t: number) => top - (top - bottom) * t
-  const r = Math.min(area * 0.124, (top - bottom) * 0.134)
-  const metal = offset(base, 0, 0, d)
-  const y = v(0.23)
-  dial(g, u(0.155), y, d - 0.026, r, side)
-  const p = u(0.488)
-  g.box(metal, p, y - r * 1.16, -0.024, area * 0.348, r * 2.33, 0.034, black)
-  g.box(metal, p, y - r * 0.56, -0.042, area * 0.251, r * 1.18, 0.006, '#303642')
-  for (let k = 0; k < 4; k++) {
-    const x = p + side * (k - 1.5) * area * 0.055
-    g.box(metal, x, y - 0.016, -0.048, 0.009, 0.009 + k * 0.005, 0.003, k === 0 ? '#8fbd83' : rim)
-  }
-  const span = Math.min(0.049, (top - bottom) * 0.147, area * 0.099)
-  for (let i = 0; i < 3; i++)
-    keycap(
-      g,
-      base,
-      u(0.12 + i * 0.215),
-      v(0.474),
-      d - 0.049,
-      span,
-      i === 0 ? 0 : side > 0 && i === 2 ? 4 : 5,
-    )
-  for (let i = 0; i < 6; i++)
-    keycap(
-      g,
-      base,
-      u(0.06 + i * 0.098),
-      v(0.818),
-      d - 0.036,
-      span * 0.94,
-      [3, 3, 0, 1, 0, 4][side > 0 ? i : 5 - i],
-    )
-  // A pair of horizontal grips, with the mounts behind the tube.
-  for (const a of [0.078, 0.599])
-    g.rod(point(metal, u(a), v(0.623), -0.021), point(metal, u(a), v(0.623), -0.095), 0.021, iron, 8)
-  g.rod(
-    point(metal, u(0.035), v(0.623), -0.093),
-    point(metal, u(0.64), v(0.623), -0.093),
-    0.022,
-    '#3b434e',
-    12,
+function pressureGauge(g: Batch, f: Frame, x: number, y: number, r: number, side: number) {
+  trim(
+    g,
+    f,
+    x,
+    y,
+    r * 2.35,
+    r * 2.35,
+    0.007,
+    [
+      [0, -0.001, basalt],
+      [0.004, -0.009, graphite],
+      [0.007, -0.009, glass],
+    ],
+    '#eceae1',
   )
-  for (const k of [0.035, 0.64]) circle(g, metal, u(k), v(0.623), -0.094, 0.02, iron, 8)
-  const vent = u(0.835),
-    vy = v(0.35),
-    vr = Math.min(area * 0.143, (top - bottom) * 0.191)
-  circle(g, metal, vent, vy, -0.036, vr * 1.12, rim, 28)
-  circle(g, metal, vent, vy, -0.039, vr * 1.02, black, 28)
-  circle(g, metal, vent, vy, -0.042, vr * 0.78, '#080e19', 24)
-  for (let i = -2; i <= 2; i++) {
-    const y = i * vr * 0.269
-    const radius = Math.sqrt((vr * 0.78) ** 2 - y * y)
+  const tick = (a: number, l: number, d = -0.012) =>
+    point(f, x + Math.sin(a) * l * r, y + Math.cos(a) * l * r, d)
+  for (let i = -12; i <= 12; i++) {
+    const a = i * 0.19,
+      t = i % 3 ? 0.85 : 0.69
+    g.quad(
+      tick(a - 0.021, 0.941),
+      tick(a + 0.021, 0.941),
+      tick(a + 0.014, t),
+      tick(a - 0.014, t),
+      i > 8 ? '#d24b37' : graphite,
+    )
+  }
+  g.triangle(
+    tick(-1, 0.11, -0.014),
+    tick(1.81, 0.076, -0.014),
+    tick(side === 1 ? 0.108 : 1.524, 0.79, -0.014),
+    '#22242a',
+  )
+  disc(g, f, x, y, -0.015, r * 0.145, graphite)
+}
+
+function shutter(g: Batch, f: Frame, x: number, y: number, r: number, side: number) {
+  disc(g, f, x, y, -0.004, r * 1.12, rim, 28)
+  disc(g, f, x, y, -0.006, r * 1.05, graphite, 28)
+  disc(g, f, x, y, -0.009, r * 0.858, '#131723', 24)
+  for (let j = -2; j <= 2; j++) {
+    const v = j * r * 0.282,
+      l = Math.sqrt((r * 0.81) ** 2 - v * v)
     g.rod(
-      point(metal, vent - radius, vy + y - 0.19 * radius, -0.046),
-      point(metal, vent + radius, vy + y + 0.19 * radius, -0.046),
-      0.0042,
-      iron,
+      point(f, x - l, y + v + side * l * 0.25, -0.012),
+      point(f, x + l, y + v - side * l * 0.25, -0.012),
+      r * 0.067,
+      basalt,
       5,
     )
   }
-  for (const n of [0.075, 0.919]) mounting(g, metal, u(0.938), v(n), -0.032)
-  const turn = place(side * (left + area), -d, side * 33)
-  g.box(turn, side * 0.33, bottom, -0.006, 0.67, top - bottom, 0.05, shell, 1.15)
-  g.box(turn, side * 0.33, top - 0.005, 0, 0.68, 0.03, 0.095, rim)
-  g.box(turn, side * 0.27, v(0.63), -0.035, 0.372, (top - bottom) * 0.47, 0.015, black)
-  g.box(
-    turn,
-    side * 0.27,
-    v(0.568),
-    -0.044,
-    0.312,
-    (top - bottom) * 0.356,
-    0.009,
-    side < 0 ? '#6e94a0' : '#313842',
-  )
-  if (side < 0)
-    for (let k = 0; k < 4; k++)
-      g.box(
-        turn,
-        -0.25,
-        v(0.265 + 0.065 * k),
-        -0.054,
-        0.175 + k * 0.029,
-        0.008,
-        0.003,
-        k === 0 ? '#edf9d5' : '#3a586b',
-      )
-  for (let j = 0; j < 5; j++)
-    keycap(g, turn, side * (0.142 + span * j), v(0.794), -0.058, span, [0, 3, 1, 0, 2][j])
-  circle(g, turn, side * 0.056, v(0.709), -0.079, 0.041, black)
-  circle(g, turn, side * 0.056, v(0.709), -0.087, 0.036, side < 0 ? '#da4531' : '#edc345')
-  g.box(turn, side * 0.35, bottom - 0.59, 0.06, 0.73, 0.6, 0.24, iron)
-  if (side > 0) {
-    g.rod(point(turn, 0.53, v(0.77), -0.08), point(turn, 0.49, v(0.31), -0.21), 0.014, rim)
-    g.rod(point(turn, 0.44, v(0.31), -0.21), point(turn, 0.54, v(0.31), -0.21), 0.032, black, 10)
-  }
 }
 
-function glazing(g: Batch, layout: CabLayout) {
-  const { distance: d, top, roof, w, h, mirrorW, mirrorH, mirrorY } = layout
-  const front = d + 0.209
-  const width = clamp(w * 1.1, 0.82, 1.18)
-  for (const side of sides) {
-    const lower = point(base, side * width, top - 0.13, front)
-    const upper = point(base, side * width * 0.935, roof, front - 0.067)
-    g.rod(lower, upper, 0.043, black, 9)
-    g.rod(
-      point(base, side * (width + 0.04), top - 0.13, front),
-      point(base, side * (width * 0.935 + 0.04), roof, front - 0.067),
-      0.038,
-      rim,
-      9,
+function key(g: Batch, f: Frame, x: number, y: number, size: number, c: string, i: number) {
+  const q = size
+  g.box(f, x, y - q * 0.5, -0.009, q, q, 0.019, '#282936', 1, true)
+  g.box(f, x, y - q * 0.394, -0.021, q * 0.79, q * 0.79, 0.008, c, 1.3, true)
+  const icon = c === '#d93930' ? '#f5eadf' : basalt
+  if (i % 3 === 0) {
+    for (const s of sides)
+      g.box(f, x + s * q * 0.139, y - q * 0.202, -0.027, q * 0.066, 0.39 * q, 0.002, icon, 1, true)
+  } else if (i % 3 === 1) {
+    disc(g, f, x, y, -0.027, q * 0.174, icon, 8)
+    disc(g, f, x, y, -0.028, q * 0.099, c, 8)
+  } else g.box(f, x, y - q * 0.044, -0.027, q * 0.356, q * 0.09, 0.002, icon, 1, true)
+  g.box(f, x, y + q * 0.219, -0.026, q * 0.65, 0.002, 0.001, '#ffffff', 1.14, true)
+}
+
+function fittings(g: Batch, layout: CabLayout, s: number) {
+  const { distance: d, screenW, top, bottom } = layout
+  const f = place(0, -d)
+  const start = screenW / 2 + 0.033
+  const span = shoulder - start
+  const u = (t: number) => s * (start + span * t)
+  const v = (t: number) => top - (top - bottom) * t
+  const r = Math.min(span * 0.109, (top - bottom) * 0.134)
+  pressureGauge(g, f, u(0.147), v(0.259), r, s)
+  trim(
+    g,
+    f,
+    u(0.445),
+    v(0.253),
+    span * 0.315,
+    r * 2.1,
+    0.008,
+    [
+      [0, -0.002, basalt],
+      [0.005, -0.01, graphite],
+      [0.009, -0.007, glass],
+    ],
+    '#18202a',
+  )
+  if (s < 0) g.box(f, u(0.517), v(0.222), -0.015, 0.014, 0.014, 0.007, '#efd462', 1.3, true)
+  shutter(g, f, u(0.811), v(0.337), Math.min(span * 0.147, (top - bottom) * 0.18), s)
+  const size = Math.min(0.044, span * 0.091, (top - bottom) * 0.145)
+  for (let i = 0; i < 3; i++)
+    key(
+      g,
+      f,
+      u(0.142 + i * 0.181),
+      v(0.49),
+      size,
+      i === 0 ? '#ccd8df' : s === 1 && i === 2 ? '#ffcd55' : '#d93930',
+      i,
     )
-    g.rod(upper, point(base, side * 1.24, roof, d - 0.53), 0.062, iron)
-    g.box(base, side * 1.225, -1.46, d - 0.695, 0.07, 1.06, 2.1, '#697580')
-    g.box(base, side * 1.223, -0.445, d - 0.695, 0.09, 0.074, 2.1, black)
-    for (const z of [-0.65, 0.78 * d]) {
-      g.box(base, side * 1.222, -0.42, z, 0.07, roof + 0.44, 0.108, black)
-      g.box(base, side * 1.202, -0.42, z, 0.07, roof + 0.44, 0.069, rim)
-    }
-    const a = point(base, side * width * 0.88, roof, front - 0.04)
-    const b = point(base, side * width * 0.86, roof * 0.355, front - 0.04)
-    g.rod(a, b, 0.005, black)
-    g.box(base, side * width * 0.86, roof * 0.355, front - 0.04, 0.022, 0.051, 0.023, iron)
-  }
-  g.box(base, 0, roof - 0.066, d * 0.5 - 0.25, 2.54, 0.102, d + 1.05, '#b3b0a7', 1.33)
-  g.box(base, 0, roof - 0.112, front - 0.03, 2.37, 0.13, 0.076, black)
-  g.box(base, 0, roof - 0.095, front - 0.078, 1.91, 0.132, 0.048, '#526273')
-  g.box(base, 0, mirrorY, d + 0.021, 0.027, roof - mirrorY + 0.012, 0.044, black)
-  g.box(
-    base,
-    0,
-    mirrorY - mirrorH * 0.5 - 0.012,
-    d + 0.018,
-    mirrorW + 0.026,
-    mirrorH + 0.024,
-    0.035,
-    black,
+  const gripY = v(0.619)
+  const p = (n: number, b: number) => point(f, u(n), gripY, -b)
+  tube(
+    g,
+    [
+      p(0.044, 0),
+      p(0.044, 0.018),
+      p(0.063, 0.033),
+      p(0.105, 0.039),
+      p(0.565, 0.039),
+      p(0.607, 0.033),
+      p(0.626, 0.018),
+      p(0.626, 0),
+    ],
+    0.014,
+    graphite,
+    8,
   )
-  g.box(base, 0, mirrorY - mirrorH * 0.5 - 0.012, d + 0.018, mirrorW + 0.015, 0.006, 0.04, iron)
-  // Off-centre pantograph wiper and twin linkage at the left of the glass.
-  const x = Math.min(width * 0.8, w * 1.047)
-  const at = (k: number, t: number, delta = 0) => point(base, -x * k, t, front - 0.072 + delta)
-  g.rod(at(0.53, top - 0.04), at(0.91, h * 0.05), 0.014, black)
-  g.rod(at(0.64, top - 0.04), at(0.98, h * 0.014), 0.009, black)
-  g.rod(at(0.92, h * 0.052), at(1, h * 0.035), 0.02, iron)
-  g.rod(at(0.88, top + 0.001), at(1.073, h * 0.54), 0.013, black, 8)
-  g.rod(at(0.91, top + 0.01, 0.015), at(1.1, h * 0.54, 0.015), 0.006, iron)
-  g.rod(at(0.63, top - 0.04), at(0.8, top + 0.116), 0.022, black)
+  for (const n of [0.044, 0.626]) disc(g, f, u(n), gripY, -0.004, 0.022, basalt, 10)
+  const colours = ['#69b69b', '#48a589', '#d7dde0', '#96b5bb', '#f6f1d5', '#ffcf5a']
+  for (let i = 0; i < 6; i++)
+    key(g, f, u(0.069 + i * 0.098), v(0.818), size * 0.947, colours[s > 0 ? i : 5 - i], i)
+  for (const n of [0.048, 0.95])
+    for (const q of [0.121, 0.911]) disc(g, f, u(n), v(q), -0.004, 0.006, rim, 8)
+
+  const side = place(s * shoulder, -d, s * angle)
+  const a = (x: number) => s * wing * x
+  trim(
+    g,
+    side,
+    a(0.454),
+    v(0.398),
+    wing * 0.506,
+    (top - bottom) * 0.482,
+    0.012,
+    [
+      [0, -0.001, basalt],
+      [0.007, -0.012, graphite],
+      [0.017, -0.015, glass],
+    ],
+    s < 0 ? '#496477' : '#192332',
+  )
+  if (s < 0) {
+    for (let i = 0; i < 4; i++)
+      g.box(
+        side,
+        a(0.439),
+        v(0.293 + i * 0.075),
+        -0.019,
+        0.206 - i * 0.029,
+        0.006,
+        0.003,
+        i === 0 ? '#e4f2dc' : '#89acc1',
+        1.15,
+        true,
+      )
+  }
+  for (let j = 0; j < 6; j++)
+    key(
+      g,
+      side,
+      a(0.263 + j * 0.072),
+      v(0.786),
+      size,
+      ['#eee8df', '#aad0d3', '#69c5aa', '#e1e4eb', '#e9d8bd', '#eb6451'][j],
+      j,
+    )
+  const k = a(0.134),
+    t = v(0.735)
+  disc(g, side, k, t, -0.012, 0.037, basalt, 18)
+  disc(g, side, k, t, -0.019, 0.032, s < 0 ? '#e34739' : '#eec447', 18)
+  trim(
+    g,
+    side,
+    a(0.841),
+    v(0.513),
+    0.111,
+    (top - bottom) * 0.703,
+    0.008,
+    [
+      [0, -0.002, rim],
+      [0.007, -0.013, graphite],
+    ],
+    '#2f3947',
+  )
+  for (const n of [0.377, 0.653]) {
+    disc(g, side, a(0.841), v(n), -0.021, 0.025, alloy)
+    disc(g, side, a(0.841), v(n), -0.023, 0.02, graphite)
+    g.box(side, a(0.841), v(n), -0.025, 0.004, 0.018, 0.004, enamel, 1, true)
+  }
+  if (s > 0) {
+    g.rod(point(side, 0.443, v(0.827), -0.028), point(side, 0.412, v(0.512), -0.176), 0.013, alloy)
+    g.rod(
+      point(side, 0.365, v(0.512), -0.176),
+      point(side, 0.467, v(0.512), -0.176),
+      0.027,
+      graphite,
+      10,
+    )
+  }
 }
 
-export function driverDesk(g: Batch, layout: CabLayout) {
-  const { distance: d, top, bottom, screenW, screenH, centerY } = layout
-  glazing(g, layout)
-  g.box(base, 0, -1.55, d + 0.17, 2.34, 1.55 + top, 0.21, iron)
-  g.box(base, 0, bottom, d + 0.06, 1.6, top - bottom, 0.16, shell, 1.19)
-  g.box(base, 0, top - 0.011, d + 0.063, 1.615, 0.035, 0.23, '#83939d', 1.21)
-  g.box(base, 0, top - 0.023, d - 0.046, 1.58, 0.018, 0.02, '#4e5964')
-  g.box(base, 0, -1.52, d + 0.06, 1.61, 1.53 + bottom, 0.15, '#737d89')
+function shell(g: Batch, l: CabLayout) {
+  const { distance: d, top, bottom } = l
+  const depth = d + 0.296,
+    end = d - retreat
+  const corner = 0.849
+  const sill = Math.min(top - 0.033, -0.316)
+  const header = 0.591
+  const p = (s: number, x: number, y: number, distance: number) => point(front, s * x, y, distance)
+  const plane = (
+    w: number,
+    y: number,
+    z: number,
+    ww: number,
+    yy: number,
+    zz: number,
+    c: string,
+    a = 1,
+    b = a,
+  ) => g.quad(p(-1, w, y, z), p(1, w, y, z), p(1, ww, yy, zz), p(-1, ww, yy, zz), c, a, b)
+  plane(sideWall, floor, -partition, sideWall, floor, end, '#606774', 0.74, 0.44)
+  plane(sideWall, roof, -partition, sideWall, roof, end, '#d7d4ca', 0.71, 1.08)
+  plane(shoulder, roof, end, corner, roof, depth, '#d7d4ca', 1.08, 0.88)
+  plane(corner, header, depth, corner, roof, depth, basalt, 0.57, 0.99)
+  plane(corner, header - 0.028, depth, corner, header, depth - 0.024, graphite)
+  plane(shoulder, top, d, corner, top, depth, '#818b96', 1.19, 0.79)
+  plane(shoulder, bottom, d, shoulder, top, d, enamel, 0.78, 1.18)
+  plane(shoulder, floor, d, shoulder, bottom, d, '#727b87', 0.47, 0.84)
+  plane(shoulder, floor, end, shoulder, floor, d, '#535867')
   for (const s of sides) {
-    g.box(base, 0.52 * s, bottom - 0.72, d - 0.022, 0.45, 0.68, 0.018, '#8e949d')
-    g.box(base, 0.52 * s, bottom - 0.14, d - 0.046, 0.136, 0.021, 0.029, black)
-    for (let i = 0; i < 6; i++)
-      g.box(base, 0.52 * s, bottom - 0.454 - i * 0.029, d - 0.033, 0.234, 0.011, 0.014, iron)
-    g.box(base, 0.127 * s, -1.411, d - 0.31, 0.158, 0.09, 0.26, black)
+    // All parts share a polyline. Looking across the side console no
+    // longer exposes the floor or an outside wall through its joint.
+    const tip = (y: number) => p(s, corner, y, depth)
+    const hinge = (y: number) => p(s, shoulder, y, d)
+    const edge = (y: number) => p(s, sideWall, y, end)
+    const back = (y: number) => p(s, sideWall, y, -partition)
+    g.quad(hinge(bottom), edge(bottom), edge(top), hinge(top), enamel, 0.68, 1.08)
+    g.quad(hinge(floor), edge(floor), edge(bottom), hinge(bottom), '#727b87', 0.46, 0.75)
+    g.triangle(p(s, shoulder, floor, end), edge(floor), hinge(floor), '#565d64')
+    g.triangle(hinge(top), edge(top), tip(top), '#87949d', 1.08, 0.82)
+    g.triangle(p(s, shoulder, roof, end), edge(roof), tip(roof), '#d7d4ca', 1.08, 0.88)
+    g.quad(edge(header), tip(header), tip(roof), edge(roof), '#444d59', 0.53, 0.91)
+    g.quad(back(floor), edge(floor), edge(sill), back(sill), '#878e94', 0.48, 0.93)
+    g.quad(back(header), edge(header), edge(roof), back(roof), '#b2b4b1', 0.79, 1.01)
+    g.rod(tip(top - 0.019), tip(header + 0.097), 0.049, graphite, 10)
+    g.rod(
+      p(s, corner + 0.027, top, depth - 0.036),
+      p(s, corner + 0.027, header + 0.062, depth - 0.036),
+      0.033,
+      alloy,
+      8,
+    )
+    g.rod(edge(sill - 0.013), edge(header + 0.087), 0.06, basalt, 10)
+    g.rod(edge(top), tip(top), 0.031, graphite, 9)
+    g.rod(edge(header), tip(header), 0.033, graphite, 9)
+    const middle = (partition - end) / 2
+    const f = place(s * sideWall, middle, s * 90)
+    const w = partition + end
+    trim(g, f, 0, (sill + header) / 2, w + 0.029, header - sill + 0.096, 0.086, [
+      [0, -0.013, basalt],
+      [0.027, -0.039, rim],
+      [0.046, -0.034, graphite],
+      [0.067, -0.007, graphite],
+      [0.079, 0.024, '#111a22'],
+    ])
+    g.box(f, 0, sill - 0.067, -0.034, w, 0.065, 0.114, basalt)
+    g.box(f, 0, sill - 0.039, -0.079, w, 0.019, 0.041, alloy)
+    g.box(f, 0, header - 0.005, -0.014, w, 0.052, 0.09, graphite)
+    g.box(f, s * w * 0.287, sill + 0.018, -0.018, 0.032, header - sill - 0.045, 0.059, '#363d46')
+    g.box(f, s * w * 0.287, -0.166, -0.063, 0.051, 0.131, 0.044, basalt)
+    g.box(f, s * w * 0.287, -0.151, -0.087, 0.015, 0.096, 0.017, alloy)
+    trim(
+      g,
+      f,
+      -0.02,
+      (floor + sill) * 0.5,
+      w - 0.172,
+      sill - floor - 0.22,
+      0.056,
+      [
+        [0, -0.004, graphite],
+        [0.008, -0.013, basalt],
+        [0.024, -0.016, rim],
+      ],
+      '#9aa1a4',
+    )
+    g.box(f, -0.03, sill - 0.198, -0.044, 0.394, 0.033, 0.064, graphite)
+    g.box(f, -0.03, sill - 0.176, -0.081, 0.409, 0.016, 0.026, alloy)
     for (let i = 0; i < 5; i++)
-      g.box(base, 0.127 * s, -1.315, d - 0.24 - i * 0.04, 0.118, 0.008, 0.01, rim)
+      g.box(f, -0.17, floor + 0.178 + i * 0.026, -0.024, 0.36, 0.011, 0.013, '#414854', 1, true)
+    const wingPlane = place(s * shoulder, -d, s * angle)
+    for (const [by, shade] of [
+      [top, rim],
+      [bottom, '#ccc9c2'],
+    ] as const) {
+      g.box(wingPlane, s * wing * 0.5, by - 0.009, 0, wing + 0.014, 0.021, 0.037, shade)
+      g.box(front, s * shoulder * 0.5, by - 0.009, d, shoulder, 0.021, 0.037, shade)
+    }
+    const ctr = bottom - 0.58
+    trim(
+      g,
+      wingPlane,
+      s * wing * 0.505,
+      ctr + 0.272,
+      wing - 0.058,
+      0.54,
+      0.017,
+      [
+        [0, -0.005, graphite],
+        [0.006, -0.013, basalt],
+        [0.013, -0.012, rim],
+      ],
+      '#8997a4',
+    )
+    g.box(wingPlane, s * wing * 0.505, bottom - 0.099, -0.033, 0.136, 0.021, 0.035, graphite)
+    for (const y of [bottom - 0.16, bottom - 0.219, bottom - 0.278])
+      disc(g, front, s * 0.494, y, d - 0.009, 0.021, s === 1 ? basalt : '#974f44')
+    const pedal = s * 0.129
+    g.box(front, pedal, floor + 0.052, d - 0.261, 0.161, 0.061, 0.284, graphite)
+    for (let i = 0; i < 6; i++)
+      g.box(front, pedal, floor + 0.113, d - 0.161 - i * 0.04, 0.146, 0.008, 0.01, rim, 1, true)
   }
-  g.box(base, 0, bottom - 0.021, d - 0.019, 1.6, 0.024, 0.059, ivory, 0.93)
-  g.box(
-    base,
+  g.box(front, 0, 0.605, d + 0.191, 1.666, 0.137, 0.188, '#2a3342')
+  g.box(front, 0, 0.612, d + 0.086, 1.631, 0.107, 0.041, '#535e6c')
+  g.box(front, 0, 0.599, d + 0.072, 1.58, 0.025, 0.048, graphite)
+  for (const s of sides) {
+    g.box(front, s * 0.727, 0.244, d + 0.116, 0.006, 0.374, 0.007, graphite)
+    g.box(front, s * 0.727, 0.23, d + 0.116, 0.018, 0.039, 0.022, basalt)
+  }
+}
+
+function windscreen(g: Batch, l: CabLayout) {
+  const { distance: d, top, h, w, mirrorY: y, mirrorW: mw, mirrorH: mh } = l
+  g.box(front, 0, y + 0.024, d + 0.038, 0.026, 0.635 - y, 0.054, graphite)
+  trim(
+    g,
+    front,
     0,
-    centerY - screenH * 0.5 - 0.029,
-    d - 0.037,
-    screenW + 0.062,
-    screenH + 0.058,
-    0.064,
-    iron,
-  )
-  g.box(
-    base,
-    0,
-    centerY - screenH * 0.5 - 0.022,
-    d - 0.065,
-    screenW + 0.051,
-    screenH + 0.045,
+    y,
+    mw + 0.043,
+    mh + 0.039,
     0.026,
-    '#12171e',
+    [
+      [0, d + 0.044, basalt],
+      [0.004, d + 0.021, graphite],
+      [0.012, d + 0.009, '#303843'],
+      [0.018, d + 0.004, glass],
+    ],
+    glass,
+  )
+  const x = Math.min(0.663, w * 1.15)
+  const at = (a: number, b: number, z = 0): Vec => point(front, -x * a, b, d + 0.184 + z)
+  // Paired linkage parked to the left of the driver's sight line.
+  const pivot = h * 0.062,
+    end = Math.min(0.418, h * 0.559)
+  for (const a of [0.51, 0.63]) {
+    g.box(front, -x * a, top - 0.036, d + 0.16, 0.052, 0.059, 0.095, graphite)
+    disc(g, front, -x * a, top + 0.018, d + 0.105, 0.015, rim, 10)
+  }
+  g.rod(at(0.51, top + 0.01), at(0.904, pivot), 0.008, graphite)
+  g.rod(at(0.63, top + 0.01), at(0.981, pivot - 0.014), 0.005, basalt)
+  g.rod(at(0.873, pivot + 0.006), at(1.034, pivot - 0.036), 0.012, graphite)
+  const blade = (y: number) => 0.867 + (0.245 * (y - top - 0.035)) / (end - top - 0.035)
+  g.rod(at(1.017, pivot - 0.029), at(blade(pivot - 0.029), pivot - 0.029, 0.017), 0.011, basalt)
+  g.rod(at(0.867, top + 0.035, 0.015), at(1.112, end, 0.015), 0.012, graphite, 8)
+  g.rod(at(0.902, top + 0.039, 0.025), at(1.14, end, 0.025), 0.006, basalt)
+  for (const y of [top + 0.059, end - 0.03])
+    g.rod(at(blade(y), y, 0.015), at(blade(y) + 0.034, y, 0.023), 0.007, graphite)
+  const foot = place(-0.706, -d - 0.159)
+  g.box(foot, 0, top, 0, 0.056, 0.075, 0.05, basalt)
+  tube(
+    g,
+    [
+      point(foot, 0, top + 0.044),
+      point(foot, 0, top + 0.137),
+      point(foot, -0.027, top + 0.169),
+      point(foot, -0.084, top + 0.195),
+      point(foot, -0.138, top + 0.204),
+    ],
+    0.011,
+    graphite,
+  )
+}
+
+export function driverDesk(g: Batch, l: CabLayout) {
+  shell(g, l)
+  windscreen(g, l)
+  const { distance: d, top, screenW, screenH, centerY } = l
+  trim(
+    g,
+    front,
+    0,
+    centerY,
+    screenW + 0.059,
+    screenH + 0.059,
+    0.016,
+    [
+      [0, d - 0.002, graphite],
+      [0.005, d - 0.019, basalt],
+      [0.012, d - 0.028, graphite],
+      [0.024, d - 0.029, glass],
+    ],
+    glass,
   )
   for (const s of sides) {
     for (const n of sides)
-      mounting(g, base, s * (screenW * 0.5 + 0.015), centerY + n * (screenH * 0.5 + 0.012), d - 0.079)
-    panel(g, layout, s)
+      disc(
+        g,
+        front,
+        s * (screenW / 2 + 0.017),
+        centerY + n * (screenH / 2 + 0.015),
+        d - 0.033,
+        0.0037,
+        alloy,
+        7,
+      )
+    fittings(g, l, s)
   }
-  const lamps = Math.min(layout.w * 0.6, 0.508)
-  g.box(base, lamps, top + 0.018, d + 0.08, 0.176, 0.052, 0.058, black)
+  const lamp = Math.min(l.w * 0.778, 0.43)
+  trim(
+    g,
+    front,
+    lamp,
+    top + 0.019,
+    0.157,
+    0.041,
+    0.009,
+    [
+      [0, d + 0.126, basalt],
+      [0.006, d + 0.082, graphite],
+      [0.009, d + 0.081, basalt],
+    ],
+    graphite,
+  )
   for (let i = 0; i < 4; i++)
     g.box(
-      base,
-      lamps + (i - 1.5) * 0.041,
-      top + 0.026,
-      d + 0.047,
-      0.024,
-      0.024,
-      0.008,
-      i === 0 ? '#ffd353' : '#967253',
-      1.22,
-    )
-}
-
-const red = '#ee4932',
-  steel = '#b6b9b9',
-  upholstery = '#575469'
-function seat(g: Batch, f: Frame, side: number) {
-  const x = side * 0.778
-  g.box(f, x, -1.34, 0.09, 0.63, 0.36, 0.33, '#78787f')
-  g.box(f, x, -1.027, 0, 0.81, 0.11, 0.44, '#b3b0ae')
-  for (const n of sides) {
-    const c = x + n * 0.204
-    g.box(f, c, -0.93, 0, 0.391, 0.089, 0.42, upholstery)
-    g.box(f, c, -0.967, 0.236, 0.396, 0.61, 0.087, '#888890')
-    g.box(f, c, -0.87, 0.184, 0.377, 0.49, 0.076, upholstery)
-    g.box(f, c, -0.362, 0.22, 0.35, 0.052, 0.098, upholstery)
-    const pad = (dx: number, y: number, d: number) => point(f, c + dx, y, d)
-    g.quad(
-      pad(-0.185, -0.884, 0.147),
-      pad(0.185, -0.884, 0.147),
-      pad(0.173, -0.342, 0.153),
-      pad(-0.173, -0.342, 0.153),
-      '#fffdfd',
-      0.65,
-      1.34,
-      'seating',
-    )
-    g.quad(
-      pad(-0.182, -0.838, -0.192),
-      pad(0.182, -0.838, -0.192),
-      pad(0.182, -0.838, 0.147),
-      pad(-0.182, -0.838, 0.147),
-      '#f4efff',
-      1.14,
-      0.55,
-      'seating',
-    )
-    g.quad(
-      pad(-0.178, -0.865, 0.282),
-      pad(0.178, -0.865, 0.282),
-      pad(0.169, -0.374, 0.282),
-      pad(-0.169, -0.374, 0.282),
-      '#cdcadd',
-      0.64,
+      front,
+      lamp + (i - 1.5) * 0.032,
+      top + 0.01,
+      d + 0.077,
+      0.018,
+      0.018,
+      0.012,
+      i === 0 ? '#ffe770' : '#cb842f',
       1.28,
-      'seating',
+      true,
     )
-    g.box(f, c, -0.414, 0.284, 0.328, 0.016, 0.018, steel)
-    g.rod(point(f, c - 0.148, -0.322, 0.237), point(f, c + 0.148, -0.322, 0.237), 0.025, black)
-  }
-  g.rod(point(f, x - side * 0.425, -0.97, 0.227), point(f, x - side * 0.425, -0.48, 0.227), 0.019, steel)
-  g.rod(point(f, x - side * 0.425, -0.48, 0.227), point(f, x - side * 0.32, -0.354, 0.227), 0.019, steel)
-}
-function stanchion(g: Batch, f: Frame, x: number, z: number) {
-  const at = offset(f, x, 0, z)
-  g.lathe(
-    at,
-    [
-      [-1.42, 0.041],
-      [-1.35, 0.041],
-      [-1.34, 0.019],
-      [0.74, 0.019],
-      [0.74, 0.034],
-      [0.8, 0.034],
-    ],
-    red,
-    8,
-  )
-  for (const y of [-1.4, 0.74, -0.314])
-    g.lathe(
-      at,
-      [
-        [y, 0.026],
-        [y + 0.044, 0.026],
-      ],
-      rim,
-      8,
-    )
-  g.box(at, 0, -0.487, 0, 0.071, 0.148, 0.065, '#343941')
-  g.box(at, 0, -0.477, -0.035, 0.059, 0.127, 0.017, '#efbd36')
-  circle(g, at, 0, -0.407, -0.046, 0.021, '#aa412b', 10)
-}
-
-// The passenger compartment is built in train coordinates. Light comes
-// from the roof strips. Windows remain open to the same travelling world.
-export function passengerCar(g: Batch) {
-  const f = place(0, 0, 180)
-  g.box(f, 0, -1.5, 6.1, 2.52, 0.092, 15.3, '#929398')
-  // Narrow penumbra on the aisle, with the darker edge under the seats.
-  for (const s of sides) {
-    for (const [a, b] of [
-      [2.425, 6.45],
-      [7.89, 11.26],
-    ]) {
-      const p = (x: number, z: number) => point(f, x * s, -1.405, z)
-      g.quad(p(0.25, a), p(0.25, b), p(1.245, b), p(1.245, a), '#93969b', 1, 0.26)
-    }
-    g.box(f, s * 0.332, 0.598, 3.575, 0.035, 0.194, 0.042, iron)
-  }
-  g.box(f, 0, 0.313, 3.585, 0.923, 0.31, 0.06, black)
-  g.box(f, 0, 0.301, 3.585, 0.898, 0.015, 0.075, rim)
-  g.box(f, 0, 0.8, 6.83, 2.56, 0.058, 12.41, '#f3eddf')
-  for (const side of sides) {
-    const u = (x: number) => side * x
-    g.box(f, u(0.98), 0.576, 6.83, 0.56, 0.27, 12.41, '#dfdad1')
-    g.box(f, u(0.717), 0.545, 6.83, 0.049, 0.195, 12.41, '#a39c90')
-    g.box(f, u(0.556), 0.753, 6.83, 0.24, 0.051, 12.41, '#fff8dc', 1.72)
-    g.box(f, u(0.448), 0.728, 6.83, 0.021, 0.098, 12.41, steel)
-    g.box(f, u(0.542), -1.402, 6.81, 0.048, 0.006, 12.21, '#686d73')
-    for (let i = 0; i < 24; i++)
-      g.box(f, u(0.15 + i * 0.023), 0.793, 6.83, 0.009, 0.012, 12.41, '#a79c8f')
-    // Glazed partition behind the driving seat and the end door posts.
-    for (const z of [0.71, 12.85]) {
-      g.box(f, u(0.962), -1.41, z, 0.66, 1.97, 0.106, '#ded8c8')
-      g.box(f, u(0.928), -0.759, z - 0.068, 0.492, 1.09, 0.033, iron)
-      g.box(f, u(0.925), -0.708, z - 0.09, 0.426, 0.97, 0.018, '#87a2ac')
-      g.box(f, u(0.642), -1.43, z, 0.066, 2.23, 0.113, black)
-      g.rod(point(f, u(0.595), -1.41, z - 0.07), point(f, u(0.595), 0.76, z - 0.07), 0.022, steel)
-    }
-    for (const z of [1.71, 7.17, 11.98]) {
-      const door = offset(f, 0, 0, z)
-      g.box(door, u(1.243), -1.4, 0, 0.09, 0.69, 1.53, '#d7cdb5')
-      g.box(door, u(1.212), -0.747, 0, 0.103, 0.08, 1.5, black)
-      g.box(door, u(1.21), 0.315, 0, 0.12, 0.271, 1.59, ivory)
-      const notice = (d: number, h: number) => point(door, u(1.145), h, d)
-      g.quad(
-        notice(-0.515, 0.339),
-        notice(0.515, 0.339),
-        notice(0.515, 0.564),
-        notice(-0.515, 0.564),
-        '#fffefa',
-        1.26,
-        1,
-        'route',
-      )
-      g.box(door, u(1.161), -0.58, 0, 0.071, 0.232, 0.138, '#dfba31')
-      g.box(door, u(1.119), -0.526, 0, 0.012, 0.119, 0.105, '#458870')
-      g.box(door, u(1.23), 0.282, 0, 0.09, 0.061, 1.5, black)
-      for (const p of [-0.709, 0, 0.709]) {
-        g.box(door, u(1.232), -1.41, p, 0.135, 1.83, 0.092, black)
-        g.box(door, u(1.19), -1.41, p, 0.069, 1.86, 0.049, shell)
-      }
-      g.box(door, u(0.98), -1.403, 0, 0.468, 0.011, 1.401, '#f7ca38')
-      g.box(door, u(0.762), -1.392, 0, 0.05, 0.01, 1.413, black)
-      for (const n of sides) {
-        stanchion(g, door, u(0.505), n * 0.73)
-        g.rod(
-          point(door, u(0.51), -0.633, n * 0.73),
-          point(door, u(1.218), -0.633, n * 0.73),
-          0.023,
-          red,
-        )
-        g.rod(
-          point(door, u(0.51), -0.983, n * 0.73),
-          point(door, u(1.218), -0.983, n * 0.73),
-          0.018,
-          red,
-        )
-        g.rod(
-          point(door, u(1.126), -0.93, n * 0.637),
-          point(door, u(1.126), 0.185, n * 0.637),
-          0.016,
-          red,
-        )
-      }
-    }
-    for (const [a, b] of [
-      [2.425, 6.45],
-      [7.89, 11.26],
-    ]) {
-      const mid = (a + b) * 0.5
-      g.box(f, u(1.24), -1.42, mid, 0.142, 0.831, b - a, '#ece8dc')
-      g.box(f, u(1.214), -0.611, mid, 0.141, 0.064, b - a, iron)
-      g.box(f, u(1.228), 0.44, mid, 0.13, 0.142, b - a, ivory)
-      g.box(f, u(1.224), 0.393, mid, 0.128, 0.057, b - a, black)
-      for (const z of [a, mid, b]) {
-        g.box(f, u(1.24), -0.69, z, 0.139, 1.25, 0.214, black)
-        g.box(f, u(1.216), -0.634, z, 0.104, 1.205, 0.151, shell)
-      }
-      for (let i = 0; i < 4; i++) {
-        const d = a + (b - a) * (0.13 + 0.248 * i)
-        seat(g, place(-side * 0.012, d, i < 2 ? 180 : 0), i < 2 ? side : -side)
-      }
-      stanchion(g, f, u(0.402), mid)
-    }
-    g.rod(point(f, u(0.443), 0.58, 1.214), point(f, u(0.443), 0.58, 12.34), 0.016, red)
-  }
-  for (const z of [0.72, 12.82]) {
-    g.box(f, 0, 0.41, z, 1.26, 0.405, 0.144, shell)
-    g.box(f, 0, 0.449, z - 0.079, 0.831, 0.215, 0.035, black)
-    g.box(f, 0, -1.449, z, 1.25, 0.415, 0.126, '#87868a')
-    g.box(f, 0, -1.063, z, 1.289, 0.044, 0.162, iron)
-    for (const x of [-0.36, 0.0, 0.36]) g.box(f, x, 0.478, z - 0.106, 0.048, 0.014, 0.028, '#dfb061')
-  }
-  g.box(f, 0, -1.49, 12.99, 2.44, 2.32, 0.109, '#6d717a')
-  for (const s of sides)
-    for (let k = 0; k < 8; k++) g.box(f, s * (0.63 + k * 0.063), -1.42, 12.89, 0.03, 2.02, 0.105, iron)
-  g.box(f, 0, -1.038, 12.894, 1.16, 1.45, 0.078, black)
-  g.box(f, 0, -1.015, 12.846, 1.09, 1.36, 0.018, '#414858')
-  for (const s of sides) g.box(f, s * 0.28, -0.639, 12.828, 0.45, 0.79, 0.023, '#637886')
-  g.box(f, 0, -1.367, 12.896, 1.11, 1.905, 0.03, iron)
-  g.box(f, 0, -0.709, 12.869, 0.981, 1.057, 0.032, '#7d939a')
 }

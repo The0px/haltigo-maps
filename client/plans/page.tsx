@@ -4,11 +4,14 @@ import { MapPinned, TramFront, X } from 'lucide-react'
 import type { Passage } from '../../shared/plans'
 import { color } from '../../shared/metro'
 import { clock, dayLabel, nowSeconds, today } from '../../shared/time'
+import { bindGestures } from '../gestures'
 import { api } from '../api'
 import { openMap, type PlansMap } from './mapkit'
 import '../fonts.css'
 import './page.css'
 
+const unbind = bindGestures()
+if (import.meta.hot) import.meta.hot.dispose(unbind)
 const search = new URLSearchParams(location.search)
 const stationId = search.get('station') ?? ''
 const line = search.get('line') || undefined
@@ -183,7 +186,7 @@ function Page() {
       )}
       <main>
         <section className="plan" aria-label="Accès à la station sur Apple Plans">
-          <div className="apple-view" ref={view} />
+          <div className="apple-view" data-map-surface="" ref={view} />
           {!map && (
             <div className="status" role="status">
               <MapPinned size={31} />

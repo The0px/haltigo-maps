@@ -179,6 +179,7 @@ export function tunnelStyle(map: GlMap, rail: Rail, base: LayerSpecification[]) 
       restore.push(() => map.setPaintProperty(id, field, original))
     }
   }
+  const outline = map.getPaintProperty('flat-buildings', 'fill-outline-color')
   map.setPaintProperty('flat-buildings', 'fill-outline-color', '#2a415b')
   map.setPaintProperty('rails-border', 'line-color', '#293f5a')
   map.setPaintProperty('journey-border', 'line-color', '#b8e4ed')
@@ -186,7 +187,7 @@ export function tunnelStyle(map: GlMap, rail: Rail, base: LayerSpecification[]) 
     if (!map.getLayer('terrain')) return
     map.getSource<GeoJSONSource>('tunnels')?.setData(empty())
     restore.forEach((f) => f())
-    map.setPaintProperty('flat-buildings', 'fill-outline-color', '#d6ccc5')
+    map.setPaintProperty('flat-buildings', 'fill-outline-color', outline)
     map.setPaintProperty('rails-border', 'line-color', '#ffffff')
     map.setPaintProperty('journey-border', 'line-color', '#fff')
   }

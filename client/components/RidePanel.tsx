@@ -15,7 +15,6 @@ import {
   VolumeX,
   SkipForward,
   RotateCcw,
-  X,
 } from 'lucide-react'
 import { destinationArrival, type ArrivalTarget, type Ride } from '../../shared/journey'
 import type { RideDisplay } from '../map/railNetwork'
@@ -434,7 +433,7 @@ export function RidePanel({
               ? playing
                 ? 'Les annonces suivent le trajet. Touche un arrêt pour l’écouter.'
                 : 'Touche un arrêt ou relance la lecture.'
-              : 'Touche « Essai vocal » pour écouter les annonces.'}{' '}
+              : 'Active le son à côté du minuteur pour écouter les annonces.'}{' '}
             L’aperçu n’utilise ni GPS, ni capteurs, ni notifications.
           </p>
         ) : spectator ? (
@@ -540,14 +539,12 @@ export function RidePanel({
       <div className="bottom-actions">
         {preview && !warning && (
           <div className="preview-actions">
-            <button
-              className="soft-btn guide-button"
-              type="button"
-              onClick={() => (guide ? readStation(cue) : toggleGuide())}
-            >
-              {guide ? <RotateCcw size={16} /> : <Volume2 size={17} />}
-              {guide ? 'Réécouter' : 'Essai vocal'}
-            </button>
+            {guide && (
+              <button className="soft-btn guide-button" type="button" onClick={() => readStation(cue)}>
+                <RotateCcw size={16} />
+                Réécouter
+              </button>
+            )}
             <button className="soft-btn" type="button" onClick={() => selectStop(followingCue ?? from)}>
               <SkipForward size={16} />
               {followingCue ? 'Arrêt suivant' : 'Recommencer'}
@@ -571,33 +568,22 @@ export function RidePanel({
             <ChevronRight size={17} />
           </button>
         )}
-        <button
-          className="soft-btn"
-          onClick={
-            arrived && !spectator
-              ? () => finish()
-              : () => {
-                  if (ownTrip) android({ type: 'stop' })
-                  back()
-                }
-          }
-        >
-          {preview ? (
-            <>
-              <X size={16} />
-              Fermer l’aperçu
-            </>
-          ) : (
-            <>
-              <Navigation size={17} />
-              {spectator
-                ? 'Quitter la vue du tram'
-                : arrived
-                  ? 'Retour à la carte'
-                  : 'Terminer le suivi'}
-            </>
-          )}
-        </button>
+        {!preview && !spectator && (
+          <button
+            className="soft-btn"
+            onClick={
+              arrived
+                ? () => finish()
+                : () => {
+                    if (ownTrip) android({ type: 'stop' })
+                    back()
+                  }
+            }
+          >
+            <Navigation size={17} />
+            {arrived ? 'Retour à la carte' : 'Terminer le suivi'}
+          </button>
+        )}
       </div>
     </>
   )

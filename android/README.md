@@ -18,6 +18,7 @@ Debug builds have a separate application ID. With no signing key the release tas
 
 ## Journey and privacy model
 
+- Only the map should zoom. Test a two-finger pinch on the network map, across the map/sheet boundary, on a journey form and in a time dialog. Verify that only the first gesture changes the map scale, controls stay anchored, single-finger scrolling works and Android font preferences are preserved. Repeat after rotating the display. The installed PWA uses the same gesture handling.
 - The station access button opens the public `/plans.html` document in a separate WebView. It has no native message bridge, file access or phone location permission. Android Back closes it and resumes the local timetable. The selected station and optional line are validated by the main activity before loading the plan. No signing key or private map credential is bundled.
 - The signed 3D map uses local Mapbox Earcut and Maki with the OSM and SPW extract. Avoid hosted Mapbox services. Test the Apple map online and verify that the timetable and native guidance still work independently.
 

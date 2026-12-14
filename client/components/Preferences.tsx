@@ -3,12 +3,10 @@ import {
   Activity,
   Bell,
   BellRing,
-  Box,
   Clock3,
   Compass,
   Eye,
   Footprints,
-  Map,
   MapPin,
   MonitorSmartphone,
   Moon,
@@ -443,27 +441,6 @@ export function PreferencesModal({
         )}
         {section === 'Carte' && (
           <>
-            <div className="preference-block">
-              <h3>Vue de la carte</h3>
-              <div className="view-options" role="group" aria-label="Vue de la carte">
-                <button
-                  type="button"
-                  aria-pressed={!draft.threeD}
-                  onClick={() => change({ threeD: false })}
-                >
-                  <Map size={19} />
-                  2D
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={draft.threeD}
-                  onClick={() => change({ threeD: true })}
-                >
-                  <Box size={19} />
-                  3D
-                </button>
-              </div>
-            </div>
             <Switch
               label="Noms des stations"
               icon={Eye}

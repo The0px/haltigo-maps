@@ -1,23 +1,27 @@
 import { describe, expect, test } from 'bun:test'
-import { guardMapPinch, phoneView, sheetGesture } from '../client/mobile'
+import { guardMapPinch } from '../client/gestures'
+import { phoneView, sheetGesture } from '../client/mobile'
 import { safeArea, startZoom, type Layout } from '../client/map/viewport'
 
 const home = { phone: true, picking: false, home: true, minimized: false, searching: false }
 
 describe('Navigation sur téléphone', () => {
   test('un pincement commencé sur la carte reste sur la carte, le zoom de lecture reste disponible ailleurs', () => {
-    function prevented(places: string[], cancelable = true) {
+    function prevented(places: string[], cancelable = true, installed = false) {
       let prevented = false
       const touches = places.map((area) => ({
         target: { closest: (selector: string) => area === 'carte' && selector === '[data-map-surface]' },
       }))
-      guardMapPinch({
-        touches,
-        cancelable,
-        preventDefault: () => {
-          prevented = true
-        },
-      } as unknown as TouchEvent)
+      guardMapPinch(
+        {
+          touches,
+          cancelable,
+          preventDefault: () => {
+            prevented = true
+          },
+        } as unknown as TouchEvent,
+        installed,
+      )
       return prevented
     }
     expect(prevented(['carte', 'carte'])).toBe(true)
@@ -27,6 +31,11 @@ describe('Navigation sur téléphone', () => {
     expect(prevented(['horaires', 'horaires'])).toBe(false)
     expect(prevented(['réglages', 'fiche'])).toBe(false)
     expect(prevented(['carte', 'carte'], false)).toBe(false)
+    for (const surface of ['réglages', 'horaires', 'dialogue', 'carte']) {
+      expect(prevented([surface, surface], true, true)).toBe(true)
+      expect(prevented([surface], true, true)).toBe(false)
+      expect(prevented([surface, surface], false, true)).toBe(false)
+    }
   })
   test('la carte reste disponible sous les raccourcis et les fiches disposent de tout l’écran', () => {
     expect(phoneView(home)).toBe('home')

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Armchair, Map as MapIcon, ScanEye } from 'lucide-react'
+import { Armchair, ScanEye } from 'lucide-react'
 import type { Timetable } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
 import { meters } from '../../shared/time'
@@ -9,6 +9,7 @@ import { advance, interpolate, type Travel } from './path'
 import { viewport } from '../city/viewport'
 import { cabWorld } from './world'
 import type { cabLook } from './look'
+import { Badge } from '../components/Common'
 import { CityCredits } from '../city/Credits'
 import './cab.css'
 
@@ -26,7 +27,6 @@ type Props = {
   reduced: boolean
   interval: number
   stopping: boolean
-  onExit: () => void
 }
 
 function readout({ ride: { run }, source, reading: { station, distance, estimatedStop } }: Props) {
@@ -55,7 +55,7 @@ function readout({ ride: { run }, source, reading: { station, distance, estimate
 }
 
 export default function Cabin(props: Props) {
-  const { rail, ride, offset, active, interval, preview, onExit } = props
+  const { rail, ride, offset, active, interval, preview } = props
   const info = readout(props)
   const display = useRef(info)
   const platformTime = useRef({ tt: props.tt, run: ride.run, at: props.at })
@@ -142,21 +142,19 @@ export default function Cabin(props: Props) {
               ? 'Rétablissement de la cabine…'
               : 'Vue 3D indisponible sur cet appareil'}
           </strong>
-          <button className="primary" onClick={onExit}>
-            <MapIcon size={18} />
-            Revenir à la carte
-          </button>
+          <span>Utilise « Carte » pour revenir au plan.</span>
         </div>
       ) : (
         <>
           <div className="windshield" aria-hidden="true" />
           <div className={turned ? 'cab-info' : 'cab-info reading-only'}>
-            <span aria-live="polite">
-              {info.line} · {info.station}
-            </span>{' '}
-            <small>
-              {info.label} · {info.range}
-            </small>
+            <Badge line={info.line} />
+            <div>
+              <strong aria-live="polite">{info.station}</strong>
+              <small>
+                {info.range} · {info.label}
+              </small>
+            </div>
           </div>
           <button
             type="button"

@@ -8,6 +8,8 @@ import { landmarks, replacedBuilding } from '../client/city/landmarks'
 import { checkProjection, dimensions, seedAt, type Feature } from '../client/city/plan'
 import { coordinates, location } from '../client/city/space'
 import { blockGeometry, cityBlocks } from '../client/map/cityLayer'
+import { sun } from '../client/city/sun'
+import { shadowMaterial } from '../client/map/shadows'
 import { centreline } from '../client/map/coverage'
 import { scenery } from './scenery'
 
@@ -197,6 +199,44 @@ describe('Plan commun à la carte et à la cabine', () => {
     })
     expect(counts[1]).toBeGreaterThan(block.homes.length * 8)
     expect(counts[1]).toBeLessThan(counts[0])
+  })
+  test('un immeuble projette son ombre selon sa hauteur et non selon l’ordre des sommets', () => {
+    for (const height of [6, 17])
+      for (const outline of [
+        [0, 0, 9, 0, 9, 12, 0, 12],
+        [0, 0, 0, 12, 9, 12, 9, 0],
+      ]) {
+        const shape = new Batch(),
+          shade = new Batch()
+        townHouse(shape, ['building', height, outline, [height * 10]], true, shade)
+        const shadows = shade.finish().geometry,
+          solid = shape.finish().geometry
+        try {
+          expect(solid.attributes.uv).toBeUndefined()
+          shadows.computeBoundingBox()
+          const bounds = shadows.boundingBox!
+          expect(bounds.max.x).toBeCloseTo(9 + sun.dx * height, 4)
+          expect(bounds.max.z).toBeCloseTo(12 + sun.dz * height, 4)
+          expect(bounds.min.y).toBeCloseTo(sun.ground, 4)
+          expect(bounds.max.y).toBeCloseTo(sun.ground, 4)
+          expect(shadows.attributes.position.count).toBe(8)
+        } finally {
+          shadows.dispose()
+          solid.dispose()
+        }
+      }
+  })
+  test('les ombres de proximité ne coûtent rien au niveau du réseau', () => {
+    const shadow = shadowMaterial()
+    const block = cityBlocks(scenery).find((b) => b.homes.length > 50)!
+    for (const detail of [false, true]) {
+      const root = blockGeometry(block, detail, undefined, shadow)
+      expect(root.children).toHaveLength(detail ? 1 : 0)
+      root.traverse((o) => {
+        if ('geometry' in o) (o.geometry as BufferGeometry).dispose()
+      })
+    }
+    shadow.dispose()
   })
   test('le masque des bâtiments conserve les virages et les deux extrémités', () => {
     const p = (x: number, z: number) => coordinates({ x, z })

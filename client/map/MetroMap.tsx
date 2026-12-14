@@ -21,6 +21,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './map.css'
 import { cityStyle } from './style'
 import { CityLayer } from './cityLayer'
+import { firstFrame } from './firstFrame'
 import { CityCredits } from '../city/Credits'
 import { CityTour, visitCamera, type VisitView } from './CityTour'
 import { stationSequence } from './visit'
@@ -46,6 +47,7 @@ export type Focus = {
 }
 export type Pin = { coord: Coord; kind: 'start' | 'end' | 'you' | 'target'; label?: string }
 type Props = Layout & {
+  onFirstMap?: () => void
   settings: MapSettings
   setView: (threeD: boolean) => void
   tt: Timetable
@@ -177,6 +179,7 @@ export function MetroMap(props: Props) {
   }, [toolsOpen])
   const [picked, setPicked] = useState<Coord>()
   const [baseReady, setBaseReady] = useState(true)
+  const basePaint = useRef(false)
   const fleet = useRef<Trams | undefined>(undefined)
   const city = useRef<CityLayer | undefined>(undefined)
   const markers = useRef<MarkerRef[]>([])
@@ -287,6 +290,7 @@ export function MetroMap(props: Props) {
       })
     } catch {
       setError(true)
+      current.current.onFirstMap?.()
       return
     }
     m.setPadding(safeArea(m.getContainer(), current.current))
@@ -307,12 +311,15 @@ export function MetroMap(props: Props) {
       if ('sourceId' in e && e.sourceId === 'base' && !m.isSourceLoaded('base')) setBaseReady(false)
     })
     m.on('sourcedata', (e) => {
-      if (e.sourceId === 'base' && e.isSourceLoaded) setBaseReady(true)
+      if (e.sourceId !== 'base') return
+      if (e.tile) basePaint.current = true
+      if (e.isSourceLoaded && basePaint.current) setBaseReady(true)
     })
     m.on('webglcontextlost', () => {
       // MapLibre disposes both custom layers. Don't feed updates to their old renderers.
       fleet.current = undefined
       city.current = undefined
+      basePaint.current = false
       setSurface(null)
     })
     m.on('style.load', () => {
@@ -368,6 +375,13 @@ export function MetroMap(props: Props) {
     if (!map) return
     drawRails(map, railData.sections, line, highlights)
   }, [surface, railData, line, highlights])
+  useEffect(() => {
+    const show = props.onFirstMap
+    if (!show) return
+    if (screen === 'panel') return show()
+    if (!map) return
+    return firstFrame(map, () => basePaint.current && !!marks.current && !city.current?.preparing, show)
+  }, [surface, props.onFirstMap, screen])
   useLayoutEffect(() => {
     if (map) syncCamera(map)
   }, [surface, focus, screen, onboard, settings.threeD, props.pinMode, line])

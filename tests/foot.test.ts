@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { FootGraph, localWalk, walkSeconds, type StreetData } from '../server/foot'
 import { walk } from '../server/places'
-import { distance, track } from '../shared/geo'
+import { distance, move, track } from '../shared/geo'
+import { footPoint } from '../client/city/access'
+import { coordinates } from '../shared/space'
 import { connections } from '../shared/journey'
 import type { Coord, Walk, WalkSummary, WalkingPace } from '../shared/types'
 import { morning, tt, network, station } from './network'
@@ -130,6 +132,121 @@ describe('Calcul local sur les chemins piétons', () => {
       b: Coord = [4.401, 50.4005]
     expect(g.search({ origin, points: [b], mode: 'route' })).toBeUndefined()
     expect(g.search({ origin, points: [b], mode: 'from' })).toEqual([null])
+  })
+  test('le côté cartographié est relatif au sens de la rue et non à celui de la marche', () => {
+    const g = graph([['Rue A', 'road', 0, [0, 1], [0, 38]]])
+    const a = move([4.4003, 50.4], 180, 4)
+    const b = move([4.4016, 50.4], 180, 4)
+    for (const [origin, goal] of [
+      [a, b],
+      [b, a],
+    ]) {
+      const path = detailed(g.search({ origin, points: [goal], mode: 'route' }))
+      expect(path.startGap).toBeCloseTo(0.2, 2)
+      expect(path.endGap).toBeCloseTo(0.2, 2)
+      expect(path.path.every((point) => point[1] < 50.4)).toBe(true)
+      expect(path.steps.map((s) => s.type)).toEqual(['depart', 'arrive'])
+      expect(path.distance).toBeCloseTo(track(path.path).total, 4)
+      expect(path.streets?.roads).toHaveLength(4)
+      expect(path.streets?.paths).toHaveLength(4)
+    }
+  })
+
+  test('garde le même trottoir sur deux voies de sens opposés avec un départ au nord ou au sud', () => {
+    const g = new FootGraph({
+      bounds: [4, 50, 5, 51],
+      nodes: [
+        [4400000, 50400000],
+        [4401000, 50400000],
+        [4402000, 50400000],
+      ],
+      ways: [
+        ['Rue A', 'road', 0, [0, 1]],
+        ['Rue A', 'road', 0, [2, 1]],
+      ],
+      pavements: [
+        [0, 0, 40, 50],
+        [1, 0, 50, 40],
+      ],
+    })
+    for (const [angle, d] of [
+      [0, 4],
+      [180, 5],
+    ]) {
+      const origin = move([4.4002, 50.4], angle, d),
+        goal = move([4.4018, 50.4], angle, d)
+      const walk = detailed(g.search({ origin, points: [goal], mode: 'route' }))
+      expect(walk.path).toHaveLength(3)
+      for (const point of walk.path) expect(point[1]).toBeCloseTo(origin[1], 6)
+      expect(walk.distance).toBeCloseTo(distance(origin, goal), 3)
+      const backward = table(g.search({ origin: goal, points: [origin], mode: 'to' }))
+      expect(backward[0]?.distance).toBeCloseTo(walk.distance, 4)
+      expect(backward[0]?.duration).toBe(walk.duration)
+    }
+  })
+  test('un passage piéton conserve ses nœuds et un côté exclu reste exclu', () => {
+    const g = new FootGraph({
+      bounds: [4, 50, 5, 51],
+      nodes: [
+        [4400000, 50400000],
+        [4401000, 50400000],
+        [4401000, 50400100],
+        [4402000, 50400100],
+      ],
+      ways: [
+        ['Rue A', 'road', 0, [0, 1]],
+        ['', 'crossing', 0, [1, 2]],
+        ['Rue B', 'road', 0, [2, 3], [-1, -1]],
+      ],
+      pavements: [
+        [0, 0, 44, 0],
+        [2, 0, 40, 40],
+      ],
+    })
+    const walk = detailed(g.search({ origin: [4.4, 50.4], points: [[4.402, 50.4001]], mode: 'route' }))
+    expect(walk.path[0][1]).toBeGreaterThan(50.4)
+    expect(walk.path.slice(-3)).toEqual([
+      [4.401, 50.4],
+      [4.401, 50.4001],
+      [4.402, 50.4001],
+    ])
+    expect(walk.steps.map((s) => s.name)).toEqual(['Rue A', '', 'Rue B', ''])
+    expect(walk.steps[1].coord).toEqual([4.401, 50.4])
+  })
+  test('une voie piétonne séparée est préférée à la rue parallèle sans modifier la vitesse', () => {
+    const g = new FootGraph({
+      bounds: [4, 50, 5, 51],
+      nodes: [
+        [4400000, 50400000],
+        [4402000, 50400000],
+        [4400000, 50400045],
+        [4402000, 50400045],
+      ],
+      ways: [
+        ['Rue', 'road', 0, [0, 1]],
+        ['', 'crossing', 0, [0, 2]],
+        ['Promenade', 'sidewalk', 0, [2, 3]],
+        ['', 'crossing', 0, [3, 1]],
+      ],
+    })
+    const walk = detailed(g.search({ origin: [4.4, 50.4], points: [[4.402, 50.4]], mode: 'route' }))
+    expect(walk.steps.some((s) => s.name === 'Promenade')).toBe(true)
+    expect(walk.duration).toBe(walkSeconds(walk.distance / 1.32))
+  })
+  test('Palais → Waterloo suit le trottoir de l’avenue avec la distance utilisée pour le calcul inverse', async () => {
+    const a = station('Palais'),
+      b = station('Waterloo')
+    const origin = footPoint(a, b.coord),
+      goal = footPoint(b, a.coord)
+    const walk = detailed(await localWalk({ mode: 'route', origin, points: [goal] }))
+    const path = track(walk.path)
+    const mid = coordinates({ x: 260, z: -406 })
+    expect(path.project(mid).distance).toBeGreaterThan(4)
+    expect(path.project(mid).distance).toBeLessThan(9)
+    const matrix = table(await localWalk({ mode: 'to', origin: goal, points: [origin] }))
+    expect(matrix[0]?.distance).toBeCloseTo(path.total, 2)
+    expect(matrix[0]?.duration).toBe(walk.duration)
+    expect(walk.steps.reduce((d, s) => d + s.distance, 0)).toBeCloseTo(path.total, 3)
   })
   test('aucun chemin inventé hors de la zone de couverture', async () => {
     expect(await localWalk({ origin: [4.35, 50.85], points: [place], mode: 'route' })).toBeUndefined()

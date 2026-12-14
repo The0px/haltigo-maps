@@ -74,17 +74,60 @@ def kind(tags):
         return None
     if street == "steps":
         return "steps"
+    if street in PEDESTRIAN:
+        if tags.get("footway") == "sidewalk":
+            return "sidewalk"
+        if tags.get("footway") == "crossing":
+            return "crossing"
     if street == "path" or street == "track":
         return "path"
-    if street in PEDESTRIAN or explicit:
+    if street in PEDESTRIAN or street not in ROADS:
         return "foot"
-    if tags.get("sidewalk") == "separate":
+    if tags.get("sidewalk:both", tags.get("sidewalk")) == "separate":
         return None
     if street.startswith(("primary", "secondary")):
         if tags.get("sidewalk") in ("no", "none") or street.endswith("_link"):
             return None
         return "main"
     return "road"
+
+
+def pavement(tags, backwards):
+    """Keep side information relative to our edge direction, in decimetres.
+
+    Zero means unknown. A negative value prohibits any inferred offset.
+    Explicitly separate paths keep their own nodes and crossing points.
+    """
+    street = tags.get("highway")
+    if (
+        street not in {"residential", "unclassified", "tertiary", "secondary", "primary"}
+        or tags.get("junction") in {"roundabout", "circular"}
+        or tags.get("bridge", "no") != "no"
+        or tags.get("tunnel", "no") != "no"
+        or tags.get("layer", "0") != "0"
+    ):
+        return [-1, -1]
+    major = street in {"tertiary", "secondary", "primary"}
+    # Match the default carriageway widths used in the street view.
+    half = 5 if major else 2.9
+    try:
+        width = float(tags.get("width:carriageway") or tags.get("width", ""))
+        if 3 <= width <= 16:
+            half = width / 2
+    except ValueError:
+        pass
+
+    def side(key):
+        specific = tags.get("sidewalk:" + key, tags.get("sidewalk:both"))
+        value = specific or tags.get("sidewalk")
+        if value in ("both", key) or specific == "yes":
+            return round((half + 0.9) * 10)
+        if value in {"left", "right", "no", "none", "separate"}:
+            return -1
+        return 0
+
+    left, right = side("left"), side("right")
+    return [right, left] if backwards else [left, right]
 
 
 def read_rails(source):
@@ -171,14 +214,14 @@ def largest_component(ways, size):
             i = parent[i]
         return i
 
-    for _, _, _, nodes in ways:
+    for _, _, _, nodes, *_ in ways:
         a = root(nodes[0])
         for node in nodes[1:]:
             b = root(node)
             if a != b:
                 parent[b] = a
     main = Counter(root(i) for i in range(size)).most_common(1)[0][0]
-    return [w for w in ways if root(w[-1][0]) == main]
+    return [w for w in ways if root(w[3][0]) == main]
 
 
 def foot_segments(nodes, barriers, ids, coords):
@@ -248,8 +291,10 @@ def collect(source, rails_only=False):
             or tags.get("foot:backward") == "no"
             or tags.get("conveying") == "forward"
         )
+        sides = pavement(tags, backwards) if category in ("road", "main") else None
         for segment in foot_segments(obj.nodes, barriers, ids, coords):
-            ways.append((name, category, int(oneway), segment[::-1] if backwards else segment))
+            way = (name, category, int(oneway), segment[::-1] if backwards else segment)
+            ways.append((*way, sides) if sides and sides != [0, 0] else way)
     lines = join_rails(routes, rails, structures, platforms)
     if rails_only:
         return None, lines
@@ -265,5 +310,6 @@ if __name__ == "__main__":
     if streets:
         print(len(streets["ways"]), "ways,", len(streets["nodes"]), "nodes")
         (ROOT / "data/foot.json.gz").write_bytes(gzip.compress(encode(streets), mtime=0))
-    print(len(lines), "routes")
-    (ROOT / "data/rails.json").write_bytes(encode(lines) + b"\n")
+    if "--foot-only" not in sys.argv:
+        print(len(lines), "routes")
+        (ROOT / "data/rails.json").write_bytes(encode(lines) + b"\n")

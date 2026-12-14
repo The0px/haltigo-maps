@@ -1,4 +1,13 @@
-import { Camera, Group, Matrix4, MeshBasicMaterial, Scene, WebGLRenderer, type Mesh } from 'three'
+import {
+  Camera,
+  DoubleSide,
+  Group,
+  Matrix4,
+  MeshBasicMaterial,
+  Scene,
+  WebGLRenderer,
+  type Mesh,
+} from 'three'
 import {
   MercatorCoordinate,
   type Map as GlMap,
@@ -21,8 +30,7 @@ import {
 import { parkedCar, structure } from '../city/streets'
 import { location, origin } from '../city/space'
 import { clamp } from '../../shared/geo'
-import { facades } from './facades'
-import { landmarkShadows } from './shadows'
+import { landmarkShadows, shadowMaterial } from './shadows'
 import { outsideCity } from './coverage'
 
 const span = 264
@@ -68,16 +76,30 @@ export function cityBlocks(city: Scenery) {
   return [...blocks.values()]
 }
 
-export function blockGeometry(block: Block, detail = true, material?: MeshBasicMaterial) {
+export function blockGeometry(
+  block: Block,
+  detail = true,
+  material?: MeshBasicMaterial,
+  shadow?: MeshBasicMaterial,
+) {
   const g = new Batch()
-  for (const f of block.homes) townHouse(g, f, detail)
+  const shade = detail && shadow && (block.homes.length || block.trees.length) ? new Batch() : undefined
+  for (const f of block.homes) townHouse(g, f, detail, shade)
   for (const f of block.bridges) structure(g, f)
-  for (const [x, z] of block.trees) tree(g, x, z, detail, 0.02)
+  for (const [x, z] of block.trees) tree(g, x, z, detail, 0.02, shade)
   if (detail) {
     for (const c of block.streets) crossing(g, c, 0.085)
     for (const car of block.parking) parkedCar(g, car, true)
   }
-  return g.finish(material)
+  const mesh = g.finish(material)
+  if (shade) mesh.add(shade.finish(shadow))
+  return mesh
+}
+
+function releaseBlock(mesh: Mesh) {
+  mesh.removeFromParent()
+  mesh.geometry.dispose()
+  for (const child of mesh.children) (child as Mesh).geometry.dispose()
 }
 
 let indexed: Promise<Block[]> | undefined
@@ -110,7 +132,8 @@ export class CityLayer implements CustomLayerInterface {
   private disposed = false
   private fetching = false
   private hidden = false
-  private paint = facades()
+  private paint = new MeshBasicMaterial({ side: DoubleSide, vertexColors: true })
+  private shade = shadowMaterial()
 
   onAdd(map: GlMap, gl: WebGL2RenderingContext) {
     this.map = map
@@ -131,6 +154,15 @@ export class CityLayer implements CustomLayerInterface {
     map.on('moveend', this.select)
     document.addEventListener('visibilitychange', this.select)
     this.select()
+  }
+
+  get preparing() {
+    return (
+      !this.hidden &&
+      this.map.getPitch() >= 3 &&
+      this.map.getZoom() >= 13 &&
+      ((!this.blocks && this.fetching) || this.queue.length > 0)
+    )
   }
 
   setHidden(hidden: boolean) {
@@ -165,6 +197,7 @@ export class CityLayer implements CustomLayerInterface {
           })
           .catch(() => {
             this.fetching = false
+            if (!this.disposed) this.map.triggerRepaint()
           })
       }
       return
@@ -186,8 +219,7 @@ export class CityLayer implements CustomLayerInterface {
     )
     for (const [b, { mesh }] of this.objects)
       if (!wanted.has(b)) {
-        mesh.removeFromParent()
-        mesh.geometry.dispose()
+        releaseBlock(mesh)
         this.objects.delete(b)
       }
     for (const block of wanted) {
@@ -205,9 +237,8 @@ export class CityLayer implements CustomLayerInterface {
     do {
       const { block, detail } = this.queue.shift()!
       const old = this.objects.get(block)?.mesh
-      const mesh = blockGeometry(block, detail, this.paint)
-      old?.removeFromParent()
-      old?.geometry.dispose()
+      const mesh = blockGeometry(block, detail, this.paint, this.shade)
+      if (old) releaseBlock(old)
       this.city.add(mesh)
       this.objects.set(block, { mesh, detail })
     } while (this.queue.length && performance.now() < end)
@@ -227,7 +258,7 @@ export class CityLayer implements CustomLayerInterface {
     if (this.frame !== undefined) cancelAnimationFrame(this.frame)
     this.map.off('moveend', this.select)
     document.removeEventListener('visibilitychange', this.select)
-    const materials = new Set([this.paint])
+    const materials = new Set([this.paint, this.shade])
     this.scene.traverse((o) => {
       if ('isMesh' in o) {
         const mesh = o as Mesh

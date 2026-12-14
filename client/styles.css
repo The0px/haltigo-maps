@@ -108,6 +108,13 @@ svg {
   inset: 0;
 }
 .splash {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: #fafbf9;
+  padding: 18px;
+  text-align: center;
+  transition: opacity 210ms ease-out;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -115,10 +122,53 @@ svg {
   gap: 12px;
 }
 .splash h1 {
-  font-size: 36px;
+  font:
+    850 36px/1.12 Manrope,
+    Inter,
+    sans-serif;
+  letter-spacing: -0.052em;
+}
+.splash[data-ready] {
+  opacity: 0;
+  pointer-events: none;
+}
+.splash [role='status'] {
+  color: #585f6f;
+  font-weight: 550;
+}
+.splash-rail {
+  width: 148px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 6px;
+  margin: 15px 0 3px;
+  background: #e6e9e9;
+}
+.splash-rail i {
+  display: block;
+  background: var(--yellow);
+  border-radius: inherit;
+  width: 42%;
+  height: 100%;
+  animation: splash-travel 1.2s ease-in-out infinite alternate;
+}
+@keyframes splash-travel {
+  to {
+    transform: translateX(138%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-rail i {
+    animation: none;
+    width: 100%;
+  }
+  .splash {
+    transition: none;
+  }
 }
 .splash .primary {
-  max-width: 180px;
+  margin-top: 10px;
+  max-width: 242px;
 }
 .sidebar {
   pointer-events: none;

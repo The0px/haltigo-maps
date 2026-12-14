@@ -138,6 +138,7 @@ export function RunPanel({
   const cancelled = run.cancelled || from.skipped || to.skipped
   const platform = tt.data.platforms[from.platform]?.label
   const ended = run.last < at
+  const simulated = requiresPreview(ride, now, preview)
   const next = train?.next
   const obs = train?.observation
   const step = train?.inconsistent ? undefined : (estimatedStop ?? train?.current ?? next)?.index
@@ -166,7 +167,7 @@ export function RunPanel({
           {run.cancelled ? 'Course supprimée' : 'Arrêt non desservi'}
         </div>
       ) : train ? (
-        <button className="note full-width train-note" onClick={() => focus()}>
+        <div className="note full-width train-note">
           <TramFront size={20} />
           <span>
             <b>
@@ -189,8 +190,7 @@ export function RunPanel({
               next && <small>Prochain arrêt · {next.station.name}</small>
             )}
           </span>
-          <LocateFixed size={17} />
-        </button>
+        </div>
       ) : (
         <p className="note">
           {ended
@@ -231,16 +231,18 @@ export function RunPanel({
             <b>{duration(to.arrival - from.departure)}</b>
           </div>
           <div className="preview-actions">
-            <button className="soft-btn open-cab" type="button" onClick={cabin}>
-              <Eye size={18} />
-              {requiresPreview(ride, now, preview) || !train ? 'Aperçu en cabine' : 'Vue cabine'}
-            </button>
+            {!simulated && (
+              <button className="soft-btn open-cab" type="button" onClick={cabin}>
+                <Eye size={18} />
+                {train ? 'Vue cabine' : 'Aperçu en cabine'}
+              </button>
+            )}
             <VoiceTrial start={testVoice} />
           </div>
-          {!preview && <AndroidJourney rides={[ride]} />}
-          <button className="primary" onClick={() => board(ride)}>
-            <TramFront size={18} />
-            {requiresPreview(ride, now, preview) ? 'Aperçu du suivi à bord' : 'Suivre à bord'}
+          {!simulated && <AndroidJourney rides={[ride]} />}
+          <button className="primary" onClick={simulated ? cabin : () => board(ride)}>
+            {simulated ? <Eye size={18} /> : <TramFront size={18} />}
+            {simulated ? 'Aperçu en cabine' : 'Suivre à bord'}
           </button>
         </div>
       )}

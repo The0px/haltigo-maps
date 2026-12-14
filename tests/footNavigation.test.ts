@@ -216,6 +216,43 @@ describe('Navigation piétonne à hauteur des yeux', () => {
     }
   })
 
+  test('la ligne Palais vers Waterloo suit les trottoirs relevés des deux côtés de la voirie', async () => {
+    const from = station('Palais'),
+      to = station('Waterloo')
+    const walk = await localWalk({
+      mode: 'route',
+      origin: footPoint(from, to.coord),
+      points: [footPoint(to, from.coord)],
+    })
+    if (!walk || Array.isArray(walk)) throw new Error('Chemin local attendu')
+    indexScene(scenery)
+    const path = track(walk.path)
+    const city = neighborhood(footClearance(path))
+    const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0), 0, 2.1)
+    // At Janson the road lies on the right, at Waterloo on the left.
+    for (const [distance, side, asphalt] of [
+      [169, 1, -0.235],
+      [239, 1, -0.235],
+      [470, -1, -0.27],
+    ]) {
+      const coord = path.at(distance)
+      const [x, z] = location(coord)
+      const blocks = [...city.nearby(x, z)]
+        .filter(([, near]) => near)
+        .map(([id]) => city.build(id, true))
+      const surface = (dx: number) => {
+        const [u, v] = location(move(coord, path.bearingAt(distance, 1) + 90, dx))
+        ray.ray.origin.set(u, 1.46, v)
+        return ray.intersectObjects<Mesh>(blocks, false)[0]?.point.y
+      }
+      try {
+        for (const dx of [-0.5, 0, 0.5]) expect(surface(dx)).toBeCloseTo(-0.289, 4)
+        expect(surface(side * 2)).toBeCloseTo(asphalt, 4)
+      } finally {
+        for (const mesh of blocks) mesh.geometry.dispose()
+      }
+    }
+  })
   test('les chaussées du boulevard Paul Janson se raccordent sans bandes ni bordure au milieu du carrefour', () => {
     indexScene(scenery)
     const city = neighborhood(() => false)

@@ -17,9 +17,13 @@ export function waterloo(h: Hall) {
     const bright = 0.84 + 0.12 * Math.cos(((d + 1) * Math.PI) / 6)
     for (const s of sides) {
       const inner = d >= -6 && d < 4 ? s * opening : 0
-      deck(inner, s * w, level, d, t, warm, 'pavers', bright, 1.25)
-      deck(s * (w - 0.31), s * (w - 0.21), level + 0.009, d, t, yellow)
-      deck(s * (w - 0.06), s * w, level + 0.005, d, t, '#c38b5e')
+      const warning = s * (w - 0.31),
+        line = s * (w - 0.21),
+        rim = s * (w - 0.06)
+      deck(inner, warning, level, d, t, warm, 'pavers', bright, 1.25)
+      deck(warning, line, level, d, t, yellow)
+      deck(line, rim, level, d, t, warm, undefined, 0.94, 1.03)
+      deck(rim, s * w, level, d, t, '#c38b5e')
       face(s * w, -0.2, level, d, t, '#564741', 'cement', 0.35, 0.84)
     }
     deck(4.53, 7.36, -0.148, d, t, '#5c5856', 'ballast', 0.73)
@@ -43,7 +47,15 @@ export function waterloo(h: Hall) {
           b = a + 0.75
         const u = x - s * 0.57
         g.quad(at(u, 4.29, a), at(u, 4.389, a), at(u, 5.22, b), at(u, 5.11, b), '#8c463a', 0.91, 0.54)
-        g.quad(at(u, 5.11, a), at(u, 5.22, a), at(u, 4.389, b), at(u, 4.29, b), '#6b342b', 0.54, 0.87)
+        g.quad(
+          at(u - s * 0.036, 5.11, a),
+          at(u - s * 0.036, 5.22, a),
+          at(u - s * 0.036, 4.389, b),
+          at(u - s * 0.036, 4.29, b),
+          '#6b342b',
+          0.54,
+          0.87,
+        )
       }
       box(x - s * 0.56, 4.28, d + 1.5, 0.114, 0.11, 3, '#893e31')
       for (const z of [0.72, 2.22]) {

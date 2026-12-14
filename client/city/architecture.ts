@@ -3,9 +3,9 @@ import { inCentre, type Feature } from './plan'
 import type { Vec } from './space'
 
 const brick = ['#b46c52', '#cfb194', '#a46c5b', '#d9c7bc', '#b37e66', '#dad6d1', '#bf8c76', '#995543']
-const stone = ['#f3dbcf', '#f7e4d7', '#f9d4c2', '#fdf1dd', '#f8e9df', '#ffedd3', '#f4e3de', '#fbe4d9']
+const stone = ['#f6f1e9', '#f9f4ed', '#f5eee4', '#fff9ef', '#f8f6f0', '#fbf7f0', '#eff0ef', '#fff8ee']
 const slate = ['#5f5561', '#66545a', '#904d3d', '#566074', '#616573', '#8f5546', '#535e70', '#5a5960']
-const zinc = ['#b7b9cd', '#c6bdc2', '#ebb499', '#bbc9dc', '#bec4cf', '#e7b49c', '#b5c1d6', '#ccbfbd']
+const zinc = ['#efeff1', '#f4f2ee', '#f5efea', '#eaedf3', '#f6f5f3', '#f2ece4', '#e7ebf1', '#f4f2ed']
 const awnings = ['#bd4b35', '#367873', '#355277', '#d19934', '#a34148', '#306d91']
 
 // Use one architectural language at both scales. The aerial colours are
@@ -23,22 +23,22 @@ export function architecture(feature: Feature, seed: number, map: boolean) {
       : 'brick'
   const wall = factory
     ? map
-      ? '#cdd7de'
+      ? '#e0e6ea'
       : seed % 2
         ? '#aea79e'
         : '#acb8b9'
     : office
       ? map
-        ? '#e1e2eb'
+        ? '#e9edf3'
         : '#d7cdbf'
       : (map ? stone : brick)[seed % 8]
   const roof = factory
     ? map
-      ? '#bbc8d8'
+      ? '#d5dee7'
       : '#737477'
     : office
       ? map
-        ? '#cad5de'
+        ? '#dce5ed'
         : '#797d82'
       : (map ? zinc : slate)[(seed >> 2) % 8]
   return {

@@ -5,10 +5,9 @@ import { sheetGesture } from '../mobile'
 import { Badge, Lines } from './Common'
 
 type SheetActions = { raise?: () => void; lower?: () => void }
-export function Grip({ raise, lower, label }: SheetActions & { label: string }) {
+export function Grip({ raise, lower }: SheetActions) {
   const start = useRef<{ id: number; x: number; y: number } | undefined>(undefined)
-  const moved = useRef(false)
-  function finish(e: PointerEvent<HTMLButtonElement>, cancelled = false) {
+  function finish(e: PointerEvent<HTMLDivElement>, cancelled = false) {
     const initial = start.current
     if (!initial || e.pointerId !== initial.id) return
     const direction = sheetGesture(e.clientX - initial.x, e.clientY - initial.y)
@@ -17,19 +16,16 @@ export function Grip({ raise, lower, label }: SheetActions & { label: string }) 
     panel.style.removeProperty('--pull')
     panel.removeAttribute('data-pulling')
     if (!cancelled && direction) {
-      moved.current = true
       if (direction === 'lower') lower?.()
       else raise?.()
     }
   }
   return (
-    <button
-      type="button"
+    <div
       className="mobile-handle"
-      aria-label={label}
+      aria-hidden="true"
       onPointerDown={(e) => {
         if (!e.isPrimary || e.button !== 0) return
-        moved.current = false
         start.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
@@ -37,7 +33,6 @@ export function Grip({ raise, lower, label }: SheetActions & { label: string }) 
         const initial = start.current
         if (!initial || e.pointerId !== initial.id) return
         const dy = e.clientY - initial.y
-        if (Math.hypot(e.clientX - initial.x, dy) > 6) moved.current = true
         const panel = e.currentTarget.parentElement!
         panel.setAttribute('data-pulling', '')
         panel.style.setProperty(
@@ -48,13 +43,9 @@ export function Grip({ raise, lower, label }: SheetActions & { label: string }) 
       onPointerUp={finish}
       onPointerCancel={(e) => finish(e, true)}
       onLostPointerCapture={(e) => finish(e, true)}
-      onClick={(e) => {
-        if (!moved.current || e.detail === 0) (raise ?? lower)?.()
-        moved.current = false
-      }}
     >
       <span />
-    </button>
+    </div>
   )
 }
 

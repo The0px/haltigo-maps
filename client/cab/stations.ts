@@ -250,24 +250,22 @@ export function platform(
     for (const side of sides) {
       const edge = x + w * side
       const boarding = c.island || Math.sign(x) !== side
-      g.strip(a, b, edge, -0.22, edge, y, '#504c50', l * 0.71, r * 0.71, 'cement')
-      g.strip(a, b, x, y, edge, y, c.floor, l * light, r * light, 'pavers')
+      // Tile the cross section once. Even a small offset between two
+      // full-width surfaces shimmers along a distant platform or a ramp.
       if (boarding) {
-        g.strip(a, b, edge, y + 0.008, edge - side * 0.15, y + 0.008, '#fff5d9', l, r)
-        g.strip(a, b, edge - side * 0.15, y + 0.012, edge - side * 0.18, y + 0.012, '#8a7664', l, r)
-        g.strip(
-          a,
-          b,
-          edge - side * 0.35,
-          y + 0.014,
-          edge - side * 0.48,
-          y + 0.014,
-          '#ffca3b',
-          l,
-          r,
-          'porcelain',
-        )
-        g.strip(a, b, edge, y - 0.16, edge, y - 0.04, '#dbd3bc', l, r)
+        const seam = edge - side * 0.15
+        const stripe = edge - side * 0.35
+        const paving = edge - side * 0.5
+        g.strip(a, b, edge, -0.22, edge, y - 0.16, '#504c50', l * 0.71, r * 0.71, 'cement')
+        g.strip(a, b, edge, y - 0.16, edge, y - 0.034, '#d7cfbb', l, r)
+        g.strip(a, b, edge, y - 0.034, edge - side * 0.027, y, '#e9ddc9', l, r)
+        g.strip(a, b, edge - side * 0.027, y, seam, y, '#fff5d9', l, r)
+        g.strip(a, b, seam, y, stripe, y, c.floor, l * light, r * light)
+        g.strip(a, b, stripe, y, paving, y, '#ffca3b', l, r, 'porcelain')
+        g.strip(a, b, paving, y, x, y, c.floor, l * light, r * light, 'pavers')
+      } else {
+        g.strip(a, b, edge, -0.22, edge, y, '#504c50', l * 0.71, r * 0.71, 'cement')
+        g.strip(a, b, x, y, edge, y, c.floor, l * light, r * light, 'pavers')
       }
       if (short) continue
       const roof = street ? 3.3 : 4.57
@@ -399,7 +397,24 @@ export function spanRoof(g: Batch, f: Frame, c: Stop) {
 export function platformEnd(g: Batch, f: Frame, c: Stop, exit: boolean) {
   const y = platformY(c)
   for (const x of platformCenters(c)) {
-    g.box(f, x, -0.18, 0, 2 * width(c), y + 0.18, 0.14, '#5d6164')
+    // Close only the exposed end. A box would share its lid with the paving.
+    const half = width(c)
+    g.quad(
+      point(f, x - half, -0.22),
+      point(f, x + half, -0.22),
+      point(f, x + half, y - 0.034),
+      point(f, x - half, y - 0.034),
+      '#5d6164',
+      0.5,
+      0.92,
+    )
+    g.quad(
+      point(f, x - half, y - 0.034),
+      point(f, x + half, y - 0.034),
+      point(f, x + half - (c.island || x < 0 ? 0.027 : 0), y),
+      point(f, x - half + (c.island || x > 0 ? 0.027 : 0), y),
+      '#e9ddc9',
+    )
     if (c.piges) {
       if ((exit ? 1 : -1) === -c.piges.west) {
         const east = offset(f, x)
@@ -425,8 +440,8 @@ export function platformEnd(g: Batch, f: Frame, c: Stop, exit: boolean) {
       g.quad(
         point(middle, left, y, -4.86),
         point(middle, left, y, 0),
-        point(middle, left, 4.29, 0),
-        point(middle, left, y + 1, -4.86),
+        point(middle, left, 4.24, 0),
+        point(middle, left, y + 0.95, -4.86),
         '#697a88',
         0.55,
         1.1,

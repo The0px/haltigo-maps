@@ -212,11 +212,10 @@ export function Schedule({
           )}
         </div>
         {mobileMap && !filters && (line || direction) && (
-          <button className="active-filters" onClick={() => setFilters(true)}>
+          <div className="active-filters">
             {line && <Badge line={line} />}
             <span>{direction ? 'Vers ' + directions.get(direction) : 'Toutes les directions'}</span>
-            <ChevronRight size={17} />
-          </button>
+          </div>
         )}
         <div id="schedule-filters" className="schedule-filters" hidden={!!mobileMap && !filters}>
           <Lines value={line} lines={station.lines} onChange={onLine} />

@@ -3,7 +3,8 @@ import { hipRoof } from './hipRoof'
 import { Batch } from './batch'
 import { dimensions, seedAt, type Feature, type Crossing } from './plan'
 import { place, point, type Vec } from './space'
-import { architecture, walls, awning } from './architecture'
+import { architecture, walls } from './architecture'
+import { projectShadow, sun } from './sun'
 
 export function surface(g: Batch, path: number[], h: number, color: string) {
   const ids = earcut(path)
@@ -87,6 +88,7 @@ export function roofTop(
   }
 }
 
+const canopy = ['#62b98d', '#74cba4', '#80c997', '#6fbc84', '#5eb997', '#8ace99', '#70c6a2']
 const autumn = [
   '#76be77',
   '#70c693',
@@ -98,12 +100,13 @@ const autumn = [
   '#75bc88',
   '#e5ad59',
 ]
-export function tree(g: Batch, x: number, z: number, detail = true, ground = -0.36) {
+export function tree(g: Batch, x: number, z: number, detail = true, ground = -0.36, shadeLayer?: Batch) {
   const seed = seedAt(x, z),
     f = place(x, z, seed % 25, ground)
   const h = 5.8 + (seed % 7) * 0.69,
     r = h * (0.34 + (seed % 5) * 0.023)
-  const shade = autumn[seed % autumn.length]
+  const palette = ground < 0 ? autumn : canopy
+  const shade = palette[seed % palette.length]
   if (!detail) {
     // At network scale a compact crown takes the place of fine branches.
     g.lathe(
@@ -129,19 +132,20 @@ export function tree(g: Batch, x: number, z: number, detail = true, ground = -0.
     )
   for (let i = 0; i < steps; i++) {
     const a = (2 * Math.PI * (i + 0.5)) / steps
-    const light = 0.76 + 0.29 * Math.cos(a + 0.92)
+    const light = 0.84 - 0.26 * Math.cos(a - 0.87 + Math.atan2(f.sin, f.cos))
+    const base = shadeLayer ? sun.ground : ground + 0.018
     const disk = (j: number): Vec => [
-      x + 1.5 + r * 1.1 * Math.sin((j * 2 * Math.PI) / steps),
-      ground + 0.018,
-      z - 1 + r * 0.9 * Math.cos((j * 2 * Math.PI) / steps),
+      x + sun.dx * h * 0.52 + r * 1.1 * Math.sin((j * 2 * Math.PI) / steps),
+      base,
+      z + sun.dz * h * 0.52 + r * 0.92 * Math.cos((j * 2 * Math.PI) / steps),
     ]
-    g.triangle(
+    ;(shadeLayer ?? g).triangle(
       disk(i),
       disk(i + 1),
-      [x, ground + 0.018, z],
-      ground < 0 ? '#84a366' : '#8bc395',
-      0.9,
-      0.45,
+      [x + sun.dx * h * 0.52, base, z + sun.dz * h * 0.52],
+      shadeLayer ? sun.colour : '#84a366',
+      0.95,
+      0.58,
     )
     g.quad(
       p(i, 0.4, 0.23),
@@ -180,42 +184,17 @@ export function crossing(g: Batch, [x, z, bearing, width]: Crossing, y: number) 
   }
 }
 
-export function facadeCell(width: number, h: number) {
-  if (width < 2.1 || h < 2.7) return 0
-  const u = width < 4.92 ? 0 : width < 8.24 ? 1 : width < 15 ? 2 : width < 29 ? 3 : 4
-  return Math.min(24, 1 + u + (h < 4.8 ? 15 : h < 9 ? 0 : h < 14 ? 5 : h < 23 ? 10 : 20))
-}
-export function townHouse(g: Batch, feature: Feature, detail = true) {
+export function townHouse(g: Batch, feature: Feature, detail = true, shade?: Batch) {
   const path = feature[2],
     seed = seedAt(path[0], path[1])
   const shape = dimensions(feature, seed, detail)
-  const { h } = shape
-  const { front, factory, office, shop, accent, wall, roof } = architecture(feature, seed, true)
-  walls(path, front, (side) => {
-    const { at: p, length, light } = side
-    const windows = factory || (side.end && !office && length < 18) ? 0 : facadeCell(length, h)
-    g.quad(p(0, 0), p(1, 0), p(1, h), p(0, h), wall, light * 0.65, light * 1.06, windows)
-    if (!detail) return
-    if (shop && side.front) awning(g, side, Math.min(3.21, h - 0.38), accent)
-    if (factory && length > 7) {
-      g.quad(
-        p(0, h * 0.65, 0.12),
-        p(1, h * 0.65, 0.12),
-        p(1, h * 0.82, 0.12),
-        p(0, h * 0.82, 0.12),
-        '#7a92a4',
-        0.66,
-        1.18,
-      )
-      for (let d = 0; d < length - 1; d += 8)
-        g.quad(
-          p(d / length, 0, 0.2),
-          p((d + 0.44) / length, 0, 0.2),
-          p((d + 0.44) / length, h, 0.2),
-          p(d / length, h, 0.2),
-          '#af8f82',
-        )
-    }
+  const { h, rise } = shape
+  const { front, wall, roof } = architecture(feature, seed, true)
+  // Reserve windows, shop fronts and paintwork for the eye-level camera.
+  // On the map the real footprint, roof and a soft base gradient carry the volume.
+  walls(path, front, ({ at: p, light }) => {
+    g.quad(p(0, 0), p(1, 0), p(1, h), p(0, h), wall, light * 0.74, light * 1.04)
+    if (shade && light < 0.83) projectShadow(shade, p(0, sun.ground), p(1, sun.ground), h + 0.45 * rise)
   })
   roofTop(g, path, shape, roof, wall)
 }

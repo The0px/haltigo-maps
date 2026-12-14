@@ -32,6 +32,16 @@ private fun Uri.secureHost() = if (scheme == "https" && userInfo == null && (por
     host?.lowercase() else null
 private fun Uri.mytec() = secureHost() == ORIGIN.removePrefix("https://")
 
+// Both documents own their touch gestures. Only the map, never the surrounding
+// interface, scales when the user pinches. Keep the system font scale intact.
+private fun WebSettings.fixViewport() {
+    setSupportZoom(false)
+    builtInZoomControls = false
+    displayZoomControls = false
+    loadWithOverviewMode = false
+    useWideViewPort = false
+}
+
 private fun response(type: String, data: InputStream) =
     WebResourceResponse(type, null, 200, "OK", headers, data)
 private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, null)
@@ -85,8 +95,7 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setGeolocationEnabled(true)
             setSupportMultipleWindows(false)
-            setSupportZoom(false)
-            builtInZoomControls = false
+            fixViewport()
             mediaPlaybackRequiresUserGesture = true
         }
         CookieManager.getInstance().apply {
@@ -154,7 +163,7 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
             allowContentAccess = false
             setGeolocationEnabled(false)
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            setSupportZoom(false)
+            fixViewport()
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
         view.webViewClient = object : WebViewClient() {

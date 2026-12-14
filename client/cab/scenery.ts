@@ -22,7 +22,7 @@ import { Batch } from '../city/batch'
 import { frame } from './path'
 import { trackLimit } from './alignment'
 import { trackGap, stationPlans } from './stations'
-import { type Clearance, type Vec } from '../city/space'
+import { place, type Clearance, type Vec } from '../city/space'
 
 const size = 120
 const key = (x: number, z: number) => Math.floor(x / size) * 10000 + Math.floor(z / size)
@@ -36,6 +36,8 @@ type Furniture = {
 }
 const streetDetails = new Map<number, Furniture>()
 const large = new Map<number, number[]>()
+const kerbs = new Map<number[], [number, number][]>()
+const paved = new Set<Planting>()
 let pending: Promise<void> | undefined
 
 export function indexScene(data: Scenery) {
@@ -43,6 +45,14 @@ export function indexScene(data: Scenery) {
   tiles.clear()
   large.clear()
   streetDetails.clear()
+  kerbs.clear()
+  paved.clear()
+  for (const [index, segment, left, right] of data.kerbs ?? []) {
+    const path = data.features[index][2]
+    let rows = kerbs.get(path)
+    if (!rows) kerbs.set(path, (rows = []))
+    rows[segment] = [left / 10, right / 10]
+  }
   function at(x: number, z: number) {
     const id = key(x, z)
     if (!streetDetails.has(id))
@@ -56,6 +66,8 @@ export function indexScene(data: Scenery) {
   for (const l of [...landmarks, ...industry]) at(l.at.x, l.at.z).landmarks.push(l)
   for (const feature of data.features) {
     const { left, top, right, bottom } = bounds(feature[2])
+    if (feature[0] === 'street' || feature[0] === 'avenue')
+      indexPlantings(feature[2], feature[0] === 'avenue')
     if (right - left < 2 * size && bottom - top < 2 * size) {
       const id = key((left + right) * 0.5, (top + bottom) * 0.5)
       if (!tiles.has(id)) tiles.set(id, [])
@@ -120,6 +132,44 @@ function clearance(rail: Rail) {
   return (x: number, z: number) => grid.has(cell(x, z))
 }
 
+function streetExtent(path: number[], segment: number, half: number) {
+  const pair = kerbs.get(path)?.[segment]
+  return { left: pair?.[0] || half, right: pair?.[1] || half, widths: pair }
+}
+
+// The survey often includes parking bays and planted strips within the
+// kerbs. Keep the mapped trees and give them a small bed where the simplified
+// ground would otherwise show a trunk growing directly through the asphalt.
+function indexPlantings(path: number[], major: boolean) {
+  const half = major ? 5 : 2.9
+  for (let j = 2; j < path.length; j += 2) {
+    const x = path[j - 2],
+      z = path[j - 1],
+      dx = path[j] - x,
+      dz = path[j + 1] - z
+    const l = Math.hypot(dx, dz)
+    if (!l) continue
+    const { left, right } = streetExtent(path, j / 2 - 1, half)
+    const pad = Math.max(left, right)
+    const cell = (p: number) => Math.floor(p / size)
+    const rightmost = cell(Math.max(x, path[j]) + pad),
+      bottom = cell(Math.max(z, path[j + 1]) + pad)
+    for (let i = cell(Math.min(x, path[j]) - pad); i <= rightmost; i++) {
+      for (let k = cell(Math.min(z, path[j + 1]) - pad); k <= bottom; k++) {
+        const items = streetDetails.get(i * 10000 + k)
+        if (!items) continue
+        for (const t of items.trees) {
+          const u = t[0] - x,
+            v = t[1] - z
+          const along = u * dx + v * dz,
+            offset = u * dz - v * dx
+          if (along >= 0 && along <= l * l && offset >= -right * l && offset <= left * l) paved.add(t)
+        }
+      }
+    }
+  }
+}
+
 function avenue(g: Batch, path: number[], kind: Kind) {
   const major = kind === 'avenue',
     water = kind === 'river',
@@ -129,7 +179,6 @@ function avenue(g: Batch, path: number[], kind: Kind) {
   // common plane the same finish so a new viewing angle cannot reveal a
   // different texture or gradient. Keep the kerb below intersecting lanes.
   const shade = water ? '#56b6d2' : major ? '#797f8b' : '#868b94'
-  const kerb = -0.282
   let before: [Vec, Vec] | undefined
   for (let i = 2; i < path.length; i += 2) {
     const x = path[i - 2],
@@ -141,23 +190,28 @@ function avenue(g: Batch, path: number[], kind: Kind) {
     const a = dz / d,
       b = -dx / d
     const p = (u: number, v: number, h = y): Vec => [x + a * u + dx * v, h, z + b * u + dz * v]
-    const left = p(-half, 0),
-      right = p(half, 0)
+    // Positive lateral coordinates are left of this digitised street.
+    // Match each side separately. Road centre lines are often asymmetric.
+    const { left, right, widths } = streetExtent(path, i / 2 - 1, half)
+    const l = p(left, 0),
+      r = p(-right, 0)
     if (before) {
-      g.triangle(before[0], [x, y, z], left, shade)
-      g.triangle(before[1], [x, y, z], right, shade)
+      g.triangle(before[0], [x, y, z], r, shade)
+      g.triangle(before[1], [x, y, z], l, shade)
     }
-    before = [p(-half, 1), p(half, 1)]
-    g.quad(left, right, before[1], before[0], shade)
-    if (major)
-      for (const side of [-1, 1])
-        g.quad(
-          p(side * (half - 0.1), 0, kerb),
-          p(side * (half + 0.12), 0, kerb),
-          p(side * (half + 0.12), 1, kerb),
-          p(side * (half - 0.1), 1, kerb),
-          '#eee8d7',
-        )
+    before = [p(-right, 1), p(left, 1)]
+    g.quad(r, l, before[1], before[0], shade)
+    if (major || widths)
+      for (const side of [-1, 1]) {
+        const edge = side > 0 ? left : right
+        const band = (inside: number, outside: number, h: number, tone: string) => {
+          const from = side * (edge + inside),
+            to = side * (edge + outside)
+          g.quad(p(from, 0, h), p(to, 0, h), p(to, 1, h), p(from, 1, h), tone)
+        }
+        if (widths?.[side > 0 ? 0 : 1]) band(-0.08, 2.1, -0.289, '#e1dbd1')
+        if (major || widths?.[side > 0 ? 0 : 1]) band(-0.08, 0.14, -0.28, '#faf6e9')
+      }
   }
 }
 
@@ -205,7 +259,33 @@ export function neighborhood(route: Corridor, material?: MeshBasicMaterial) {
     }
     const items = streetDetails.get(id)
     if (items) {
-      for (const [x, z] of items.trees) if (!blocked(x, z)) tree(g, x, z, detail)
+      for (const t of items.trees) {
+        const [x, z] = t
+        if (blocked(x, z)) continue
+        tree(g, x, z, detail)
+        if (detail && paved.has(t)) {
+          const f = place(x, z)
+          g.lathe(
+            f,
+            [
+              [-0.36, 0.88, 0.55],
+              [-0.186, 0.82],
+              [-0.186, 0.72, 1.08],
+            ],
+            '#d9d4c7',
+            8,
+          )
+          g.lathe(
+            f,
+            [
+              [-0.188, 0.72],
+              [-0.188, 0, 0.61],
+            ],
+            '#7c9460',
+            8,
+          )
+        }
+      }
       for (const c of items.crossings) crossing(g, c, -0.205)
       if (detail) {
         for (const c of items.signals) lights(g, c, blocked)

@@ -596,9 +596,6 @@ html[data-phone] {
     min-height: 44px;
     text-align: left;
   }
-  .active-filters svg {
-    margin-left: auto;
-  }
   .quick-picks {
     gap: 12px;
   }
@@ -755,19 +752,14 @@ html[data-phone] {
     gap: 13px;
     order: 1;
   }
-  .planner .line-picker > span,
-  .planner .time-label {
+  .planner .line-picker > span {
     font-size: 17px;
     font-weight: 690;
     color: var(--ink);
   }
   .planner .journey-time {
-    display: grid;
-    gap: 13px;
     margin: 0;
     order: 2;
-    grid-template-columns: 1fr;
-    justify-content: stretch;
   }
   .time-modes {
     padding: 4px;
@@ -778,30 +770,29 @@ html[data-phone] {
     border-radius: 12px;
     width: calc((100% - 6px) / var(--segments) - 2px);
   }
-  .time-modes button,
-  .journey-time .time-modes button {
+  .time-modes button {
     font-size: 15px;
     min-height: 44px;
     border-radius: 12px;
   }
-  .planner .time-modes {
-    max-width: none;
-  }
   .time-value {
-    min-height: 52px;
-    font-size: 16px;
-    gap: 12px;
-    padding: 0 15px;
+    min-height: 65px;
+    padding: 10px 12px;
     border-radius: 15px;
-    background: var(--soft);
-    text-align: left;
   }
-  .time-value span {
-    flex: 1;
+  .time-value small {
+    font-size: 13px;
   }
-  .time-value svg {
-    width: 19px;
-    height: 19px;
+  .time-value strong {
+    font-size: 15px;
+  }
+  @media (max-width: 355px), (max-height: 430px) {
+    .time-value svg {
+      display: none;
+    }
+    .time-value strong {
+      font-size: 14px;
+    }
   }
   .planner .helper {
     font-size: 13px;
@@ -891,30 +882,11 @@ html[data-phone] {
 }
 
 /* Extra labels and shortcuts are only needed in the phone layout. */
-.journey-time .time-label,
-.time-prefix,
 .date-shortcuts .other-day {
   display: none;
 }
 
 html[data-phone] {
-  .planner .time-label {
-    display: block;
-  }
-  .journey-body .time-prefix {
-    display: inline;
-  }
-  .journey-body .time-modes,
-  .page-head .quick-time {
-    display: none;
-  }
-  .journey-body .time-value {
-    width: 100%;
-    font-size: 15px;
-    white-space: normal;
-    line-height: 1.35;
-    padding-block: 10px;
-  }
   .direction-row {
     font-size: 15px;
     line-height: 1.4;

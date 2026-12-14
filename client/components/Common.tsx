@@ -43,7 +43,7 @@ export function Lines({
           aria-label={'Ligne ' + l}
           title={'Uniquement la ligne ' + l}
           style={{ '--route': color(l) } as React.CSSProperties}
-          onClick={() => onChange(l === value ? undefined : l)}
+          onClick={() => onChange(l)}
         >
           {l}
         </button>
@@ -191,10 +191,10 @@ export function TimeChip({
   now: number
   preview: boolean
   connected: boolean
-  onClick: () => void
+  onClick?: () => void
 }) {
-  return (
-    <button className="time-chip" onClick={onClick} aria-label="Modifier la date et l’heure">
+  const contents = (
+    <>
       {preview ? (
         <>
           <Clock3 size={18} />
@@ -208,13 +208,20 @@ export function TimeChip({
         <>
           <span className={'signal ' + (connected ? 'online' : '')} />
           <span>
-            <b>{connected ? 'En direct' : 'Horaires'}</b>
+            <b>{connected ? 'En direct' : 'Sans direct'}</b>
             <em>·</em>
             {clock(at)}
           </span>
         </>
       )}
+    </>
+  )
+  return onClick ? (
+    <button className="time-chip" onClick={onClick} aria-label="Modifier la date et l’heure">
+      {contents}
       <ChevronDown size={16} />
     </button>
+  ) : (
+    <div className="time-chip">{contents}</div>
   )
 }
