@@ -1,2 +1,4 @@
 "NSLocationWhenInUseUsageDescription" = "Ta position sert à afficher les arrêts proches et à te guider pendant le trajet choisi.";
 "NSMotionUsageDescription" = "Tes pas aident à reconnaître la marche pendant le trajet.";
+"Navigation" = "Avec ta position précise, Haltigo peut trouver ton arrêt et te guider à pied.";
+"NSBluetoothAlwaysUsageDescription" = "Pendant un trajet avec l’aide entre voyageurs, les téléphones proches peuvent échanger la progression entre les arrêts, même sans Internet.";

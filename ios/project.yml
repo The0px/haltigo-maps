@@ -66,7 +66,10 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSLocationWhenInUseUsageDescription: Ta position sert à afficher les arrêts proches et à te guider pendant le trajet choisi.
         NSMotionUsageDescription: Les pas du téléphone aident à reconnaître la marche pendant le trajet.
-        UIBackgroundModes: [location]
+        NSLocationTemporaryUsageDescriptionDictionary:
+          Navigation: Avec ta position précise, Haltigo peut trouver ton arrêt et te guider à pied.
+        NSBluetoothAlwaysUsageDescription: Pendant un trajet avec l’aide entre voyageurs, les téléphones proches peuvent échanger la progression entre les arrêts, même sans Internet.
+        UIBackgroundModes: [location, bluetooth-central, bluetooth-peripheral]
         NSSupportsLiveActivities: true
         GMSApiKey: $(GOOGLE_MAPS_IOS_KEY)
   JourneyLive:

@@ -37,7 +37,8 @@ struct TimePanel: View {
                     let minute = Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 60) * 60)
                     apply(minute)
                 }
-                Button(lang.text("Maintenant")) { apply(nil) }
+                Button(lang.text("Maintenant"), systemImage: "clock") { apply(nil) }
+                    .buttonStyle(.glass).controlSize(.large)
             }.padding(20)
         }
         .environment(\.timeZone, brusselsTime)
@@ -50,19 +51,21 @@ struct PlannerPanel: View {
         let lang = store.language
         HStack(spacing: 8) {
             VStack(spacing: 6) {
-                Row(icon: "circle", title: store.useLocation ? lang.text("Ma position") : store.origin?.name ?? lang.text("Départ"),
-                    detail: store.useLocation && store.position == nil ? lang.text(store.gps.denied ? "Localisation désactivée" : "Recherche du signal GPS…") : nil) { store.choose(.departure) }
+                Row(icon: store.useLocation ? "location.fill" : "circle", title: store.useLocation ? lang.text("Ma position") : store.origin?.name ?? lang.text("Départ")) { store.choose(.departure) }
                     .accessibilityIdentifier("plan.from")
                 Divider().padding(.leading, 40)
                 Row(icon: "mappin.circle.fill", title: store.destination?.name ?? lang.text("Où vas-tu ?")) { store.choose(.arrival) }
                     .accessibilityIdentifier("plan.to")
             }
             Button(lang.text("Inverser"), systemImage: "arrow.up.arrow.down") { store.swap() }
-                .buttonBorderShape(.circle).buttonStyle(.bordered).labelStyle(.iconOnly)
+                .buttonBorderShape(.circle).buttonStyle(.glass).controlSize(.large).labelStyle(.iconOnly)
                 .disabled(store.resolvedOrigin == nil || store.destination == nil)
         }.padding(14).background(.secondary.opacity(0.08), in: .rect(cornerRadius: 22))
         if !store.useLocation {
-            Button(lang.text("Ma position"), systemImage: "location.fill") { store.fromGPS() }.font(.subheadline.bold())
+            Button(lang.text("Ma position"), systemImage: "location.fill") { store.fromGPS() }
+                .font(.subheadline.bold()).buttonStyle(.glass).controlSize(.large)
+        } else if store.position == nil {
+            LocationMessage()
         }
         HStack(spacing: 10) {
             ForEach([false, true], id: \.self) { arrival in
@@ -92,7 +95,7 @@ struct PlannerPanel: View {
         ActionButton(title: lang.text("Calculer l’itinéraire"), icon: "arrow.turn.up.right", enabled: ready) { store.plan() }
         if let from = store.resolvedOrigin, let to = store.destination, from.coord.distance(to.coord) <= 15000 {
             Button(lang.text("Tout à pied"), systemImage: "figure.walk") { store.previewWalk(from: from, to: to) }
-                .font(.headline).frame(maxWidth: .infinity).disabled(!ready)
+                .font(.headline).buttonStyle(.glass).controlSize(.large).frame(maxWidth: .infinity).disabled(!ready)
         }
     }
 }
@@ -123,7 +126,7 @@ struct BoardPanel: View {
                 } label: {
                     if let date = store.boardAt { Text(date, format: .dateTime.day().month().hour().minute()) }
                     else { Label(lang.text("Maintenant"), systemImage: "clock") }
-                }.font(.subheadline)
+                }.font(.subheadline).buttonStyle(.glass).controlSize(.large)
             }
             if store.storedBoard { Text(lang.text("Horaires prévus uniquement")).font(.footnote).foregroundStyle(.secondary) }
             ForEach(board.departures) { item in
@@ -143,7 +146,8 @@ struct BoardPanel: View {
             }
             if board.departures.isEmpty && !store.busy {
                 Text(lang.text("Aucun départ pour cette sélection.")).foregroundStyle(.secondary)
-                Button(lang.text("Réessayer")) { store.refreshBoard(force: true) }
+                Button(lang.text("Réessayer"), systemImage: "arrow.clockwise") { store.refreshBoard(force: true) }
+                    .buttonStyle(.glass).controlSize(.large)
             }
             Warnings(alerts: board.alerts)
             if !board.nearby.isEmpty {
@@ -165,7 +169,7 @@ struct TimeInfo<T: Timed>: View {
             : lang.text(time.quality)
         Text([platform, notice].compactMap { $0 }.joined(separator: " · "))
             .font(.caption.weight(.medium))
-            .foregroundStyle(time.cancelled || time.delay > 0 ? Color.red : time.status == "updated" ? Color.green : Color.secondary)
+            .foregroundStyle(time.cancelled || time.delay > 0 ? Color.red : time.status == "updated" ? Color.onTime : Color.secondary)
     }
 }
 
@@ -184,7 +188,7 @@ struct LinePanel: View {
                     VStack(alignment: .leading) {
                         Button(store.language.text("Voir le trajet")) {
                             store.openTrip(RunID(ref: branch.ref, day: branch.day, agency: item.line.operator))
-                        }.buttonStyle(.bordered)
+                        }.buttonStyle(.glass).controlSize(.large)
                         ForEach(Array(branch.stops.enumerated()), id: \.offset) { _, stop in
                             Row(icon: "circle", title: stop.name) { store.openBoard(stop) }
                         }
@@ -244,7 +248,7 @@ struct ItineraryPanel: View {
             if store.scheduled && store.arriveBy {
                 let late = journey.arriveAt > store.timestamp
                 Label(lang.text("Arriver avant") + " " + clock(store.timestamp), systemImage: late ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .font(.subheadline.bold()).foregroundStyle(late ? Color.red : Color.green)
+                    .font(.subheadline.bold()).foregroundStyle(late ? Color.red : Color.onTime)
             }
             ActionButton(title: lang.text(store.itineraryIndex > 0 ? "Continuer" : "Démarrer"), icon: "location.fill", enabled: !store.busy) { store.goToNextLeg() }
             if journey.paths.values.contains(where: { $0.source == "google" }) { WalkingWarning() }
@@ -316,7 +320,7 @@ struct VehiclePanel: View {
                     }
                 }
                 if store.canBoard {
-                    ActionButton(title: lang.text("Je suis à bord"), icon: "location.fill") { store.boardRide() }
+                    ActionButton(title: lang.text("Je suis à bord"), icon: "person.crop.circle.badge.checkmark") { store.boardRide() }
                 }
             }
             if item.schematic { Label(lang.text("Tracé indicatif"), systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }
@@ -388,7 +392,8 @@ struct RidePanel: View {
             ActionButton(title: lang.text("Je descends"), icon: "figure.walk") { store.finishLeg() }
             SharingPreference()
             Warnings(alerts: item.alerts)
-            Button(lang.text("Arrêter le suivi"), role: .destructive) { store.stopGuidance() }
+            Button(lang.text("Arrêter le suivi"), systemImage: "stop.circle", role: .destructive) { store.stopGuidance() }
+                .buttonStyle(.glass).controlSize(.large)
         }
     }
 }
@@ -409,28 +414,39 @@ struct SharingPreference: View {
             }
         )
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 0) {
-                Button { enabled.wrappedValue.toggle() } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Label(title, systemImage: "person.2.wave.2").font(.headline)
-                        Text(detail).font(.subheadline)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .padding(.trailing, 8).contentShape(.rect)
+            PreferenceToggle(title: title, detail: detail, icon: "person.2.wave.2", tint: .blue,
+                             identifier: "assistance.enable", enabled: enabled)
+                .padding(.horizontal, -12)
+            Text(lang.text("Ta progression entre les arrêts aide les voyageurs du même véhicule. Haltigo la partage par Internet et Bluetooth, sans nom ni coordonnées GPS. Le partage s’arrête à la descente."))
+                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if enabled.wrappedValue {
+                if riding, let relay = store.relay, relay.active {
+                    Label(lang.text("Relais Bluetooth actif"), systemImage: "antenna.radiowaves.left.and.right")
+                        .font(.subheadline.bold()).foregroundStyle(.tint)
+                    Text(relay.nearby == 1 ? lang.text("1 voyageur à proximité") :
+                            lang.text("{0} voyageurs à proximité", String(relay.nearby)))
+                        .font(.subheadline.monospacedDigit())
+                    Text(lang.text("Seuls les voyageurs qui participent avec Haltigo sont comptés."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if store.shareError {
+                    Text(lang.text(store.relay == nil ? "Connexion nécessaire pour démarrer le relais." :
+                                    "Partage en attente de connexion")).font(.footnote)
+                } else if riding && store.relay != nil {
+                    Label(lang.text("Partage par Internet uniquement"), systemImage: "network")
+                        .font(.footnote.weight(.medium))
+                    Button(lang.text("Ouvrir les réglages"), systemImage: "gearshape") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }.buttonStyle(.glass)
+                } else if riding {
+                    ProgressView(lang.text("Suivi partagé")).controlSize(.small).font(.footnote)
+                } else {
+                    Text(lang.text("Si tu refuses le Bluetooth, le partage passe uniquement par Internet."))
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
-                .accessibilityHidden(true)
-                Toggle(title, isOn: enabled)
-                    .labelsHidden()
-                    .accessibilityLabel(title)
-                    .accessibilityHint(detail)
-                    .accessibilityIdentifier("assistance.enable")
-                    .frame(minHeight: 48)
             }
-            Text(lang.text("Pendant ce trajet, partage uniquement ta progression entre les arrêts, sans nom ni coordonnées GPS."))
-                .font(.footnote).foregroundStyle(.secondary)
-            if store.shareError { Text(lang.text("Partage en attente de connexion")).font(.footnote) }
         }
+        .padding(14)
+        .background(Color.accentColor.opacity(0.08), in: .rect(cornerRadius: 22))
     }
 }
 
@@ -444,7 +460,10 @@ struct WalkPanel: View {
             Label("\(Int(ceil(Double(walk.walk.duration) * remaining / 60))) min · \(Int(walk.walk.distance * remaining)) m", systemImage: "figure.walk")
                 .font(.headline)
             if let notice = store.notice { Text(notice).font(.headline) }
-            else if store.walkStarted && !walk.fresh { Text(lang.text("Recherche du signal GPS…")).font(.headline) }
+            else if store.walkStarted && !walk.fresh {
+                if store.locationStatus == .ready { Text(lang.text("Recherche du signal GPS…")).font(.headline) }
+                else { LocationMessage() }
+            }
             else if cues.indices.contains(walk.cue) {
                 Text(cues[walk.cue].labels?[lang.rawValue] ?? cues[walk.cue].text).font(.headline)
             }
@@ -463,7 +482,7 @@ struct WalkPanel: View {
                     Button(lang.text("Recalculer"), systemImage: "arrow.triangle.2.circlepath") {
                         store.stopGuidance()
                         store.previewWalk(from: Place(name: lang.text("Ma position"), coord: point), to: target, then: store.walkNext)
-                    }.buttonStyle(.bordered)
+                    }.buttonStyle(.glass).controlSize(.large)
                 }
                 ActionButton(title: lang.text(store.walkNext == nil ? "Terminer" : "Voir ma correspondance"), icon: "checkmark") { store.endWalk() }
             } else {

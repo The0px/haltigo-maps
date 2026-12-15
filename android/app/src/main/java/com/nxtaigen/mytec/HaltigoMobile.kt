@@ -380,8 +380,12 @@ internal fun <T> ChoiceStrip(
         )
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxWidth.value / scale.coerceAtLeast(1f)
+        // The icon and padding keep their physical size when type grows.
+        // Reserve their actual width so M2, M3 and M4 stay together.
+        val shortCodes = icon != null && columns == 3 && choices.all { it.second.length <= 2 }
         val count =
             when {
+                shortCodes && maxWidth >= (34.dp + 24.dp * scale) * 3 + spacing * 2 -> 3
                 icon != null && columns == 2 && width < 180 -> 1
                 icon != null && columns == 3 && width < 183 -> 1
                 columns == 4 && width < 270 -> 2
@@ -417,13 +421,18 @@ internal fun <T> ChoiceStrip(
                                 },
                             contentPadding =
                                 PaddingValues(
-                                    horizontal = if (icon == null) 4.dp else 12.dp,
+                                    horizontal =
+                                        when {
+                                            icon == null -> 4.dp
+                                            shortCodes -> 6.dp
+                                            else -> 12.dp
+                                        },
                                     vertical = 10.dp,
                                 ),
                         ) {
                             if (icon != null) {
                                 icon(id, active)
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(if (shortCodes) 4.dp else 8.dp))
                             }
                             Text(
                                 label,

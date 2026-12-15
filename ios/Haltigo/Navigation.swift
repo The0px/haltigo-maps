@@ -17,7 +17,10 @@ extension Dashboard {
         }
     }
     private func needPosition(_ action: @escaping () -> Void) {
-        if gps.allowed { action() }
+        if gps.allowed {
+            if !gps.precise { gps.request(preciseIfNeeded: true) }
+            action()
+        }
         else if gps.denied { problem = "Localisation désactivée" }
         else { pendingGuidance = action; gps.request() }
     }
@@ -27,6 +30,7 @@ extension Dashboard {
                   let route = RideRoute(trip, from: self.tripStart, to: self.tripEnd) else { return }
             self.ride = route
             self.progress = nil
+            self.baseProgress = nil
             self.markedStop = self.tripStart - 1
             self.guidanceSince = unixTime()
             self.notice = nil
@@ -35,6 +39,7 @@ extension Dashboard {
             if self.shareNextRide {
                 self.shareNextRide = false
                 self.sharing = Assistance(route.run, count: trip.calls.count)
+                self.lastShare = 0
             }
             self.navigate()
             let point = route.course.point(self.progress?.offset ?? route.offsets[route.from])
@@ -63,6 +68,7 @@ extension Dashboard {
         walkStarted = false
         ride = nil
         progress = nil
+        baseProgress = nil
         notice = nil
         focus = .free
         level = .middle
@@ -108,26 +114,61 @@ extension Dashboard {
         }
     }
     func stopSharing() {
-        sharingTask?.cancel()
+        let pending = sharingTask
         sharingTask = nil
+        relay?.stop()
+        relay = nil
+        radioKey = nil
         peerHint = nil
         shareError = false
-        if let sharing { Task { _ = try? await sharing.exchange(nil, leave: true) } }
-        sharing = nil
+        lastShare = 0
+        if let sharing {
+            self.sharing = nil
+            // Serialize removal after any already-sent sample. No samples
+            // are stored for later upload during a network outage.
+            Task {
+                await pending?.value
+                _ = try? await sharing.exchange(nil, leave: true)
+            }
+        }
+        if progress?.source == .peer { progress = baseProgress }
     }
+
+    private func startRelay(_ key: String?) {
+        guard let key, radioKey != key, let tag = RideTag(key), sharing != nil else { return }
+        relay?.stop()
+        radioKey = key
+        let radio = PassengerRelay(tag: tag)
+        relay = radio
+        radio.onHint = { [weak self] in
+            guard let self, self.sharing != nil else { return }
+            self.now = unixTime()
+            self.navigate()
+        }
+        radio.start()
+        if let ride, let baseProgress { updateRelay(radio, on: ride, progress: baseProgress) }
+    }
+
+    private func updateRelay(_ radio: PassengerRelay, on ride: RideRoute, progress: ProgressReading) {
+        let step = Assistance.Sample.measured(progress.offset, stops: ride.offsets, from: ride.from,
+                                              to: ride.to, at: now).step
+        radio.update(expected: step, sample: progress.sample, at: now)
+    }
+
     private func exchange(_ sample: Assistance.Sample?) {
         guard let session = sharing, sharingTask == nil, now - lastShare >= 5 else { return }
         lastShare = now
         sharingTask = Task { [weak self] in
             do {
-                let hint = try await session.exchange(sample)
+                let result = try await session.exchange(sample)
                 guard let self, !Task.isCancelled, self.sharing?.member == session.member else { return }
-                self.peerHint = hint
+                self.peerHint = result.hint
                 self.shareError = false
+                self.startRelay(result.key)
             } catch {
-                if !Task.isCancelled { self?.shareError = true }
+                if !Task.isCancelled && self?.sharing?.member == session.member { self?.shareError = true }
             }
-            if !Task.isCancelled { self?.sharingTask = nil }
+            if self?.sharing?.member == session.member { self?.sharingTask = nil }
         }
     }
     func navigate() {
@@ -136,9 +177,28 @@ extension Dashboard {
             return
         }
         if walkStarted { navigateWalk(); return }
-        guard let trip, let ride, let p = ride.progress(trip, now: now, fix: gps.reading, stepping: gps.stepping, prior: progress, hint: peerHint) else { return }
+        guard let trip, let ride else { return }
+        let prior = baseProgress
+        let stepping = gps.stepping
+        guard let base = ride.progress(trip, now: now, fix: gps.reading, stepping: stepping, prior: prior, hint: nil) else {
+            if sharing != nil { stopSharing() }
+            return
+        }
+        // Keep shared estimates out of the next GPS match and stop alerts.
+        baseProgress = base
+        var p = base
+        if sharing != nil {
+            if base.confirmed && base.stopped && base.index == ride.to || trip.display?.done == true {
+                stopSharing()
+            } else {
+                if let relay { updateRelay(relay, on: ride, progress: base) }
+                exchange(base.sample)
+                if !base.confirmed, let hint = Assistance.Sample.combine(relay?.hint, peerHint, at: now),
+                   let assisted = ride.progress(trip, now: now, fix: nil, stepping: stepping, prior: prior, hint: hint),
+                   assisted.source == .peer { p = assisted }
+            }
+        }
         progress = p
-        exchange(p.sample)
         let next = trip.calls[p.index]
         let arrival = trip.calls[ride.to]
         let confirmed = p.stopped && p.confirmed
@@ -166,6 +226,10 @@ extension Dashboard {
             notice = language.text("Arrivée à confirmer")
         }
     }
+    var walkSignal: String {
+        locationStatus == .ready ? LocationStatus.searching.message : locationStatus.message
+    }
+
     private func navigateWalk() {
         guard var current = walking, let target = walkTarget else { return }
         current.update(gps.reading, now: now)
@@ -174,7 +238,7 @@ extension Dashboard {
         let title = instruction?.labels?[language.rawValue] ?? instruction?.text ?? target.name
         let fraction = min(1, max(0, current.offset / max(1, current.course.length)))
         let remaining = Int(Double(current.walk.duration) * (1 - fraction))
-        let quality = !current.fresh ? "Recherche du signal GPS…" : current.offRoute ? "Hors itinéraire" : "À pied"
+        let quality = !current.fresh ? walkSignal : current.offRoute ? "Hors itinéraire" : "À pied"
         guide.update(badge: language.text("À pied"), icon: "figure.walk", color: "195cdb", headline: title,
                      detail: target.name, quality: language.text(quality), eta: clock(now + remaining),
                      fraction: fraction, lang: language)

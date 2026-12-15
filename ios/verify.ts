@@ -30,7 +30,12 @@ check(
 check(
   app.NSSupportsLiveActivities === true &&
     Array.isArray(app.UIBackgroundModes) &&
-    app.UIBackgroundModes.includes('location'),
+    app.UIBackgroundModes.includes('location') &&
+    app.UIBackgroundModes.includes('bluetooth-central') &&
+    app.UIBackgroundModes.includes('bluetooth-peripheral') &&
+    typeof app.NSBluetoothAlwaysUsageDescription === 'string' &&
+    typeof (app.NSLocationTemporaryUsageDescriptionDictionary as Record<string, unknown> | undefined)
+      ?.Navigation === 'string',
   'Missing navigation capabilities',
 )
 check(!app.NSAppTransportSecurity, 'Transport security must be enabled for all domains')
@@ -72,7 +77,12 @@ check(
 for (const lang of ['fr', 'nl', 'de']) {
   const usage = propertyList(join(bundle, lang + '.lproj/InfoPlist.strings'))
   check(
-    Boolean(usage.NSLocationWhenInUseUsageDescription && usage.NSMotionUsageDescription),
+    Boolean(
+      usage.NSLocationWhenInUseUsageDescription &&
+      usage.NSMotionUsageDescription &&
+      usage.NSBluetoothAlwaysUsageDescription &&
+      usage.Navigation,
+    ),
     'Missing permission descriptions for ' + lang,
   )
 }

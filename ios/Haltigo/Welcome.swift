@@ -90,11 +90,12 @@ struct Welcome: View {
                                 }
                             } else if step == 2 {
                                 tip("location.fill", lang.text("Ma position"), lang.text("Repère les arrêts proches et suis le trajet, même écran verrouillé."))
-                                Button { store.gps.request() } label: {
+                                if store.gps.denied { LocationMessage() }
+                                else { Button { store.gps.request() } label: {
                                     Label(lang.text(store.gps.allowed ? "Localisation activée" : store.gps.denied ? "Localisation désactivée" : "Autoriser la localisation"),
                                           systemImage: store.gps.allowed ? "checkmark" : "location")
                                 }
-                                .buttonStyle(.glass).disabled(store.gps.allowed || store.gps.denied)
+                                .buttonStyle(.glass).disabled(store.gps.allowed) }
                                 Divider()
                                 tip("bell.badge", lang.text("Notifications"), lang.text("Un rappel à chaque arrêt pendant le trajet que tu démarres."))
                                 Button { store.enableAlerts() } label: {
@@ -234,25 +235,30 @@ struct NewsButton: View {
     @Environment(Dashboard.self) private var store
     @State private var presented = false
     let compact: Bool
+    @Environment(\.dynamicTypeSize) private var size
     var body: some View {
         let lang = store.language
         if let latest = Handbook.current.notes.first {
             HStack(spacing: 12) {
                 Button { presented = true } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "sparkles")
-                            .foregroundStyle(.tint)
+                        if !size.isAccessibilitySize {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(.tint)
+                        }
                         VStack(alignment: .leading, spacing: 4) {
                             Text(lang.text("Nouveautés")).font(.headline)
-                            if compact { Text(lang.text(latest.title)).font(.subheadline).foregroundStyle(.secondary) }
+                            if compact && !size.isAccessibilitySize {
+                                Text(lang.text(latest.title)).font(.subheadline).foregroundStyle(.secondary)
+                            }
                         }
-                        Spacer()
+                        Spacer(minLength: 0)
                         if !compact { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
                     }.frame(minHeight: 44).contentShape(.rect)
                 }.buttonStyle(.plain)
                 if compact {
                     Button(lang.text("Fermer"), systemImage: "xmark") { store.markNewsRead() }
-                        .labelStyle(.iconOnly).buttonStyle(.glass).frame(minWidth: 44, minHeight: 44)
+                        .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large).buttonBorderShape(.circle)
                 }
             }
             .padding(compact ? 12 : 0)

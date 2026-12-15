@@ -25,6 +25,19 @@ export const riderGuide = {
   ],
   notes: [
     {
+      id: 'travel-dock',
+      title: 'Du bout du doigt',
+      android: [
+        'Quand tu recherches une mise à jour, tu vois la vérification en cours et son résultat.',
+      ],
+      ios: ['Le point bleu reste visible à l’arrêt. Si le signal faiblit, la carte te le dit.'],
+      lines: [
+        'Fais glisser ton doigt sur la barre du bas pour passer de la carte aux horaires, aux favoris ou aux transports.',
+        'Les boutons M2, M3 et M4 restent en place quand tu changes de ligne.',
+        'Dans un tunnel, les voyageurs du même trajet peuvent s’entraider entre iPhone et Android. Active l’aide avant de perdre le réseau.',
+      ],
+    },
+    {
       id: 'travel-together',
       title: 'Plus simple en chemin',
       android: [
@@ -61,7 +74,11 @@ export function guideFor(platform: 'ios' | 'android') {
     notes: riderGuide.notes.map(({ id, title, lines, ...edition }) => ({
       id,
       title,
-      lines: platform === 'android' && 'android' in edition ? [...edition.android, ...lines] : lines,
+      lines: [
+        ...(platform === 'android' && 'android' in edition ? edition.android : []),
+        ...(platform === 'ios' && 'ios' in edition ? edition.ios : []),
+        ...lines,
+      ],
     })),
   }
 }

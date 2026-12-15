@@ -9,6 +9,8 @@ import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal val charleroiLines = listOf("M2", "M3", "M4")
+
 internal enum class Page {
     HOME,
     SEARCH,
@@ -203,6 +205,16 @@ internal class NativeDashboard(val activity: MainActivity) {
     var filter by mutableStateOf(MapFilter())
         private set
 
+    var pendingMetro by mutableStateOf<String?>(null)
+        private set
+
+    var metroFailed by mutableStateOf(false)
+        private set
+
+    private var metroJob: Job? = null
+    private val metroLines = mutableMapOf<String, Line>()
+    private var metroUpdated = -1L
+
     var page by mutableStateOf(Page.HOME)
         private set
 
@@ -370,6 +382,7 @@ internal class NativeDashboard(val activity: MainActivity) {
     private var areaPoint by mutableStateOf<Point?>(null)
     val loadingArea: Boolean
         get() = areaPoint == null && !offline
+
     private var requestedRadius = 0
     private var lastArea = 0L
     private var lastTrip = 0L
@@ -495,6 +508,9 @@ internal class NativeDashboard(val activity: MainActivity) {
         val lang = AppLanguages.phrases.language
         if (lang != language) {
             language = lang
+            metroJob?.cancel()
+            metroLines.clear()
+            metroUpdated = -1L
             if (welcomed) {
                 if (plan == null) home()
                 invalidateArea()
@@ -557,6 +573,7 @@ internal class NativeDashboard(val activity: MainActivity) {
 
     fun dispose() {
         disposed = true
+        metroJob?.cancel()
         foreground(false)
         cancelAction()
     }
@@ -600,10 +617,13 @@ internal class NativeDashboard(val activity: MainActivity) {
         canClose = previous.size > 1
         if (page != Page.VEHICLE && page != Page.GUIDANCE) unfollow()
         this.page = page
+        if (page == Page.FILTERS) prepareMetroLines()
         sheet = size
     }
 
     private fun cancelAction() {
+        pendingMetro = null
+        metroFailed = false
         action?.cancel()
         resolving = null
         busy = false
@@ -726,29 +746,76 @@ internal class NativeDashboard(val activity: MainActivity) {
     }
 
     fun chooseFilter(value: MapFilter) {
+        pendingMetro = null
+        metroFailed = false
+        if (filter == value) return
         filter = value
-        invalidateArea()
+        invalidateArea(keepMap = true)
     }
 
-    fun pickMetro(name: String) {
+    private fun prepareMetroLines() {
+        if (city.id != "charleroi" || metroJob?.isActive == true) return
+        val now = SystemClock.elapsedRealtime()
+        val fresh = metroUpdated >= 0 && now - metroUpdated < 900_000L
+        if (!fresh) metroLines.clear()
+        for (vehicle in area.vehicles) {
+            val line = vehicle.service.line
+            if (line.operator == "tec" && line.mode == "metro") metroLines[line.name] = line
+        }
+        if (charleroiLines.all { it in metroLines }) {
+            if (!fresh) metroUpdated = now
+            return
+        }
         val q =
             transitQuery("search", MapFilter("tec", "metro"))
                 .put("near", city.point.json())
-                .put("query", name)
-        request(tr("Recherche indisponible")) {
-            val result =
-                transit(q) {
-                    it.list("lines").map(::Line).firstOrNull { line -> line.name == name }
+                .put("query", "M")
+        // The entire selector shares one request. It never uses the page loading row.
+        metroJob = scope.launch {
+            val lines =
+                try {
+                    transit(q) { it.list("lines").map(::Line) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
                 }
-            if (result != null) chooseFilter(filter.line(result))
-            else problem = tr("Aucun résultat")
+            ensureActive()
+            for (line in lines) {
+                if (line.operator == "tec" && line.mode == "metro") metroLines[line.name] = line
+            }
+            metroUpdated = SystemClock.elapsedRealtime()
+            resolveMetro(finished = true)
         }
     }
 
-    private fun invalidateArea() {
+    fun pickMetro(name: String) {
+        if (page != Page.FILTERS || name !in charleroiLines) return
+        if (filter.line?.name == name && pendingMetro == null) {
+            chooseFilter(filter.copy(line = null))
+            return
+        }
+        metroFailed = false
+        pendingMetro = name
+        prepareMetroLines()
+        resolveMetro(finished = false)
+    }
+
+    private fun resolveMetro(finished: Boolean) {
+        val name = pendingMetro ?: return
+        if (page != Page.FILTERS) return
+        val line = metroLines[name]
+        if (line != null) chooseFilter(filter.line(line))
+        else if (finished) {
+            pendingMetro = null
+            metroFailed = true
+        }
+    }
+
+    private fun invalidateArea(keepMap: Boolean = false) {
         areaJob?.cancel()
         areaPoint = null
-        area = MapArea()
+        if (!keepMap) area = MapArea()
         lastArea = 0L
         refreshArea()
     }
@@ -792,7 +859,10 @@ internal class NativeDashboard(val activity: MainActivity) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                offline = true
+                if (isActive) {
+                    if (areaPoint == null) area = MapArea()
+                    offline = true
+                }
             }
         }
     }

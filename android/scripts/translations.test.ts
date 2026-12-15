@@ -22,6 +22,7 @@ test('tutorials and rider release notes use the same offline catalogue', () => {
   const keys = [
     ...riderGuide.steps.flatMap((s) => [s.title, s.body]),
     ...guideFor('android').notes.flatMap((n) => [n.title, ...n.lines]),
+    ...guideFor('ios').notes.flatMap((n) => [n.title, ...n.lines]),
   ]
   expect(new Set(riderGuide.notes.map((n) => n.id)).size).toBe(riderGuide.notes.length)
   for (const key of keys) {
@@ -30,8 +31,22 @@ test('tutorials and rider release notes use the same offline catalogue', () => {
   }
   const doc = releaseText(nativeMessages)
   expect(doc.match(/^### /gm)).toHaveLength(3)
-  expect(guideFor('ios').notes[0].lines).toEqual(riderGuide.notes[0].lines)
-  expect(guideFor('android').notes[0].lines).toHaveLength(riderGuide.notes[0].lines.length + 1)
+  for (const platform of ['ios', 'android'] as const) {
+    const notes = guideFor(platform).notes
+    for (const [i, edition] of riderGuide.notes.entries()) {
+      const extra =
+        platform === 'ios'
+          ? 'ios' in edition
+            ? edition.ios
+            : []
+          : 'android' in edition
+            ? edition.android
+            : []
+      expect(notes[i].id).toBe(edition.id)
+      expect(notes[i].lines).toEqual([...extra, ...edition.lines])
+    }
+  }
+  for (const key of riderGuide.notes[0].ios) expect(doc).not.toContain(key)
   for (const key of guideFor('android').notes[0].lines) {
     for (const note of [key, ...nativeMessages[key]]) expect(doc).toContain('- ' + note + '\n')
   }

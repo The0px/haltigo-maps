@@ -50,6 +50,7 @@ const allowed = [
   'android.permission.BLUETOOTH',
   'android.permission.BLUETOOTH_ADMIN',
   'android.permission.BLUETOOTH_SCAN',
+  'android.permission.BLUETOOTH_CONNECT',
   'android.permission.BLUETOOTH_ADVERTISE',
   'com.nxtaigen.mytec.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
 ]

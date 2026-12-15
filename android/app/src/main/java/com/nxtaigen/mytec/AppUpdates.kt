@@ -18,6 +18,11 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import org.json.JSONObject
 
+// Keep a manual check perceptible even when the version endpoint replies
+// in a single frame. Automatic checks never keep the screen waiting.
+internal fun checkFeedbackDelay(manual: Boolean, elapsedMs: Long): Long =
+    if (manual) (800L - elapsedMs).coerceIn(0L, 800L) else 0L
+
 class UpdateProvider : FileProvider()
 
 private fun PackageInfo.identity(): ApkIdentity {
@@ -86,6 +91,7 @@ class AppUpdates(private val app: Application) {
         val hadFile = ready != null
         if (loaded && !refresh && !hadFile) return
         val previous = latest
+        val started = SystemClock.elapsedRealtime()
         emit(if (!refresh && hadFile) Phase.VERIFYING else Phase.CHECKING)
         worker.execute {
             val candidate = if (!refresh) previous else runCatching {
@@ -96,7 +102,7 @@ class AppUpdates(private val app: Application) {
             }.getOrNull()
             val current = candidate ?: previous
             val file = store.restore(current?.takeIf { it.code > BuildConfig.VERSION_CODE })
-            main.post {
+            main.postDelayed({
                 loaded = true
                 latest = current
                 ready = file
@@ -113,7 +119,7 @@ class AppUpdates(private val app: Application) {
                     else -> null
                 }
                 emit(if (file != null) Phase.READY else Phase.IDLE, status)
-            }
+            }, checkFeedbackDelay(force, SystemClock.elapsedRealtime() - started))
         }
     }
 

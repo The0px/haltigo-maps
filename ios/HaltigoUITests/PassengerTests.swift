@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 
 @MainActor
@@ -40,6 +41,181 @@ final class PassengerTests: XCTestCase {
         let stops = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'CHARLEROI'"))
         _ = stops.firstMatch.waitForExistence(timeout: 4)
         capture("Carte")
+    }
+
+    private func openMap(extra: [String] = [], language: String = "fr") throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-LocalAPI", "-welcomed", "YES", "-language", language, "-home", "charleroi",
+                               "-AppleLanguages", "(\(language))", "-AppleLocale", "\(language)_BE"] + extra
+        app.launch()
+        let tab = language == "de" ? "Karte" : language == "nl" ? "Kaart" : "Carte"
+        XCTAssertTrue(app.buttons[tab].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testFloatingDockAndLineSwitchesStayInPlace() throws {
+        try openMap()
+        capture("Accueil")
+        let mapTab = app.buttons["Carte"].firstMatch
+        let filterTab = app.buttons["Transports"].firstMatch
+        mapTab.press(forDuration: 0.13, thenDragTo: filterTab)
+        let m2 = app.buttons["M2"].firstMatch
+        XCTAssertTrue(m2.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        let initial = m2.frame
+        for line in ["M2", "M3", "M4", "M2"] {
+            try tap(line)
+            let option = app.buttons[line].firstMatch
+            XCTAssertTrue(option.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            XCTAssertEqual(m2.frame.midY, initial.midY, accuracy: 1.5)
+            XCTAssertEqual(m2.frame.midX, initial.midX, accuracy: 1.5)
+        }
+        capture("Métro")
+        try tap("Favoris")
+        XCTAssertTrue(app.buttons["Retour"].waitForExistence(timeout: 4))
+        try tap("Carte")
+        try tap("Horaires")
+        let search = app.textFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Sam")
+        capture("Recherche")
+        try tap("Retour")
+        try tap("Paramètres")
+        let last = app.buttons["Revoir le tutoriel"].firstMatch
+        for _ in 0..<5 where !last.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(last.isHittable)
+        capture("Réglages")
+        last.tap()
+        try tap("Passer le tutoriel")
+    }
+
+    #if targetEnvironment(simulator)
+    func testLocationAuthorizationAndReturn() throws {
+        defer { XCUIDevice.shared.location = nil }
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let locate = app.buttons["Ma position"].firstMatch
+        for authorized in [false, true] {
+            app.terminate()
+            app.resetAuthorizationStatus(for: .location)
+            XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 50.40396, longitude: 4.43903))
+            try openMap()
+            try tap("Ma position")
+            let alert = system.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            let labels = authorized ? ["While Using", "lorsque", "utilisation", "quand l’app"] : ["Don’t Allow", "Don't Allow", "Ne pas autoriser"]
+            let match = NSCompoundPredicate(orPredicateWithSubpredicates: labels.map { NSPredicate(format: "label CONTAINS[c] %@", $0) })
+            let choice = alert.buttons.matching(match).firstMatch
+            guard choice.exists else {
+                capture("Choix de localisation")
+                XCTFail("No matching permission option")
+                return
+            }
+            choice.tap()
+            if !authorized {
+                let help = app.buttons["location.status"].firstMatch
+                XCTAssertTrue(help.wait(for: \.isHittable, toEqual: true, timeout: 5))
+                XCTAssertTrue(help.label.contains("Ouvrir les réglages"))
+                capture("Accès refusé")
+                try tap("Transports")
+                try tap("Appliquer")
+                continue
+            }
+            XCTAssertTrue(locate.wait(for: \.isSelected, toEqual: true, timeout: 9))
+            XCTAssertEqual(locate.value as? String, "Localisation activée")
+            capture("Position accordée")
+            XCUIDevice.shared.press(.home)
+            XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 50.4107, longitude: 4.4446))
+            app.activate()
+            XCTAssertTrue(locate.wait(for: \.isSelected, toEqual: true, timeout: 9))
+            let fresh = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Localisation activée"), object: locate)
+            wait(for: [fresh], timeout: 10)
+            capture("Retour GPS")
+        }
+    }
+
+    #if compiler(>=6.4)
+    func testDuoChangesDisplayWithoutLosingSelection() async throws {
+        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Requires a foldable simulator.") }
+        defer { hinge.angle = .pi }
+        hinge.angle = 0
+        try openMap()
+        try tap("Transports")
+        try tap("M2")
+        let m2 = app.buttons["M2"].firstMatch
+        XCTAssertTrue(m2.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        let closedWidth = app.frame.width
+        capture("Écran extérieur")
+        for open in [true, false] {
+            hinge.angle = open ? .pi : 0
+            for _ in 0..<18 {
+                try await Task.sleep(for: .milliseconds(260))
+                if (app.frame.width > closedWidth + 40) == open && m2.isHittable { break }
+            }
+            XCTAssertEqual(app.frame.width > closedWidth + 40, open)
+            XCTAssertTrue(m2.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            XCTAssertTrue(m2.isSelected)
+            capture(open ? "Écran intérieur" : "Retour écran extérieur")
+            try tap("M4")
+            try tap("M2")
+        }
+        try tap("Appliquer")
+        try tap("Horaires")
+        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5))
+    }
+    #endif
+    #endif
+
+    func testLargerTextAndTranslatedControls() throws {
+        for (locale, title, apply, settings, category) in [
+            ("nl", "Vervoer", "Toepassen", "Instellingen", "UICTContentSizeCategoryXL"),
+            ("de", "Verkehrsmittel", "Anwenden", "Einstellungen", "UICTContentSizeCategoryAccessibilityL")
+        ] {
+            try openMap(extra: ["-UIPreferredContentSizeCategoryName", category], language: locale)
+            let dockButton = app.buttons[title].firstMatch
+            XCTAssertTrue(dockButton.isHittable)
+            XCTAssertLessThanOrEqual(dockButton.frame.maxX, app.frame.maxX)
+            capture(locale + " – Carte")
+            try tap(title)
+            try tap("TEC")
+            let m3 = app.buttons["M3"].firstMatch
+            for _ in 0..<4 where !m3.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            XCTAssertTrue(m3.isHittable)
+            try tap("M3")
+            XCTAssertTrue(m3.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            capture(locale + " – Lignes")
+            try tap(apply)
+            try tap(settings)
+            let toggle = app.switches["assistance.enable"].firstMatch
+            for _ in 0..<4 where !toggle.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            XCTAssertTrue(toggle.isHittable)
+            capture(locale + " – Préférences")
+        }
+    }
+
+    func testSearchResultsStayReachableWithKeyboard() async throws {
+        try openMap()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let tab = app.buttons["Horaires"].firstMatch
+        for _ in 0..<18 {
+            try await Task.sleep(for: .milliseconds(210))
+            if app.frame.width > app.frame.height && tab.isHittable { break }
+        }
+        try tap("Horaires")
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        field.tap()
+        field.typeText("Charleroi-Central")
+        let item = app.buttons["station.sncb.Charleroi-Central"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 9))
+        capture("Clavier en paysage")
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            XCTAssertLessThan(item.frame.midY, keyboard.frame.minY)
+        }
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        item.tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "departure.sncb").firstMatch.waitForExistence(timeout: 10))
+        capture("Gare en paysage")
     }
 
     func testWelcomeMapAndPlannerWithoutPermissions() throws {
@@ -93,7 +269,13 @@ final class PassengerTests: XCTestCase {
         try tap("Ajouter aux favoris")
         let locate = app.buttons["Ma position"].firstMatch
         XCTAssertTrue(locate.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertLessThan(locate.frame.maxY, app.frame.height * 0.5)
+        let header = app.buttons["Paramètres"].firstMatch
+        if header.frame.maxX < locate.frame.minX {
+            // In a sidebar layout, map controls sit to the right of the panel.
+            XCTAssertGreaterThan(locate.frame.minX, app.buttons["Retirer des favoris"].firstMatch.frame.maxX)
+        } else {
+            XCTAssertLessThan(locate.frame.maxY, app.frame.height * 0.5)
+        }
         capture("Charleroi")
         try tap("Retirer des favoris")
         if !first.isHittable { app.scrollViews.firstMatch.swipeUp() }
@@ -106,12 +288,11 @@ final class PassengerTests: XCTestCase {
         XCTAssertTrue(overview.waitForExistence(timeout: 5))
         for _ in 0..<20 {
             try await Task.sleep(for: .milliseconds(200))
-            if app.frame.width > app.frame.height && overview.frame.midX < app.frame.midX { break }
+            if header.isHittable && locate.isHittable && header.frame.maxX < locate.frame.minX && overview.isHittable { break }
         }
-        XCTAssertGreaterThan(app.frame.width, app.frame.height)
         XCTAssertTrue(overview.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        let settled = app.frame
-        XCTAssertLessThan(overview.frame.midX, settled.midX)
+        XCTAssertLessThan(header.frame.maxX, locate.frame.minX)
+        XCTAssertLessThan(overview.frame.maxX, locate.frame.minX)
         try await Task.sleep(for: .milliseconds(500))
         capture("Paysage")
     }

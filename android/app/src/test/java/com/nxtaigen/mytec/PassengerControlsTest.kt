@@ -1,0 +1,52 @@
+package com.nxtaigen.mytec
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PassengerControlsTest {
+    @Test
+    fun dockSelectsReleaseAtAllWidthsAndCancelsOutside() {
+        for (width in listOf(244, 330, 420, 1080)) {
+            for (i in 0..3) {
+                val x = width * (i + 0.5f) / 4
+                assertEquals(i, dockIndex(x, 24f, width, 54, 4))
+            }
+            assertNull(dockIndex(20f, 130f, width, 54, 4))
+            assertNull(dockIndex(20f, -23f, width, 54, 4))
+        }
+        assertNull(dockIndex(75f, 20f, 0, 0, 4))
+    }
+
+    @Test
+    fun updatesAlwaysExplainTheNextStep() {
+        val installed = AppStatus("IDLE", 0, "", "Tu utilises la dernière version.", false)
+        val newer = installed.copy(version = "0.4.8", message = "")
+        assertEquals(800L, checkFeedbackDelay(true, 0L))
+        assertEquals(0L, checkFeedbackDelay(false, 0L))
+        assertEquals(0L, checkFeedbackDelay(true, 2500L))
+        assertTrue(installed.copy(phase = "CHECKING").riderStatus().startsWith("Vérification"))
+        assertTrue(installed.riderStatus().contains("dernière version"))
+        assertTrue(newer.riderStatus().contains("0.4.8 est disponible"))
+        assertTrue(newer.copy(phase = "DOWNLOADING", percent = 72).riderStatus().contains("72 %"))
+        assertTrue(newer.copy(phase = "VERIFYING").riderStatus().contains("signature"))
+        assertTrue(newer.copy(phase = "READY").riderStatus().contains("prête"))
+        assertEquals("Hors connexion", newer.copy(message = "Hors connexion").riderStatus())
+    }
+
+    @Test
+    fun sharedIosRadioVectorsAndGattFraming() {
+        val radio = RideTag(ByteArray(32) { it.toByte() })
+        val at = 1_700_000_010L
+        val sample = RideSignal(81, at)
+        val bytes = radio.packet(sample, at, 0xbabcde)
+        assertEquals("babcde08e694599e16c0e4ec42", bytes.hex())
+        assertEquals("babcde4abb389f66bd4f5a19c9", radio.packet(null, at, 0xbabcde).hex())
+        assertEquals(sample, radio.match(bytes, 64, at + 18)?.sample)
+        assertNull(radio.match(bytes, 64, at + 19))
+        assertTrue(RideService.singleFrame(false, 0, bytes))
+        assertFalse(RideService.singleFrame(true, 0, bytes))
+        assertFalse(RideService.singleFrame(false, 1, bytes))
+        assertFalse(RideService.singleFrame(false, 0, bytes + 0))
+        assertFalse(RideService.singleFrame(false, 0, null))
+    }
+}

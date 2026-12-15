@@ -3,6 +3,40 @@ import { messages } from '../../shared/messages'
 // The native screens and the background service read the same catalogue.
 // Keep shared labels in the main catalogue.
 const native = {
+  'En chemin': ['Onderweg', 'Unterwegs'],
+  'Du bout du doigt': ['Met één veeg', 'Mit einem Wisch'],
+  'Fais glisser ton doigt sur la barre du bas pour passer de la carte aux horaires, aux favoris ou aux transports.':
+    [
+      'Veeg over de balk onderaan om te wisselen tussen de kaart, de vertrektijden, je favorieten en de vervoersfilters.',
+      'Wische über die Leiste unten, um zwischen Karte, Abfahrten, Favoriten und Verkehrsmitteln zu wechseln.',
+    ],
+  'Les boutons M2, M3 et M4 restent en place quand tu changes de ligne.': [
+    'De knoppen M2, M3 en M4 blijven op hun plek als je van lijn wisselt.',
+    'Die Tasten M2, M3 und M4 bleiben beim Linienwechsel an ihrem Platz.',
+  ],
+  'Dans un tunnel, les voyageurs du même trajet peuvent s’entraider entre iPhone et Android. Active l’aide avant de perdre le réseau.':
+    [
+      'In een tunnel kunnen reizigers op dezelfde rit elkaar helpen via iPhone en Android. Zet de hulp aan voordat je je verbinding verliest.',
+      'Im Tunnel können sich Fahrgäste derselben Fahrt per iPhone und Android helfen. Aktiviere die Hilfe, solange du noch Netz hast.',
+    ],
+  'Quand tu recherches une mise à jour, tu vois la vérification en cours et son résultat.': [
+    'Als je naar updates zoekt, zie je de voortgang en het resultaat.',
+    'Bei der Suche nach Updates siehst du den Fortschritt und das Ergebnis.',
+  ],
+  'Le point bleu reste visible à l’arrêt. Si le signal faiblit, la carte te le dit.': [
+    'De blauwe stip blijft zichtbaar als je stilstaat. De kaart laat je weten wanneer het signaal zwakker wordt.',
+    'Der blaue Punkt bleibt auch im Stehen sichtbar. Die Karte zeigt dir, wenn das Signal schwächer wird.',
+  ],
+  'Vérification en cours…': ['Bezig met controleren…', 'Prüfung läuft…'],
+  'Préciser ma position': ['Mijn locatie verfijnen', 'Standort präzisieren'],
+  'Ta position est hors de la zone desservie.': [
+    'Je bent buiten het bediende gebied.',
+    'Du bist außerhalb des bedienten Gebiets.',
+  ],
+  'Position introuvable pour le moment': [
+    'Locatie momenteel niet beschikbaar',
+    'Standort momentan nicht verfügbar',
+  ],
   'Choisir le départ': ['Vertrekpunt kiezen', 'Start auswählen'],
   'Choisir la destination': ['Bestemming kiezen', 'Ziel auswählen'],
   'Chercher un arrêt': ['Een halte zoeken', 'Haltestelle suchen'],

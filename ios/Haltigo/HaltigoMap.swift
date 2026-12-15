@@ -182,7 +182,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         else { map.animate(to: position) }
     }
     private func updateLocation(now: Double, clock: Double) -> Geo? {
-        let fix = store.position == nil ? nil : store.gps.reading
+        let fix = store.mapReading
         rider.update(fix, now: now, clock: clock, animate: timer != nil)
         guard let point = rider.sample(clock), let fix else {
             if dot?.map != nil { dot?.map = nil; accuracy?.map = nil }
@@ -190,7 +190,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         }
         if dot == nil {
             let point = GMSMarker()
-            point.icon = icon(" ", color: "#1369f3", dot: 17)
+            point.icon = icon(" ", color: "#1369f3", dot: 20)
             point.groundAnchor = CGPoint(x: 0.5, y: 0.5)
             point.zIndex = 800
             point.isTappable = false
@@ -207,7 +207,10 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             dot.position = point.coordinate
             accuracy?.position = point.coordinate
         }
-        if accuracy?.radius != fix.accuracy { accuracy?.radius = fix.accuracy }
+        let radius = max(1, fix.accuracy)
+        if accuracy?.radius != radius { accuracy?.radius = radius }
+        let opacity: Float = store.locationStatus == .ready ? 1 : 0.6
+        if dot?.opacity != opacity { dot?.opacity = opacity }
         if dot?.map == nil { dot?.map = map; accuracy?.map = map }
         return point
     }
@@ -355,7 +358,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         let riderPoint = updateLocation(now: now, clock: time)
         var moving = rider.moving(time)
         if store.focus == .rider || store.focus == .pedestrian {
-            target = riderPoint
+            target = store.focus == .pedestrian && store.position == nil ? nil : riderPoint
             if store.headingUp { heading = store.gps.direction(Int(now)) }
             if store.focus == .pedestrian, let walk = store.walking {
                 heading = store.direction ?? walk.course.heading(walk.offset, span: 8)
@@ -460,6 +463,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
 
     func mapView(_ mapView: GMSMapView, willMove gesture: Bool) {
         if gesture {
+            store.stopLocating()
             interaction = true
             previousTarget = mapView.camera.target
             gestureZoom = mapView.camera.zoom
@@ -475,6 +479,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         if hadGesture {
             if let previousTarget, abs(gestureZoom - position.zoom) < 0.08,
                Geo(previousTarget).distance(Geo(position.target)) > 2 {
+                if store.focus == .rider { store.compass = false }
                 store.focus = .free
             }
             self.previousTarget = nil

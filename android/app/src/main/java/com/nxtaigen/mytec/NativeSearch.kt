@@ -480,12 +480,33 @@ internal fun AlertsSheet(model: NativeDashboard) {
 }
 
 @Composable
-internal fun ApplyFilters(model: NativeDashboard, modifier: Modifier = Modifier) {
-    Primary(tr("Appliquer"), modifier = modifier, enabled = !model.busy, onClick = model::back)
+internal fun ApplyFilters(
+    model: NativeDashboard,
+    modifier: Modifier = Modifier,
+    inHeader: Boolean = false,
+) {
+    val enabled = model.pendingMetro == null && !model.busy
+    if (inHeader) {
+        FilledIconButton(
+            onClick = model::back,
+            modifier = modifier.size(48.dp),
+            enabled = enabled,
+            colors =
+                IconButtonDefaults.filledIconButtonColors(containerColor = Sun, contentColor = Ink),
+        ) {
+            Icon(Icons.Default.Check, tr("Appliquer"))
+        }
+    } else
+        Primary(
+            tr("Appliquer"),
+            modifier = modifier,
+            enabled = enabled,
+            onClick = model::back,
+        )
 }
 
 @Composable
-internal fun FiltersSheet(model: NativeDashboard, dockApply: Boolean) {
+internal fun FiltersSheet(model: NativeDashboard) {
     val f = model.filter
     Row(
         Modifier.fillMaxWidth(),
@@ -493,8 +514,12 @@ internal fun FiltersSheet(model: NativeDashboard, dockApply: Boolean) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Section(tr("Réseau"))
-        if (f != MapFilter())
-            TextButton(onClick = { model.chooseFilter(MapFilter()) }) { Text(tr("Tout afficher")) }
+        TextButton(
+            enabled = f != MapFilter() || model.pendingMetro != null,
+            onClick = { model.chooseFilter(MapFilter()) },
+        ) {
+            Text(tr("Tout afficher"))
+        }
     }
     val networks = listOf("sncb", "tec", "stib", "delijn")
     ChoiceStrip(
@@ -503,16 +528,18 @@ internal fun FiltersSheet(model: NativeDashboard, dockApply: Boolean) {
         columns = 2,
         allowClear = true,
         icon = { key, selected ->
-            if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp))
-            else {
-                val dot =
-                    when (key) {
-                        "sncb" -> Color(0xff1166b1)
-                        "tec" -> Color(0xffd8352c)
-                        "stib" -> Color(0xff1984c0)
-                        else -> Color(0xffe6ad04)
-                    }
-                Box(Modifier.size(13.dp).clip(CircleShape).background(dot))
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp))
+                else {
+                    val dot =
+                        when (key) {
+                            "sncb" -> Color(0xff1166b1)
+                            "tec" -> Color(0xffd8352c)
+                            "stib" -> Color(0xff1984c0)
+                            else -> Color(0xffe6ad04)
+                        }
+                    Box(Modifier.size(13.dp).clip(CircleShape).background(dot))
+                }
             }
         },
     ) {
@@ -541,8 +568,8 @@ internal fun FiltersSheet(model: NativeDashboard, dockApply: Boolean) {
     ) {
         Section(tr("Métro léger de Charleroi"))
         ChoiceStrip(
-            listOf("M2", "M3", "M4").map { it to it },
-            f.line?.name,
+            charleroiLines.map { it to it },
+            model.pendingMetro ?: f.line?.name,
             allowClear = true,
             icon = { line, selected ->
                 val color =
@@ -551,19 +578,24 @@ internal fun FiltersSheet(model: NativeDashboard, dockApply: Boolean) {
                         "M3" -> Color(0xffffa320)
                         else -> Color(0xff1762de)
                     }
-                if (selected) Icon(Icons.Default.Check, null, Modifier.size(18.dp))
-                else Box(Modifier.size(12.dp).clip(CircleShape).background(color))
+                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                    if (selected) Icon(Icons.Default.Check, null, Modifier.size(18.dp))
+                    else Box(Modifier.size(12.dp).clip(CircleShape).background(color))
+                }
             },
         ) { name ->
-            if (f.line?.name != name) model.pickMetro(name)
-            else model.chooseFilter(f.copy(line = null))
+            model.pickMetro(name)
         }
     }
     ListRow(
-        f.line?.name ?: tr("Choisir une ligne"),
-        f.line?.title,
+        tr("Choisir une ligne"),
+        when {
+            model.metroFailed -> tr("Recherche indisponible")
+            f.line == null -> tr("Toutes les lignes")
+            f.line.operator == "tec" && f.line.mode == "metro" -> f.label()
+            else -> f.line.title
+        },
         R.drawable.ht_list_filter,
         onClick = { model.choose(Pick.LINE) },
     )
-    if (!dockApply) ApplyFilters(model)
 }

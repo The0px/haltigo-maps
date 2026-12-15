@@ -115,7 +115,7 @@ extension Dashboard {
     func fromGPS() {
         useLocation = true
         origin = nil
-        gps.request()
+        gps.request(preciseIfNeeded: true)
         if page == .search { back() }
         if page != .planner { show(.planner, .large) }
     }
@@ -189,7 +189,7 @@ extension Dashboard {
     }
     func plan() {
         guard let from = resolvedOrigin, let destination else {
-            problem = useLocation && position == nil ? "Recherche du signal GPS…" : "Choisis le départ et l’arrivée."
+            problem = useLocation && position == nil ? locationStatus.message : "Choisis le départ et l’arrivée."
             return
         }
         var q = TransitQuery("plan", language, filter)

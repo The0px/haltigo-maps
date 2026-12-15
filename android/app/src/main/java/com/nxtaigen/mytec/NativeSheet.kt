@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -42,7 +41,7 @@ internal fun MapScreen(model: NativeDashboard) {
     BoxWithConstraints(
         Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)),
     ) {
-        val wide = maxWidth >= 740.dp || (maxHeight < 530.dp && maxWidth >= 590.dp)
+        val wide = maxWidth >= 640.dp || (maxHeight < 530.dp && maxWidth >= 590.dp)
         val column = if (wide) (maxWidth * 0.43f).coerceIn(318.dp, 452.dp) else maxWidth
         val available = (maxHeight - top - feet).coerceAtLeast(0.dp)
         val expanded = model.sheet == Sheet.FULL || keyboard > 0.dp
@@ -74,7 +73,10 @@ internal fun MapScreen(model: NativeDashboard) {
             )
         val depth = if (wide || keyboard > 0.dp) available else minOf(available, currentHeight)
         val compactHeader = available < 250.dp
-        val dockApply = open == Page.FILTERS && height - menuHeight >= 325.dp && !compact
+        // A full-width confirmation row can cover the line picker on a folded
+        // display or at a large text size. Keep it reachable in the toolbar.
+        val headerApply =
+            open == Page.FILTERS && height - menuHeight < 625.dp + 160.dp * (textScale - 1f)
         // The GL map keeps its size when opening a sheet or the keyboard.
         // Its geographic anchor only moves after the target changes.
         val insetBottom =
@@ -136,7 +138,8 @@ internal fun MapScreen(model: NativeDashboard) {
                     !wide && !compactHeader && keyboard == 0.dp && (tab == null || tab == Page.HOME)
                 )
                     SheetHandle(model)
-                if (!inlineSearch) SheetHeader(model, compact && !wide || compactHeader)
+                if (!inlineSearch)
+                    SheetHeader(model, compact && !wide || compactHeader, headerApply)
                 if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 model.problem
                     ?.takeUnless { compact && !wide || inlineSearch }
@@ -180,7 +183,8 @@ internal fun MapScreen(model: NativeDashboard) {
                                                 bottom = 20.dp,
                                                 top = 6.dp,
                                             ),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(if (headerApply) 6.dp else 10.dp),
                                     ) {
                                         when (open) {
                                             Page.PLANNER -> PlannerSheet(model)
@@ -188,7 +192,7 @@ internal fun MapScreen(model: NativeDashboard) {
                                             Page.ROUTE -> RouteSheet(model)
                                             Page.WALK -> WalkSheet(model)
                                             Page.FAVORITES -> FavoritesSheet(model)
-                                            Page.FILTERS -> FiltersSheet(model, dockApply)
+                                            Page.FILTERS -> FiltersSheet(model)
                                             Page.SETTINGS -> SettingsSheet(model)
                                             Page.ALERTS -> AlertsSheet(model)
                                             else -> Unit
@@ -198,9 +202,10 @@ internal fun MapScreen(model: NativeDashboard) {
                         }
                     }
                 }
-                if (dockApply)
+                if (open == Page.FILTERS && !headerApply)
                     ApplyFilters(model, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                if (tab != null) MainNavigation(model, tab, column.value / textScale < 297)
+                if (tab != null)
+                    PassengerDock(model, tab, column.value / textScale < 315, menuHeight)
             }
         }
         VehicleChooser(model)
@@ -358,73 +363,6 @@ private fun TopBar(model: NativeDashboard, modifier: Modifier) {
 }
 
 @Composable
-private fun MainNavigation(model: NativeDashboard, selected: Page, narrow: Boolean) {
-    val palette = MaterialTheme.colorScheme
-    val entries =
-        listOf(
-            Triple(Page.HOME, R.drawable.ht_map, tr("Carte")),
-            Triple(
-                Page.SEARCH,
-                R.drawable.ht_clock_3,
-                if (model.language == "nl") tr("Départs") else tr("Horaires"),
-            ),
-            Triple(Page.FAVORITES, R.drawable.ht_star, tr("Favoris")),
-            Triple(
-                Page.FILTERS,
-                R.drawable.ht_sliders_horizontal,
-                when {
-                    narrow -> tr("Filtres")
-                    model.language == "de" -> tr("Transport")
-                    else -> tr("Transports")
-                },
-            ),
-        )
-    NavigationBar(
-        containerColor = palette.surfaceContainerLow,
-        tonalElevation = 0.dp,
-        windowInsets = WindowInsets(0, 0, 0, 0),
-    ) {
-        for ((key, icon, title) in entries) {
-            val current = selected == key
-            NavigationBarItem(
-                selected = current,
-                onClick = { model.openTab(key) },
-                icon = {
-                    BadgedBox(
-                        badge = { if (key == Page.FILTERS && model.filter != MapFilter()) Badge() },
-                    ) {
-                        Symbol(icon, size = 23)
-                    }
-                },
-                label = {
-                    Text(
-                        title,
-                        maxLines = 1,
-                        style = MaterialTheme.typography.labelMedium,
-                        textAlign = TextAlign.Center,
-                        fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
-                        autoSize =
-                            androidx.compose.foundation.text.TextAutoSize.StepBased(
-                                minFontSize = 8.sp,
-                                maxFontSize = if (narrow) 12.sp else 13.sp,
-                                stepSize = 0.5.sp,
-                            ),
-                    )
-                },
-                colors =
-                    NavigationBarItemDefaults.colors(
-                        indicatorColor = Sun,
-                        selectedIconColor = Ink,
-                        selectedTextColor = palette.onSurface,
-                        unselectedIconColor = palette.onSurfaceVariant,
-                        unselectedTextColor = palette.onSurfaceVariant,
-                    ),
-            )
-        }
-    }
-}
-
-@Composable
 private fun MapDock(model: NativeDashboard, modifier: Modifier, tall: Boolean) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (tall) {
@@ -551,7 +489,7 @@ private fun SheetHandle(model: NativeDashboard) {
 }
 
 @Composable
-private fun SheetHeader(model: NativeDashboard, compact: Boolean) {
+private fun SheetHeader(model: NativeDashboard, compact: Boolean, headerApply: Boolean) {
     val page = model.page
     if (page == Page.HOME) return
     val title =
@@ -589,9 +527,15 @@ private fun SheetHeader(model: NativeDashboard, compact: Boolean) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour"))
         }
         Column(
-            Modifier.weight(1f).clickable {
-                model.sheet = if (model.sheet == Sheet.FULL) Sheet.PARTIAL else Sheet.FULL
-            },
+            Modifier.weight(1f)
+                .then(
+                    if (model.mainTab != null || page == Page.FILTERS) Modifier
+                    else
+                        Modifier.clickable {
+                            model.sheet =
+                                if (model.sheet == Sheet.FULL) Sheet.PARTIAL else Sheet.FULL
+                        },
+                ),
         ) {
             Text(
                 title,
@@ -635,7 +579,8 @@ private fun SheetHeader(model: NativeDashboard, compact: Boolean) {
             }
             model.selectedStop?.let { StarButton(model, it) }
         }
-        if (compact)
+        if (headerApply) ApplyFilters(model, inHeader = true)
+        else if (compact)
             IconButton(onClick = { model.sheet = Sheet.PARTIAL }) {
                 Icon(Icons.Default.KeyboardArrowUp, tr("Agrandir"))
             }
@@ -708,7 +653,10 @@ internal fun HomeSheet(model: NativeDashboard) {
         if (places.isEmpty())
             item("none", "status") {
                 if (model.loadingArea) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else Caption(if (model.offline) tr("Hors connexion") else tr("Aucun arrêt à proximité"))
+                else
+                    Caption(
+                        if (model.offline) tr("Hors connexion") else tr("Aucun arrêt à proximité"),
+                    )
             }
         itemsIndexed(places, key = { _, p -> p.id }, contentType = { _, _ -> "station" }) {
             index,

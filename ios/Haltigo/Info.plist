@@ -30,6 +30,13 @@
 	<string>$(GOOGLE_MAPS_IOS_KEY)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Pendant un trajet avec l’aide entre voyageurs, les téléphones proches peuvent échanger la progression entre les arrêts, même sans Internet.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>Navigation</key>
+		<string>Avec ta position précise, Haltigo peut trouver ton arrêt et te guider à pied.</string>
+	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ta position sert à afficher les arrêts proches et à te guider pendant le trajet choisi.</string>
 	<key>NSMotionUsageDescription</key>
@@ -44,6 +51,8 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>bluetooth-central</string>
+		<string>bluetooth-peripheral</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

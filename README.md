@@ -65,7 +65,11 @@ Dans Dokploy, l’application **haltigo-maps** conserve le service Docker Compos
 
 ## Installer les applications mobiles
 
-L’application Android utilise Kotlin, Jetpack Compose et Material 3. L’application iPhone et iPad utilise SwiftUI et Liquid Glass à partir d’iOS 26. Les deux utilisent les cartes vectorielles des SDK natifs Google Maps, les mêmes données de transport et les mêmes modèles articulés. Sur iPhone, l’installation passe pour l’instant par [Xcode](ios/README.md). Il n’y a pas de version App Store.
+L’application Android utilise Kotlin, Jetpack Compose et Material 3. L’application iPhone et iPad utilise SwiftUI et Liquid Glass à partir d’iOS 26. Les deux utilisent les cartes vectorielles des SDK natifs Google Maps, les mêmes données de transport et les mêmes modèles articulés. Sur iPhone, l’installation passe par TestFlight sur invitation privée ou par [Xcode](ios/README.md).
+
+Sur les deux applications, touche **Carte**, **Horaires**, **Favoris** ou **Transports** dans la barre flottante. Tu peux aussi glisser le doigt sur la barre et le relâcher sur ton choix. À Charleroi, ouvre **Transports**, choisis **M2**, **M3** ou **M4**, puis valide. Sur les écrans larges, la coche en haut du panneau sert à appliquer le choix.
+
+Sur iPhone, touche la cible de la carte pour te retrouver. Si la localisation a été refusée, **Ouvrir les réglages** permet de revoir ton choix. Avec une localisation approximative, tu peux explorer le quartier. Avec une position précise et récente, tu peux aussi partir de **Ma position**.
 
 ### Suivre un véhicule
 
@@ -77,7 +81,9 @@ Pour être guidé à bord, vérifie **Départ** et **Descendre à**, puis touche
 
 Sur Android et iPhone, ouvre **Paramètres → Aide entre voyageurs → Participer au prochain trajet**. Tu peux aussi activer **Partager pour ce trajet** une fois à bord. Par défaut, le partage est désactivé. Le choix vaut pour une seule course. Tu peux l’arrêter à tout moment. Il s’arrête automatiquement à la fin de la course. Chaque téléphone communique son avancement approximatif entre deux arrêts. Le service vérifie que les informations correspondent à la même course et ignore les indications trop anciennes. Quand tu retrouves un signal fiable, ta propre position reprend la priorité.
 
-Sur Android, si tu autorises les appareils à proximité et que ton téléphone le permet, une liaison Bluetooth peut prendre le relais après une première connexion au serveur. Le nombre de participants détectés à proximité inclut les voyageurs d’autres courses. Seuls les messages correspondant à ta course aident le suivi. L’affichage dépend de la portée radio et des autorisations, et ne mesure pas le nombre de passagers. Sur iPhone, l’entraide utilise le serveur.
+Pour utiliser l’entraide dans un tunnel, active-la sur les deux téléphones avant de perdre Internet. Ils doivent avoir rejoint la même course en ligne. Autorise le Bluetooth sur iPhone ou les appareils à proximité sur Android. Si la liaison fonctionne, une observation récente d’un autre participant peut aider le suivi. Quand aucun téléphone ne reçoit d’information fiable, la position reste estimée. Le système peut suspendre la détection, en particulier écran verrouillé.
+
+Le nombre de participants à proximité est approximatif. Il peut inclure des utilisateurs de Haltigo dans d’autres véhicules. Seules les indications récentes de la même course sont utilisables pour le suivi.
 
 ### Retrouver la version iOS
 
@@ -216,7 +222,7 @@ La position de l’appareil est prioritaire à l’écran. Si elle est trop anci
 
 Quand le GPS ou la position de la rame manquent, **Capteurs · estimé** indique une progression probable depuis le dernier repère. Haltigo Maps combine les mouvements du téléphone, la dernière vitesse plausible, les temps de parcours et le tracé des rails. Le gyroscope aide à écarter les gestes brusques. L’estimation reste avant le prochain quai jusqu’à une pause détectée à proximité ou un nouveau relevé. Elle expire après trois minutes sans repère. Un déplacement du téléphone, des voies très lisses ou un arrêt dans le tunnel peuvent fausser le résultat. Cette estimation seule ne confirme jamais ta descente et ne déclenche aucune alerte locale. Vérifie le nom de la station à bord.
 
-Si les capteurs sont absents, refusés ou suspendus, le suivi s’appuie sur les sources disponibles. Haltigo Maps ne scanne pas les appareils Bluetooth et ne tente pas de déduire une position de la couverture 5G.
+Si les capteurs sont absents, refusés ou suspendus, le suivi s’appuie sur les sources disponibles. La recherche Bluetooth est limitée au service d’entraide de Haltigo pendant le trajet choisi. La couverture 5G ne donne pas la position du véhicule.
 
 L’option **Écran verrouillé** confie les alertes au serveur via [Web Push](https://developer.mozilla.org/en-US/docs/Web/API/Push_API). Il suit la course LETEC, puis utilise les horaires corrigés et le dernier retard connu si la rame cesse d’émettre. Dans ce cas, le message précise **Estimé** ou **Arrivée estimée**. Un arrêt manqué peut être annoncé comme dépassé. La voix, les capteurs et le GPS dépendent de la page visible. Sans l’option à distance, seules les positions GPS ou TEC confirmées déclenchent des alertes locales. En tunnel ou en l’absence de réseau, vérifie les indications à bord.
 

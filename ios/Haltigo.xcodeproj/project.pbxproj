@@ -14,13 +14,16 @@
 		1828BA7EBB8DA4616B880C84 /* Resources.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10D9ED96FFC773D9CD3EB91 /* Resources.xcassets */; };
 		1A3F8CAED2D808C842572715 /* HaltigoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1794772B59AD5F5155A414BD /* HaltigoTests.swift */; };
 		214AC0896AE4C63D8ECD5803 /* fleet.json in Resources */ = {isa = PBXBuildFile; fileRef = E339749CE9AD06AA142EC628 /* fleet.json */; };
+		27188ACEBB2949078126920C /* SettingsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F493C936896BCBA40BE11B /* SettingsPanel.swift */; };
 		30DF58F175CAFCC9922F3FD8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */; };
 		3C25B92EBA7FC004D50E5798 /* LiveGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD541C7454F4C6E85C3C1CAF /* LiveGuide.swift */; };
 		4E1694AF9FC787C3D169BEB5 /* Fleet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7425C66DB1F261C3213F776A /* Fleet.swift */; };
 		513744F2DB3A6672F5AB8B49 /* Itineraries.swift in Sources */ = {isa = PBXBuildFile; fileRef = D79B32EB7EA3C2A0D4E4B63B /* Itineraries.swift */; };
+		530DE3CE144C6F6DF0D95096 /* RideRadio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EA3FE133B8A7A26DC70E8F3 /* RideRadio.swift */; };
 		69EAB79BBD4BD81D8A8C6362 /* PassengerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64BBC3EBBC48683A228E5AA6 /* PassengerTests.swift */; };
 		6FAD893996563737C866BACB /* LocationFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A4A04C91133E6BB81C6CEE /* LocationFeed.swift */; };
 		7C33B674ADB0E6B6ED053AF9 /* tunnel.json in Resources */ = {isa = PBXBuildFile; fileRef = A61554BB87ABB77F38CBC218 /* tunnel.json */; };
+		808DE2A724D2D3654908A0DA /* TransitSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB18A36022523F262D7208D8 /* TransitSelection.swift */; };
 		8656529175DCB852CFC2E9FB /* phrases.json in Resources */ = {isa = PBXBuildFile; fileRef = 95DEF7188AA1EDDEF04F86E4 /* phrases.json */; };
 		90A42A6792424D04E169C073 /* LiveAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33DC2A82FAEC909D52ED947E /* LiveAttributes.swift */; };
 		9158C23E129A4244EA3B51AA /* fleet.bin in Resources */ = {isa = PBXBuildFile; fileRef = BB7DEAE1BD52AB4809676D35 /* fleet.bin */; };
@@ -31,9 +34,12 @@
 		9E646ABBFD8167576D3AF8B4 /* maps.json in Resources */ = {isa = PBXBuildFile; fileRef = 5A17BF57FDE7048412502D02 /* maps.json */; };
 		A7E3CCFFDEDDF669F84302CC /* directions.json in Resources */ = {isa = PBXBuildFile; fileRef = C3495FAFF9255513978081EB /* directions.json */; };
 		B6F5CA563FD17C21E6E6E91D /* night.json in Resources */ = {isa = PBXBuildFile; fileRef = 877D598483A9C2083C8256D8 /* night.json */; };
+		C0A24BAC107DEC4D5EA0502E /* LocationMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F72C36A65FFE7D1BD2E1844B /* LocationMessage.swift */; };
 		C13C58B0CEE723AC287C569F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0E5E9FAE2F4A5F961198AE73 /* InfoPlist.strings */; };
+		C86F41F5979B8AB46DE2C153 /* TransitDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9C285F8FE1C3A14EDDBEF16 /* TransitDock.swift */; };
 		CE1DB027CC1B64A20A23B589 /* JourneyLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 065C1A619A796AF10D69FA20 /* JourneyLive.swift */; };
 		CFC58FF1BACB6CE97F37EE2E /* JourneyLive.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C5BE4DF4C81D4FFC65BFDA7F /* JourneyLive.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D55B939AB5C392046142CCCE /* PassengerRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 869997033DE1D1ACEB79FFA2 /* PassengerRelay.swift */; };
 		D75E5F22184A4C42561AE384 /* cities.json in Resources */ = {isa = PBXBuildFile; fileRef = 93EC82904506830F5C3C3F74 /* cities.json */; };
 		DF6CAB9D25BE987606D6845E /* HaltigoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A531C1644E25685B61E0886E /* HaltigoApp.swift */; };
 		DFDF74B026D76D08C54E5AD4 /* GoogleMaps in Frameworks */ = {isa = PBXBuildFile; productRef = 2223F01F58D2149B0BE1F5A9 /* GoogleMaps */; };
@@ -93,12 +99,14 @@
 		2E7BBFA97DAF061D9E187521 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2FEC2701ADDF574D5EB519F0 /* RideProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideProgress.swift; sourceTree = "<group>"; };
 		33DC2A82FAEC909D52ED947E /* LiveAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAttributes.swift; sourceTree = "<group>"; };
+		3EA3FE133B8A7A26DC70E8F3 /* RideRadio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideRadio.swift; sourceTree = "<group>"; };
 		5A17BF57FDE7048412502D02 /* maps.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = maps.json; sourceTree = "<group>"; };
 		64BBC3EBBC48683A228E5AA6 /* PassengerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassengerTests.swift; sourceTree = "<group>"; };
 		7425C66DB1F261C3213F776A /* Fleet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fleet.swift; sourceTree = "<group>"; };
 		751737A6CA142571910D7929 /* HaltigoMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaltigoMap.swift; sourceTree = "<group>"; };
 		7D468FE98F51A6FADE609CB5 /* guide.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = guide.json; sourceTree = "<group>"; };
 		8500C2FE6ED3BDE160D074BA /* Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Planner.swift; sourceTree = "<group>"; };
+		869997033DE1D1ACEB79FFA2 /* PassengerRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassengerRelay.swift; sourceTree = "<group>"; };
 		877D598483A9C2083C8256D8 /* night.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = night.json; sourceTree = "<group>"; };
 		8FFAE03BBAB490B215581817 /* HaltigoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HaltigoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		93EC82904506830F5C3C3F74 /* cities.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = cities.json; sourceTree = "<group>"; };
@@ -109,22 +117,26 @@
 		A61554BB87ABB77F38CBC218 /* tunnel.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = tunnel.json; sourceTree = "<group>"; };
 		A97C6334E6686EE069B89977 /* WalkingLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkingLinks.swift; sourceTree = "<group>"; };
 		AFA5A5C9F59912293FAEC1B4 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		BB18A36022523F262D7208D8 /* TransitSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitSelection.swift; sourceTree = "<group>"; };
 		BB7DEAE1BD52AB4809676D35 /* fleet.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = fleet.bin; sourceTree = "<group>"; };
 		C22FE63E824B8F6BC694055B /* Network.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Network.swift; sourceTree = "<group>"; };
 		C31E7A8404454693B00AF099 /* Haltigo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Haltigo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C3495FAFF9255513978081EB /* directions.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = directions.json; sourceTree = "<group>"; };
 		C5BE4DF4C81D4FFC65BFDA7F /* JourneyLive.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = JourneyLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C600B6D2B92A7527E3E86934 /* HaltigoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HaltigoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C9C285F8FE1C3A14EDDBEF16 /* TransitDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitDock.swift; sourceTree = "<group>"; };
 		CD6C4EE757F6DA523E7D6CAC /* Panel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panel.swift; sourceTree = "<group>"; };
 		D79B32EB7EA3C2A0D4E4B63B /* Itineraries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Itineraries.swift; sourceTree = "<group>"; };
+		D9F493C936896BCBA40BE11B /* SettingsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPanel.swift; sourceTree = "<group>"; };
 		DD541C7454F4C6E85C3C1CAF /* LiveGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGuide.swift; sourceTree = "<group>"; };
 		E339749CE9AD06AA142EC628 /* fleet.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = fleet.json; sourceTree = "<group>"; };
 		E4B57E0B8CA11C066AE5BE65 /* Geometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geometry.swift; sourceTree = "<group>"; };
 		E5A0DC9BF508F2380B255BAD /* Welcome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Welcome.swift; sourceTree = "<group>"; };
 		F1A4A04C91133E6BB81C6CEE /* LocationFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationFeed.swift; sourceTree = "<group>"; };
+		F72C36A65FFE7D1BD2E1844B /* LocationMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationMessage.swift; sourceTree = "<group>"; };
 		FAE4C483EA81BC792D7ED7AF /* nl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = nl; path = nl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		"TEMP_351D6A3F-C35E-4A80-A359-8649E9429C09" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
-		"TEMP_3672AC84-2FCF-41D6-B428-C3BB20ACEE92" /* Maps.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Maps.xcconfig; sourceTree = "<group>"; };
+		"TEMP_01D0D611-9062-4E00-9B57-4F0870364591" /* Maps.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Maps.xcconfig; sourceTree = "<group>"; };
+		"TEMP_34EC91E4-6EEA-4515-9738-BB20E267DD2A" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -168,13 +180,19 @@
 				D79B32EB7EA3C2A0D4E4B63B /* Itineraries.swift */,
 				DD541C7454F4C6E85C3C1CAF /* LiveGuide.swift */,
 				F1A4A04C91133E6BB81C6CEE /* LocationFeed.swift */,
+				F72C36A65FFE7D1BD2E1844B /* LocationMessage.swift */,
 				9CBF504223D61487AD4C9699 /* Navigation.swift */,
 				C22FE63E824B8F6BC694055B /* Network.swift */,
 				CD6C4EE757F6DA523E7D6CAC /* Panel.swift */,
+				869997033DE1D1ACEB79FFA2 /* PassengerRelay.swift */,
 				8500C2FE6ED3BDE160D074BA /* Planner.swift */,
 				1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */,
 				2FEC2701ADDF574D5EB519F0 /* RideProgress.swift */,
+				3EA3FE133B8A7A26DC70E8F3 /* RideRadio.swift */,
+				D9F493C936896BCBA40BE11B /* SettingsPanel.swift */,
 				248DF39DB19E4E702FDE7099 /* Transit.swift */,
+				C9C285F8FE1C3A14EDDBEF16 /* TransitDock.swift */,
+				BB18A36022523F262D7208D8 /* TransitSelection.swift */,
 				A97C6334E6686EE069B89977 /* WalkingLinks.swift */,
 				E5A0DC9BF508F2380B255BAD /* Welcome.swift */,
 				0E5E9FAE2F4A5F961198AE73 /* InfoPlist.strings */,
@@ -239,11 +257,11 @@
 			path = Common;
 			sourceTree = "<group>";
 		};
-		"TEMP_4FAD1DC2-BF6A-4784-B2A0-D698A9C8EE62" /* ios */ = {
+		"TEMP_ED88AAE1-84E7-4990-AD0D-39F58DEAC341" /* ios */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_351D6A3F-C35E-4A80-A359-8649E9429C09" /* Signing.xcconfig */,
-				"TEMP_3672AC84-2FCF-41D6-B428-C3BB20ACEE92" /* Maps.xcconfig */,
+				"TEMP_34EC91E4-6EEA-4515-9738-BB20E267DD2A" /* Signing.xcconfig */,
+				"TEMP_01D0D611-9062-4E00-9B57-4F0870364591" /* Maps.xcconfig */,
 			);
 			path = ios;
 			sourceTree = "<group>";
@@ -421,12 +439,18 @@
 				9B75C7B5935D03530F5DB434 /* LiveAttributes.swift in Sources */,
 				3C25B92EBA7FC004D50E5798 /* LiveGuide.swift in Sources */,
 				6FAD893996563737C866BACB /* LocationFeed.swift in Sources */,
+				C0A24BAC107DEC4D5EA0502E /* LocationMessage.swift in Sources */,
 				0E9A5393CDD238EB6F1A2DA1 /* Navigation.swift in Sources */,
 				E830C40E92B5ED59B5C7F48D /* Network.swift in Sources */,
 				12BDD7FAC68551A02645B020 /* Panel.swift in Sources */,
+				D55B939AB5C392046142CCCE /* PassengerRelay.swift in Sources */,
 				0044DE53F2608A52F2973BB5 /* Planner.swift in Sources */,
 				E4E376043AD75B6C20BED8EC /* RideProgress.swift in Sources */,
+				530DE3CE144C6F6DF0D95096 /* RideRadio.swift in Sources */,
+				27188ACEBB2949078126920C /* SettingsPanel.swift in Sources */,
 				FCC2A30143A9CDC4385E5EFA /* Transit.swift in Sources */,
+				C86F41F5979B8AB46DE2C153 /* TransitDock.swift in Sources */,
+				808DE2A724D2D3654908A0DA /* TransitSelection.swift in Sources */,
 				095AEAF6B82C551195886691 /* WalkingLinks.swift in Sources */,
 				98858C56DA3FC7F2B7D0F863 /* Welcome.swift in Sources */,
 			);
@@ -485,7 +509,7 @@
 /* Begin XCBuildConfiguration section */
 		085452F015583EFD3CB500AC /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_351D6A3F-C35E-4A80-A359-8649E9429C09" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_34EC91E4-6EEA-4515-9738-BB20E267DD2A" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -600,7 +624,7 @@
 		};
 		428550AAFAA8B5FDA03FE1C8 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_3672AC84-2FCF-41D6-B428-C3BB20ACEE92" /* Maps.xcconfig */;
+			baseConfigurationReference = "TEMP_01D0D611-9062-4E00-9B57-4F0870364591" /* Maps.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -636,7 +660,7 @@
 		};
 		8FCB201AD71254DE4FA12232 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_351D6A3F-C35E-4A80-A359-8649E9429C09" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_34EC91E4-6EEA-4515-9738-BB20E267DD2A" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -707,7 +731,7 @@
 		};
 		B396FF5746E4159529E04EAA /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_3672AC84-2FCF-41D6-B428-C3BB20ACEE92" /* Maps.xcconfig */;
+			baseConfigurationReference = "TEMP_01D0D611-9062-4E00-9B57-4F0870364591" /* Maps.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;

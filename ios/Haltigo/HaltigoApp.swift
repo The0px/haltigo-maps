@@ -21,7 +21,9 @@ struct HaltigoApp: App {
             .environment(store)
             .environment(\.locale, store.language.locale)
             .environment(\.timeZone, brusselsTime)
-            .onChange(of: phase, initial: true) { _, value in store.setVisible(value == .active) }
+            .onChange(of: phase, initial: true) { _, value in
+                if value != .inactive { store.setVisible(value == .active) }
+            }
             .task(id: phase) {
                 while !Task.isCancelled {
                     if phase == .active || store.active { store.pulse() }
@@ -35,6 +37,9 @@ struct HaltigoApp: App {
 extension Color {
     static let sunflower = Color(red: 1, green: 0.81, blue: 0.16)
     static let nightInk = Color(red: 0.06, green: 0.09, blue: 0.15)
+    static let onTime = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .systemMint : UIColor(red: 0.01, green: 0.38, blue: 0.22, alpha: 1)
+    })
 }
 
 struct Brand: View {
@@ -58,7 +63,7 @@ struct ActionButton: View {
                 .font(.headline).frame(maxWidth: .infinity, minHeight: 33)
                 .foregroundStyle(Color.nightInk)
         }
-        .buttonStyle(.borderedProminent).tint(.sunflower).buttonBorderShape(.roundedRectangle(radius: 18))
+        .buttonStyle(.glassProminent).tint(.sunflower).buttonBorderShape(.capsule).controlSize(.large)
         .disabled(!enabled).opacity(enabled ? 1 : 0.55)
     }
 }
@@ -68,7 +73,8 @@ private struct MapHome: View {
     @Environment(Dashboard.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
-    private let peek = PresentationDetent.height(215)
+    @Environment(\.verticalSizeClass) private var vertical
+    private let peek = PresentationDetent.height(224)
     private var detent: Binding<PresentationDetent> {
         Binding(get: {
             switch store.level { case .small: peek; case .middle: .medium; case .large: .large }
@@ -76,13 +82,13 @@ private struct MapHome: View {
     }
     var body: some View {
         GeometryReader { geo in
-            let wide = geo.size.width >= 700 || geo.size.height < 425
-            let sidebar = min(420, geo.size.width * 0.48)
+            let wide = geo.size.width >= 640 || (geo.size.width >= 530 && (vertical == .compact || geo.size.height < 440))
+            let sidebar = min(420, max(302, geo.size.width * 0.47))
             // The system sizes a medium sheet from the window. Using the
             // safe content height alone hides the location control and the
             // map provider's attribution behind the floating sheet.
             let half = (geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom) * 0.5
-            let bottom = wide ? 0.0 : store.level == .small ? 223 : half + 14
+            let bottom = wide ? 0.0 : store.level == .small ? 233 : half + 14
             let guiding = (store.page == .vehicle && store.focus == .driver)
                 || store.page == .ride || (store.page == .walking && store.walkStarted)
             let padding = UIEdgeInsets(top: guiding ? 92 : wide ? 8 : 66, left: wide ? sidebar + 20 : 2, bottom: bottom, right: 0)
@@ -98,8 +104,15 @@ private struct MapHome: View {
                     } else if !wide { MapHeader() }
                     Spacer()
                     HStack(alignment: .bottom) {
-                        Spacer()
+                        if store.showLocationHelp && !guiding {
+                            LocationMessage(onMap: true)
+                                .frame(maxWidth: 315)
+                                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                                .padding(.leading, wide ? sidebar + 12 : 0).padding(.bottom, 30)
+                        }
+                        Spacer(minLength: 0)
                         MapTools(compact: geo.size.height - bottom < 340)
+                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -108,10 +121,10 @@ private struct MapHome: View {
                 .animation(reduced ? nil : .smooth(duration: 0.24), value: store.level)
                 if wide {
                     VStack(spacing: 8) {
-                        MapHeader()
-                        Panel(sidebar: true)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28))
-                            .clipShape(RoundedRectangle(cornerRadius: 28))
+                        if store.page != .search || geo.size.height >= 490 { MapHeader() }
+                        Panel(sidebar: true, compact: geo.size.height < 740)
+                            .clipShape(.rect(cornerRadius: 28))
+                            .glassEffect(.regular, in: .rect(cornerRadius: 28))
                     }
                     .frame(width: sidebar).padding(10)
                 }
@@ -147,17 +160,18 @@ private struct MapHeader: View {
                         }
                     }.lineLimit(1).minimumScaleFactor(0.7).padding(.leading, 7).padding(.trailing, 15).frame(minHeight: 50)
                 }.buttonStyle(.plain).glassEffect(.regular.interactive())
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 Spacer(minLength: 0)
                 Button { store.show(.alerts, .large) } label: {
                     Image(systemName: "bell").font(.title3).frame(width: 46, height: 46)
                         .overlay(alignment: .topTrailing) {
                             if !store.alerts.isEmpty { Circle().fill(.red).frame(width: 9, height: 9).padding(7) }
                         }
-                }.accessibilityLabel(lang.text("Perturbations"))
+                }.accessibilityLabel(lang.text("Perturbations")).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
                 Button { store.show(.settings, .large) } label: {
                     Image(systemName: "gearshape").font(.title3).frame(width: 46, height: 46)
-                }.accessibilityLabel(lang.text("Paramètres"))
+                }.accessibilityLabel(lang.text("Paramètres")).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
             }
         }
@@ -171,14 +185,16 @@ private struct MapTools: View {
         Button(action: action) {
             Image(systemName: symbol).font(.title3.weight(.semibold))
                 .foregroundStyle(active ? Color.accentColor : .primary).frame(width: 46, height: 46)
-        }.buttonStyle(.plain).accessibilityLabel(title).glassEffect(.regular.interactive(), in: .circle)
+        }.buttonStyle(.plain).accessibilityLabel(title)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .glassEffect(.regular.interactive(), in: .circle)
     }
     var body: some View {
         let lang = store.language
         GlassEffectContainer(spacing: 12) {
             VStack(spacing: 10) {
                 if store.page == .vehicle || store.page == .ride, store.trackedPosition != nil {
-                    tool(lang.text("Suivre sur la carte"), "scope", active: store.focus == .vehicle) { store.followVehicle() }
+                    tool(lang.text("Suivre sur la carte"), "binoculars.fill", active: store.focus == .vehicle) { store.followVehicle() }
                 } else if store.page == .walking, store.walkStarted, store.focus != .pedestrian {
                     tool(lang.text("Recentrer"), "scope") {
                         store.move(.point(store.position ?? store.center, max(17, store.zoom)), following: .pedestrian)
@@ -196,8 +212,9 @@ private struct MapTools: View {
                 } label: {
                     Text(store.preferences.pitch ? "2D" : "3D").font(.headline).frame(width: 46, height: 46)
                 }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
-                tool(lang.text("Ma position"), store.focus == .rider ? "location.fill" : "location",
+                tool(lang.text("Ma position"), store.focus == .rider ? "dot.scope" : "scope",
                      active: store.focus == .rider) { store.locate() }
+                    .accessibilityValue(lang.text(store.locationStatus.message))
             }
         }
     }
@@ -215,7 +232,7 @@ private struct GuidanceSign: View {
                     .frame(width: 42, height: 42).background(.blue, in: .circle)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(store.walkTarget?.name ?? lang.text("À pied")).font(.caption).foregroundStyle(.secondary)
-                    if !walk.fresh { Text(lang.text("Recherche du signal GPS…")) }
+                    if !walk.fresh { Text(lang.text(store.walkSignal)) }
                     else if let notice = store.notice { Text(notice) }
                     else if walk.walk.cues.indices.contains(walk.cue) {
                         let cue = walk.walk.cues[walk.cue]

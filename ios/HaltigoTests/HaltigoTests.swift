@@ -6,6 +6,75 @@ final class HaltigoTests: XCTestCase {
     let b = Geo(4.443, 50.405)
     let c = Geo(4.455, 50.408)
 
+    func testLocationQualityDoesNotAuthorizeGuidanceFromAnOldOrCoarseDot() {
+        func sample(_ accuracy: Double, time: Double = 1000, point: Geo? = nil) -> Reading {
+            Reading(point: point ?? a, time: time, accuracy: accuracy, speed: 0, bearing: -1)
+        }
+        let fixed = sample(0)
+        XCTAssertTrue(fixed.valid(1000))
+        XCTAssertEqual(LocationStatus.resolve(fixed, precise: true, now: 1000, failed: false), .ready)
+        XCTAssertFalse(fixed.valid(1016))
+        XCTAssertTrue(fixed.displayable(at: 1016))
+        XCTAssertEqual(LocationStatus.resolve(fixed, precise: true, now: 1016, failed: true), .lastKnown)
+        XCTAssertFalse(fixed.displayable(at: 1181))
+        XCTAssertEqual(LocationStatus.resolve(sample(3000), precise: false, now: 1000, failed: false), .approximate)
+        XCTAssertEqual(LocationStatus.resolve(fixed, precise: false, now: 1000, failed: false), .approximate)
+        XCTAssertEqual(LocationStatus.resolve(sample(65), precise: true, now: 1000, failed: false), .ready)
+        XCTAssertEqual(LocationStatus.resolve(sample(65), precise: true, now: 1000, failed: false,
+                                             maximum: WalkProgress.maximumAccuracy), .approximate)
+        XCTAssertEqual(LocationStatus.resolve(sample(40), precise: true, now: 1000, failed: false,
+                                             maximum: WalkProgress.maximumAccuracy), .ready)
+        XCTAssertFalse(sample(450).valid(1000, maximum: Reading.planningAccuracy))
+        XCTAssertLessThan(sample(3000).overviewZoom, fixed.overviewZoom)
+        XCTAssertFalse(sample(-1).displayable(at: 1000))
+        XCTAssertFalse(sample(5, time: 1005).displayable(at: 1000))
+        XCTAssertFalse(sample(10, point: Geo(.nan, 50)).displayable(at: 1000))
+        XCTAssertEqual(LocationStatus.resolve(sample(10, point: Geo(0, 0)), precise: true, now: 1000, failed: false), .outside)
+        XCTAssertEqual(LocationStatus.resolve(nil, precise: true, now: 1000, failed: false), .searching)
+        XCTAssertEqual(LocationStatus.resolve(nil, precise: true, now: 1000, failed: true), .unavailable)
+    }
+
+    func testDockPicksHorizontalReleaseAndDiscardsVerticalScroll() {
+        for width in [260.0, 320, 420] {
+            let size = CGSize(width: width, height: 56)
+            for i in 0..<4 {
+                let x = width * (Double(i) + 0.5) / 4
+                XCTAssertEqual(DockSlot.index(at: .init(x: x, y: 29), in: size, translation: .init(width: 120, height: 5)), i)
+            }
+            XCTAssertNil(DockSlot.index(at: .init(x: 130, y: 40), in: size, translation: .init(width: 5, height: 22)))
+            XCTAssertNil(DockSlot.index(at: .init(x: 110, y: -70), in: size, translation: .init(width: 200, height: -80)))
+        }
+    }
+
+    @MainActor
+    func testChangingSectionDoesNotStackTabsOrResolveAnOldFilter() {
+        let suite = "app.haltigo.tests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = Dashboard(defaults: defaults)
+        store.city = City.home(.fr, id: "charleroi")
+        store.metroUpdated = unixTime()
+        for name in Dashboard.charleroiLines {
+            store.metroLines[name] = Line(id: "tec:" + name, name: name, title: name, color: "#1261c5", operator: "tec", mode: .metro)
+        }
+        store.openTab(.favorites)
+        store.openTab(.filters)
+        XCTAssertEqual(store.history, [.home])
+        for name in ["M2", "M4", "M3"] {
+            store.pickMetro(name)
+            XCTAssertFalse(store.busy)
+            XCTAssertEqual(store.filter.line?.name, name)
+            XCTAssertEqual(store.level, .large)
+        }
+        store.pendingMetro = "M2"
+        store.openTab(.search)
+        store.resolveMetro()
+        XCTAssertEqual(store.filter.line?.name, "M3")
+        XCTAssertNil(store.pendingMetro)
+        store.back()
+        XCTAssertEqual(store.mainTab, .home)
+    }
+
     private func trip() -> Trip {
         let line = Line(id: "sncb:1", name: "S61", title: "Test", color: "#005c2b", operator: "sncb", mode: .train)
         let path = [a, b, c]
@@ -141,6 +210,51 @@ final class HaltigoTests: XCTestCase {
         XCTAssertEqual(stale.source, .stale)
         XCTAssertNil(stale.sample)
     }
+    func testAndroidAndIosUseIdenticalRideAndRadioFrames() throws {
+        let session = Assistance(RunID(ref: "demo-M2", day: "2026-12-15", agency: "tec"), count: 13)
+        XCTAssertEqual(session.room, "25b80af555bc77278915b455f07a47a1b6f9a11cfe6085f975ba9b9e3476470f")
+        let key = (0..<32).map { String(format: "%02x", $0) }.joined()
+        let tag = try XCTUnwrap(RideTag(key))
+        let now = 1_700_000_010
+        let sample = Assistance.Sample(step: 81, at: now)
+        let data = tag.packet(sample, at: now, radio: 0xbabcde)
+        func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
+        XCTAssertEqual(hex(data), "babcde08e694599e16c0e4ec42")
+        let heartbeat = tag.packet(nil, at: now, radio: 0xbabcde)
+        XCTAssertEqual(hex(heartbeat), "babcde4abb389f66bd4f5a19c9")
+        XCTAssertNil(try XCTUnwrap(tag.match(heartbeat, expected: 64, at: now)).sample)
+        XCTAssertEqual(tag.match(data, expected: 64, at: now + 18)?.sample, sample)
+        XCTAssertNil(tag.match(data, expected: 64, at: now + 19))
+        XCTAssertNil(tag.match(data, expected: 310, at: now))
+        XCTAssertNil(tag.match(data.dropLast(), expected: 70, at: now))
+        var damaged = data
+        damaged[6] ^= 1
+        XCTAssertNil(tag.match(damaged, expected: 70, at: now))
+        XCTAssertNil(RideTag(String(repeating: "00", count: 32))?.match(data, expected: 67, at: now))
+        XCTAssertNil(RideTag("0x00"))
+        XCTAssertNil(RideTag(String(repeating: "X", count: 64)))
+        XCTAssertEqual(Assistance.Sample.combine(sample, nil, at: now + 5), sample)
+        XCTAssertNil(Assistance.Sample.combine(sample, .init(step: 102, at: now), at: now))
+        XCTAssertNil(Assistance.Sample.combine(sample, nil, at: now + 19))
+    }
+
+    func testNearbyPassengersRotateAndForget() throws {
+        let tag = try XCTUnwrap(RideTag(String(repeating: "fa", count: 32)))
+        var nearby = NearbyPassengers()
+        let at = 1_700_000_039
+        let mine = nearby.own(at: at)
+        XCTAssertFalse(nearby.accepts(tag.packet(nil, at: at, radio: mine), at: at))
+        let other = tag.packet(nil, at: at, radio: mine ^ 1)
+        XCTAssertTrue(nearby.accepts(other, at: at))
+        nearby.record(other, at: at)
+        XCTAssertFalse(nearby.accepts(other, at: at))
+        let rotated = tag.packet(nil, at: at + 1, radio: nearby.own(at: at + 1) ^ 1)
+        XCTAssertTrue(nearby.accepts(rotated, at: at + 1))
+        nearby.record(rotated, at: at + 1)
+        XCTAssertEqual(nearby.count(at: at + 1), 1)
+        XCTAssertEqual(nearby.count(at: at + 18), 0)
+    }
+
     func testRideSharingQuantizesWithoutEchoingOrRawCoordinates() throws {
         let trip = trip()
         let ride = try XCTUnwrap(RideRoute(trip, from: 0, to: 2))

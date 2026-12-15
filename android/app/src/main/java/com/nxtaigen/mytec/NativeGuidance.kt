@@ -4,10 +4,12 @@ import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -317,6 +319,23 @@ private fun SharingPanel(model: NativeDashboard, compact: Boolean = false) {
     }
 }
 
+internal fun AppStatus.riderStatus(): String =
+    when {
+        phase == "CHECKING" -> tr("Vérification des mises à jour…")
+        phase == "VERIFYING" -> tr("Vérification du fichier et de sa signature…")
+        phase == "DOWNLOADING" && percent > 0 ->
+            tr("Téléchargement ·") + " " + percent.coerceAtMost(100) + " %"
+        phase == "DOWNLOADING" -> tr("Téléchargement…")
+        message.isNotBlank() -> message
+        version.isNotBlank() ->
+            tr("La version") +
+                " " +
+                version +
+                " " +
+                tr(if (phase == "READY") "est prête." else "est disponible.")
+        else -> tr("Vérifie si une mise à jour est disponible.")
+    }
+
 @Composable
 private fun UpdatePanel(model: NativeDashboard) {
     val info = model.appStatus
@@ -333,21 +352,38 @@ private fun UpdatePanel(model: NativeDashboard) {
                 else "check" to tr("Vérifier les mises à jour")
         }
     Section("Haltigo Maps · " + BuildConfig.VERSION_NAME)
-    if (info.message.isNotBlank()) Caption(info.message)
-    if (info.phase == "DOWNLOADING")
-        LinearProgressIndicator(
-            progress = { info.percent / 100f },
-            modifier = Modifier.fillMaxWidth(),
+    val checking = info.phase == "CHECKING" || info.phase == "VERIFYING"
+    val activeDownload = info.phase == "DOWNLOADING"
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Caption(
+            info.riderStatus(),
+            Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         )
-    if (link != null) {
+        if (activeDownload) {
+            if (info.percent > 0)
+                LinearProgressIndicator(
+                    progress = { info.percent.coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            else LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
         FilledTonalButton(
-            onClick = { model.activity.updateAction(link.first) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            enabled = link != null,
+            onClick = { link?.let { model.activity.updateAction(it.first) } },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             shapes = ButtonDefaults.shapes(),
         ) {
-            Text(link.second)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (checking) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.5.dp)
+                else if (info.phase == "IDLE" && info.version.isBlank())
+                    Icon(Icons.Default.Refresh, null, Modifier.size(21.dp))
+                Text(link?.second ?: tr("Vérification en cours…"))
+            }
         }
-    } else LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
 }
 
 @Composable

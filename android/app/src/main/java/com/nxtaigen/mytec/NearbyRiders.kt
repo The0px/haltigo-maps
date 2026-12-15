@@ -31,7 +31,13 @@ internal class NearbyRiders {
     }
 
     fun accept(packet: ByteArray, strength: Int, at: Long): Boolean {
-        if (packet.size != RideTag.SIZE || strength !in -82..-1) return false
+        if (strength !in -82..-1) return false
+        return record(packet, at)
+    }
+
+    // GATT writes have no RSSI. Count them only after a successful trip match.
+    fun record(packet: ByteArray, at: Long): Boolean {
+        if (packet.size != RideTag.SIZE) return false
         val id = packet.nonce()
         if (id == own(at) || (id shr 20) != ((at / 30).toInt() and 15)) return false
         clean(at)

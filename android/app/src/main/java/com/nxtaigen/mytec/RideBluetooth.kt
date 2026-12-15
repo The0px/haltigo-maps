@@ -18,6 +18,8 @@ internal fun Context.radioPermissions(): Array<String> = buildList {
         add(Manifest.permission.ACCESS_FINE_LOCATION)
     }
     if (Build.VERSION.SDK_INT >= 31) {
+        if (!allowed(Manifest.permission.BLUETOOTH_CONNECT))
+            add(Manifest.permission.BLUETOOTH_CONNECT)
         if (!allowed(Manifest.permission.BLUETOOTH_SCAN)) add(Manifest.permission.BLUETOOTH_SCAN)
         if (!allowed(Manifest.permission.BLUETOOTH_ADVERTISE))
             add(Manifest.permission.BLUETOOTH_ADVERTISE)
@@ -26,12 +28,15 @@ internal fun Context.radioPermissions(): Array<String> = buildList {
     .toTypedArray()
 
 // Only the foreground ride service can construct this. Do not query
-// bonded devices, request CONNECT, or start a general discovery scan.
+// bonded devices or start a general discovery scan. CONNECT is only for GATT.
 internal class RideBluetooth(
     private val context: Context,
     private val receive: (RideSignal) -> Unit,
 ) {
-    private val serviceId = ParcelUuid.fromString("fa104d1e-1e85-4635-a543-3074d4938dd1")
+    private val serviceId = ParcelUuid(RideService.id)
+    private var gatt: RideGatt? = null
+    private var nextGatt = 0L
+    private var legacyOnly = false
     private val handler = Handler(Looper.getMainLooper())
     private val decoder = Executors.newSingleThreadExecutor()
     private val nearby = NearbyRiders()
@@ -41,6 +46,9 @@ internal class RideBluetooth(
     private var advertising: AdvertiseCallback? = null
     private var nextScan = 0L
     private var nextSend = 0L
+    private var nextPacket = 0L
+    private var packet: ByteArray? = null
+    private var failures = 0
     private var busy = false
     private var expected = -1
     private var closed = false
@@ -52,6 +60,14 @@ internal class RideBluetooth(
     fun count(at: Long) = nearby.count(at)
 
     fun setKey(key: ByteArray) {
+        if (closed) return
+        stopPacket()
+        gatt?.close()
+        gatt = null
+        nextGatt = 0
+        nextSend = 0
+        nextPacket = 0
+        packet = null
         signing = RideTag(key)
         reading = RideTag(key)
         recent.clear()
@@ -73,26 +89,31 @@ internal class RideBluetooth(
                 )
                     return
                 val bytes = result.scanRecord?.getServiceData(serviceId) ?: return
-                val at = now()
-                // Proximity and positioning are separate. A different trip
-                // can count once nearby but cannot supply a valid progress tag.
-                if (!nearby.accept(bytes, result.rssi, at) || busy) return
-                val matcher = reading ?: return
-                val id = bytes.hex()
-                recent.entries.removeAll { at - it.value > 16 }
-                if (id in recent || recent.size >= 96) return
-                recent[id] = at
-                val around = expected
-                busy = true
-                decoder.execute {
-                    val match = runCatching { matcher.match(bytes, around, at) }.getOrNull()
-                    handler.post {
-                        busy = false
-                        if (enabled && reading === matcher) match?.sample?.let(receive)
-                    }
-                }
+                decode(bytes, result.rssi)
             }
         }
+
+    private fun decode(bytes: ByteArray, strength: Int?) {
+        if (closed || expected < 0 || bytes.size != RideTag.SIZE) return
+        val at = now()
+        if (strength != null && !nearby.accept(bytes, strength, at)) return
+        if (bytes.nonce() == nearby.own(at) || busy) return
+        val matcher = reading ?: return
+        val id = bytes.hex()
+        recent.entries.removeAll { at - it.value > 16 }
+        if (id in recent || recent.size >= 96) return
+        recent[id] = at
+        val around = expected
+        busy = true
+        decoder.execute {
+            val match = runCatching { matcher.match(bytes, around, at) }.getOrNull()
+            handler.post {
+                busy = false
+                if (enabled && reading === matcher && match != null && nearby.record(bytes, now()))
+                    match.sample?.let(receive)
+            }
+        }
+    }
 
     // The version-aware check covers both pre-S location access and the
     // Android 12+ Nearby devices group. Handle revocation between Binder calls.
@@ -105,39 +126,60 @@ internal class RideBluetooth(
         }
         expected = step
         val time = SystemClock.elapsedRealtime()
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        if (!runCatching { adapter.isEnabled }.getOrDefault(false)) {
+            if (scanner != null || sender != null || gatt != null) releaseRadio()
+            return
+        }
         if (scanner == null && time >= nextScan) {
             nextScan = time + 20000
             try {
-                val adapter =
-                    context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+                sender = adapter.bluetoothLeAdvertiser
                 val device = adapter.bluetoothLeScanner ?: return
                 val filter = ScanFilter.Builder().setServiceData(serviceId, byteArrayOf()).build()
                 val settings =
                     ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build()
                 device.startScan(listOf(filter), settings, sink)
                 scanner = device
-                sender = adapter.bluetoothLeAdvertiser
             } catch (_: RuntimeException) {
                 return
             }
         }
         val broadcast = sender ?: return
         val signer = signing ?: return
+        if (!legacyOnly && gatt?.ready != true && time >= nextGatt) {
+            gatt?.close()
+            nextGatt = time + 30_000L
+            gatt =
+                RideGatt(context, onReady = { nextSend = 0L }) { bytes -> decode(bytes, null) }
+                    .takeIf { it.start() }
+            nextPacket = 0L
+        }
+        // Keep connected phones up to date even if new advertisements are
+        // temporarily unavailable. Never let a retry reuse an expired nonce.
+        if (time >= nextPacket || packet?.nonce() != nearby.own(at)) {
+            val current = signer.packet(signal, at, nearby.own(at))
+            nextPacket = time + 4900L
+            packet = current
+            gatt?.publish(current)
+        }
         if (time < nextSend) return
-        nextSend = time + 4900
+        val data = packet ?: return
+        nextSend = nextPacket
         stopPacket()
-        val packet = signer.packet(signal, at, nearby.own(at))
-        // Legacy BLE allows 31 bytes. A non-connectable service data
-        // record uses 2 bytes of structure, 16 of UUID and 13 of payload.
+        val connectable = gatt?.ready == true && !legacyOnly
+        // The primary packet carries the UUID iOS filters on, including when
+        // locked. The 31-byte scan response keeps older Android clients working.
         val payload =
             AdvertiseData.Builder()
                 .setIncludeDeviceName(false)
                 .setIncludeTxPowerLevel(false)
-                .addServiceData(serviceId, packet)
+                .addServiceData(serviceId, data)
                 .build()
+        val discovery = AdvertiseData.Builder().addServiceUuid(serviceId).build()
         val settings =
             AdvertiseSettings.Builder()
-                .setConnectable(false)
+                .setConnectable(connectable)
                 .setTimeout(11000)
                 .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
                 .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_LOW)
@@ -147,21 +189,41 @@ internal class RideBluetooth(
                 override fun onStartFailure(errorCode: Int) {
                     if (advertising === this) {
                         advertising = null
-                        nextSend = SystemClock.elapsedRealtime() + 20000
+                        if (connectable) {
+                            val unsupported =
+                                errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE ||
+                                    errorCode == ADVERTISE_FAILED_FEATURE_UNSUPPORTED
+                            advertisementFailed(unsupported)
+                        } else nextSend = SystemClock.elapsedRealtime() + 20_000L
                     }
                 }
 
                 override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
                     if (advertising !== this || closed)
                         runCatching { broadcast.stopAdvertising(this) }
+                    else failures = 0
                 }
             }
         advertising = callback
         try {
-            broadcast.startAdvertising(settings, payload, callback)
+            if (connectable) broadcast.startAdvertising(settings, discovery, payload, callback)
+            else broadcast.startAdvertising(settings, payload, callback)
         } catch (_: RuntimeException) {
             advertising = null
+            if (connectable) advertisementFailed(false)
         }
+    }
+
+    private fun advertisementFailed(unsupported: Boolean) {
+        failures++
+        if (!unsupported && failures < 3) {
+            nextSend = SystemClock.elapsedRealtime() + 5_000L
+            return
+        }
+        legacyOnly = true
+        gatt?.close()
+        gatt = null
+        nextSend = 0L
     }
 
     @SuppressLint("MissingPermission")
@@ -172,17 +234,30 @@ internal class RideBluetooth(
     }
 
     @SuppressLint("MissingPermission")
-    fun close() {
-        if (closed) return
-        closed = true
+    private fun releaseRadio() {
         stopPacket()
+        gatt?.close()
+        gatt = null
         runCatching { scanner?.stopScan(sink) }
         scanner = null
         sender = null
-        reading = null
-        signing = null
+        packet = null
+        nextGatt = 0L
+        nextPacket = 0L
+        nextSend = 0L
+        nextScan = 0L
+        legacyOnly = false
+        failures = 0
         nearby.clear()
         recent.clear()
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        releaseRadio()
+        reading = null
+        signing = null
         decoder.shutdownNow()
     }
 }

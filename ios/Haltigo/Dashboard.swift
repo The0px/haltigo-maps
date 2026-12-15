@@ -50,6 +50,11 @@ final class Dashboard {
     var history = [Page]()
     var selection: Selection = .arrival
     var filter = Filter()
+    var pendingMetro: String?
+    var metroFailed = false
+    @ObservationIgnored var metroTask: Task<Void, Never>?
+    @ObservationIgnored var metroLines: [String: Line] = [:]
+    @ObservationIgnored var metroUpdated = 0
     var searchText = ""
     var search = SearchResult.empty
     var places = [Place]()
@@ -107,6 +112,9 @@ final class Dashboard {
     var shareNextRide = false
     var sharing: Assistance?
     var peerHint: Assistance.Sample?
+    var relay: PassengerRelay?
+    @ObservationIgnored var radioKey: String?
+    @ObservationIgnored var baseProgress: ProgressReading?
     var shareError = false
     var markedStop = -1
     var notice: String?
@@ -124,7 +132,16 @@ final class Dashboard {
     @ObservationIgnored var lastTrip = 0
     @ObservationIgnored var lastBoard = 0
     @ObservationIgnored var lastShare = 0
-    @ObservationIgnored var waitingForPosition = false
+    var waitingForPosition = false
+    @ObservationIgnored var initialLocation = true
+    @ObservationIgnored private var refineLocationZoom = false
+    var locationStatus: LocationStatus {
+        gps.status(at: now, maximum: walkStarted ? WalkProgress.maximumAccuracy : Reading.planningAccuracy)
+    }
+    var mapReading: Reading? { gps.mapFix(at: now) }
+    var showLocationHelp: Bool {
+        (waitingForPosition || focus == .rider) && locationStatus != .ready
+    }
     @ObservationIgnored var pendingGuidance: (() -> Void)?
 
     init(defaults: UserDefaults = .standard) {
@@ -149,7 +166,7 @@ final class Dashboard {
     var active: Bool { ride != nil || walkStarted }
     var timestamp: Int { scheduled ? Int(at.timeIntervalSince1970) : unixTime() }
     var position: Geo? {
-        guard let reading = gps.reading, reading.valid(now, maximum: 100), reading.point.inRegion else { return nil }
+        guard let reading = gps.reading, reading.valid(now, maximum: Reading.planningAccuracy), reading.point.inRegion else { return nil }
         return reading.point
     }
     var direction: Double? { compass ? gps.heading : nil }
@@ -173,6 +190,10 @@ final class Dashboard {
         return list.filter { seen.insert($0).inserted }
     }
     func selectLanguage(_ value: Language) {
+        metroTask?.cancel()
+        metroTask = nil
+        metroLines = [:]
+        metroUpdated = 0
         language = value
         defaults.set(value.rawValue, forKey: "language")
         if !welcomed { city = City.home(value, id: nil) }
@@ -200,12 +221,15 @@ final class Dashboard {
         defaults.set(true, forKey: "welcomed")
         defaults.set(language.rawValue, forKey: "language")
         selectCity(city)
+        initialLocation = true
         gps.setVisible(visible)
+        newFix()
     }
     func setVisible(_ active: Bool) {
         visible = active
         gps.setVisible(active && welcomed)
         if active {
+            newFix()
             lastArea = 0
             lastTrip = 0
             pulse()
@@ -229,17 +253,28 @@ final class Dashboard {
         now = unixTime()
         if gps.denied {
             compass = false
-            waitingForPosition = false
+            if focus == .rider { focus = .free; waitingForPosition = true }
+            let blocked = pendingGuidance != nil || active
             pendingGuidance = nil
+            refineLocationZoom = false
             if active { stopGuidance() }
+            if blocked { problem = LocationStatus.denied.message }
         }
+        if gps.allowed && problem == LocationStatus.denied.message { problem = nil }
         if gps.allowed, let start = pendingGuidance {
             pendingGuidance = nil
             start()
         }
-        if waitingForPosition, let position {
-            waitingForPosition = false
-            move(.point(position, 16.8), following: .rider)
+        let first = initialLocation && page == .home && focus == .free && !active
+        if welcomed, visible, (waitingForPosition || first), let fix = mapReading,
+           locationStatus == .ready || locationStatus == .approximate {
+            let zoom = locationStatus == .ready ? max(zoom, 16.6) : fix.overviewZoom
+            move(.point(fix.point, zoom), following: .rider)
+            refineLocationZoom = locationStatus == .approximate && zoom < 16.6
+        } else if refineLocationZoom && focus == .rider, visible, let point = position {
+            // A coarse first fix can frame a whole city. Zoom in once the
+            // street is known, unless the rider has moved the map meanwhile.
+            move(.point(point, max(zoom, 16.6)), following: .rider)
         }
         if active { navigate() }
     }
@@ -248,20 +283,27 @@ final class Dashboard {
             compass = false
             move(.north, following: .rider)
         } else {
-            guard !gps.denied else { problem = "Localisation désactivée"; return }
+            guard !gps.denied else { locate(); return }
             compass = true
             if focus != .rider || position == nil { locate() }
         }
     }
     func locate() {
-        if let position { move(.point(position, max(zoom, 16.6)), following: .rider) }
-        else {
-            waitingForPosition = true
-            gps.request()
-            if gps.denied { problem = "Localisation désactivée" }
-        }
+        initialLocation = false
+        waitingForPosition = true
+        if position == nil { gps.request(preciseIfNeeded: true) }
+        newFix()
+    }
+    func stopLocating() {
+        refineLocationZoom = false
+        initialLocation = false
+        waitingForPosition = false
+        if focus != .rider && !walkStarted { compass = false }
     }
     func move(_ action: Viewport, following: Focus = .free) {
+        refineLocationZoom = false
+        initialLocation = false
+        waitingForPosition = false
         viewport = action
         focus = following
         cameraVersion += 1
@@ -276,11 +318,12 @@ final class Dashboard {
     func matchesViewport(_ point: Geo, radius: Int) -> Bool {
         radius == queryRadius && center.areaCenter.distance(point) <= Double(radius) * 0.34
     }
-    func invalidateArea() {
+    func invalidateArea(keepMap: Bool = false) {
         lastArea = 0
         lastQuery = nil
         areaTask?.cancel()
         areaTask = nil
+        if keepMap { return }
         area = .empty
         suggestions = []
         mapVersion += 1
@@ -320,17 +363,27 @@ final class Dashboard {
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.offline = true
+                if self.lastQuery == nil {
+                    self.area = .empty
+                    self.suggestions = []
+                    self.mapVersion += 1
+                    self.fleetVersion += 1
+                }
             }
             guard let self, !Task.isCancelled else { return }
             self.areaTask = nil
         }
     }
     func filterChanged() {
-        invalidateArea()
+        pendingMetro = nil
+        metroFailed = false
+        invalidateArea(keepMap: true)
         refreshArea()
     }
 
     func show(_ next: Page, _ detent: Level = .middle) {
+        if page == .filters { pendingMetro = nil; metroFailed = false }
+        if next != .home { stopLocating() }
         contentTask?.cancel()
         searchTask?.cancel()
         problem = nil
@@ -340,6 +393,7 @@ final class Dashboard {
             history.append(page)
         }
         page = next
+        if next == .filters { prepareMetroLines() }
         level = detent
         routeVersion += 1
         fleetVersion += 1
@@ -366,12 +420,15 @@ final class Dashboard {
         line = nil
         walking = nil
         walkNext = nil
-        focus = .free
-        compass = false
+        if focus != .rider {
+            focus = .free
+            compass = false
+        }
         pendingGuidance = nil
     }
     func back() {
         if active && (page == .ride || page == .walking) { level = .small; return }
+        if page == .filters { pendingMetro = nil; metroFailed = false }
         let to = history.popLast() ?? .home
         if page == .vehicle {
             tripTask?.cancel()

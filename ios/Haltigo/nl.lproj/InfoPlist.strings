@@ -1,2 +1,4 @@
 "NSLocationWhenInUseUsageDescription" = "Je locatie toont haltes in de buurt en begeleidt je tijdens de gekozen reis.";
 "NSMotionUsageDescription" = "Je stappen helpen om wandelen tijdens de reis te herkennen.";
+"Navigation" = "Met je exacte locatie vindt Haltigo je halte en kan het je te voet begeleiden.";
+"NSBluetoothAlwaysUsageDescription" = "Als je hulp van reizigers inschakelt, kunnen telefoons in de buurt onderweg de voortgang tussen haltes delen, ook zonder internet.";

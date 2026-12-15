@@ -2,12 +2,23 @@ import CryptoKit
 import Foundation
 
 struct Reading {
+    static let planningAccuracy = 100.0
     let point: Geo
     let time: Double
     let accuracy, speed, bearing: Double
 
-    func valid(_ now: Int, maximum: Double = 60) -> Bool {
-        (0.1...maximum).contains(accuracy) && (-3...15).contains(Double(now) - time)
+    func valid(_ now: Int, maximum: Double = 60, age: Double = 15) -> Bool {
+        (-90...90).contains(point.lat) && (-180...180).contains(point.lon) &&
+            (0...maximum).contains(accuracy) && (-3...age).contains(Double(now) - time)
+    }
+
+    // Only the map may retain an older fix. Planning, sharing and guidance
+    // use their own stricter age and accuracy limits.
+    func displayable(at now: Int) -> Bool {
+        valid(now, maximum: 25_000, age: 180)
+    }
+    var overviewZoom: Float {
+        min(16.6, max(8, Float(log2(10_000_000 / max(1, accuracy)))))
     }
 }
 
@@ -37,16 +48,16 @@ struct Assistance {
         var at: Seconds?
         var leave: Bool?
     }
-    struct Result: Decodable { let hint: Sample? }
+    struct Result: Decodable { let key: String?; let hint: Sample? }
     let room: String
     let member = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
     init(_ run: RunID, count: Int) {
         let value = "haltigo.v1|\(run.agency)|\(run.day)|\(count)|\(run.ref)"
         room = SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
-    func exchange(_ sample: Sample?, leave: Bool = false) async throws -> Sample? {
+    func exchange(_ sample: Sample?, leave: Bool = false) async throws -> Result {
         let payload = Payload(room: room, member: member, step: sample?.step, at: sample?.at, leave: leave ? true : nil)
-        return try await Network.send(.share, payload, as: Result.self).hint
+        return try await Network.send(.share, payload, as: Result.self)
     }
 }
 
@@ -181,7 +192,7 @@ struct RideRoute {
             at = Int(fix.time)
             offset = match.offset
             stopped = fix.speed < 1.8
-            if !stepping && fix.accuracy <= 30 && now - at <= 12 {
+            if !stepping && fix.accuracy <= 30 && (0...12).contains(now - at) {
                 sample = Assistance.Sample.measured(offset, stops: offsets, from: from, to: to, at: at)
             }
         } else if let info, let vehicle = info.motion, let value = info.offset,
@@ -191,7 +202,8 @@ struct RideRoute {
             at = vehicle.time
             offset = value
             stopped = info.stopped == true
-        } else if let hint, (-3...18).contains(now - hint.at),
+        } else if let hint, hint.fresh(at: now), !stepping, (from * 64 ..< to * 64).contains(hint.step),
+                  !trip.calls[hint.step / 64].cancelled, hint.at > (prior?.confirmed == true ? prior?.at ?? 0 : 0),
                   let suggested = hint.decode(offsets, from: from, to: to),
                   suggested >= low, suggested <= high, abs(suggested - expected) < (train ? 1800 : 550) {
             source = .peer
@@ -212,6 +224,7 @@ struct RideRoute {
 }
 
 struct WalkProgress {
+    static let maximumAccuracy = 40.0
     let course: Course
     let walk: Walk
     private(set) var offset = 0.0
@@ -226,7 +239,7 @@ struct WalkProgress {
     }
     mutating func update(_ fix: Reading?, now: Seconds) {
         fresh = false
-        guard let fix, fix.valid(now, maximum: 40) else { return }
+        guard let fix, fix.valid(now, maximum: Self.maximumAccuracy) else { return }
         guard let hit = course.closest(fix.point, expected: offset) else { return }
         fresh = true
         if hit.distance > max(28, fix.accuracy * 1.45) {
