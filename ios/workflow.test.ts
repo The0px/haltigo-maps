@@ -2,14 +2,20 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
 type Step = { id?: string; uses?: string; run?: string; with?: Record<string, string | boolean> }
-type Job = { if: string; permissions: Record<string, string>; steps: Step[]; environment?: string }
+type Job = {
+  needs?: string
+  if: string
+  permissions: Record<string, string>
+  steps: Step[]
+  environment?: string
+}
 const readFile = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8')
 const workflow = Bun.YAML.parse(readFile('../.github/workflows/ios.yml')) as {
   on: { push: { branches: string[]; paths: string[] } }
   permissions: Record<string, string>
   jobs: Record<string, Job>
 }
-const { build } = workflow.jobs
+const { build, testflight } = workflow.jobs
 
 test('iOS device archives build automatically for trusted main changes and by request', () => {
   expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch'])
@@ -49,6 +55,35 @@ test('the public build cannot sign and publishes only two checked files', () => 
   expect(commands.indexOf('bun ios/verify.ts')).toBeLessThan(commands.indexOf('ditto -c'))
   expect(commands).toContain('CURRENT_PROJECT_VERSION="$build"')
   expect(commands).not.toContain('allowProvisioningUpdates')
+})
+
+test('internal TestFlight signs only the archive from the same trusted run', () => {
+  expect(testflight.needs).toBe('build')
+  expect(testflight.environment).toBe('haltigo-testflight')
+  expect(testflight.permissions).toEqual({ actions: 'read' })
+  const actions = testflight.steps.filter((step) => step.uses)
+  expect(actions).toHaveLength(1)
+  expect(actions[0].uses).toStartWith('actions/download-artifact@')
+  expect(actions[0].with?.['artifact-ids']).toBe('${{ needs.build.outputs.archive-id }}')
+  expect(actions[0].with?.['skip-decompress']).toBe(true)
+  expect(actions[0].with?.['digest-mismatch']).toBe('error')
+  const [, verify, sign, send] = testflight.steps
+  expect(JSON.stringify(verify)).toContain('needs.build.outputs.archive-sha')
+  expect(verify.run).toContain('shasum -a 256 -c -')
+  expect(verify.run).toContain('app.haltigo.maps.JourneyLive')
+  expect(JSON.stringify(sign)).not.toContain('secrets.ASC_')
+  expect(JSON.stringify(send)).not.toContain('secrets.IOS_')
+  expect(sign.run).toContain('testFlightInternalTestingOnly=True')
+  expect(sign.run).toContain('manageAppVersionAndBuildNumber=False')
+  expect(sign.run).toContain('codesign --verify --strict --deep')
+  expect(sign.run).not.toContain('allowProvisioningUpdates')
+  expect(send.run).toContain('altool --upload-package export/Haltigo.ipa --wait')
+  for (const step of testflight.steps) {
+    if (!step.run) continue
+    const checked = Bun.spawnSync(['bash', '-n', '-c', step.run])
+    expect(checked.stderr.toString()).toBe('')
+    expect(checked.exitCode).toBe(0)
+  }
 })
 
 test('both targets receive the workflow build number and the project stays reproducible', () => {

@@ -95,3 +95,155 @@ jobs:
             echo "| [IPA non signé]($IPA) | \`$IPA_SHA\` |"
             echo "| [Archive Xcode]($ARCHIVE) | \`$ARCHIVE_SHA\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  testflight:
+    if: github.ref == 'refs/heads/main' && github.repository == 'The0px/haltigo-maps' && github.repository_id == '1494289446' && github.event.repository.private == false
+    name: Sign both targets and deliver to internal TestFlight
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 45
+    environment: haltigo-testflight
+    permissions:
+      actions: read
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      BUILD: ${{ needs.build.outputs.build }}
+    steps:
+      # No source checkout, build tools from the repository or package scripts
+      # have access to the private signing environment.
+      - name: Fetch this run's exact archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.archive-id }}
+          path: ${{ runner.temp }}/incoming
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify the archive and both target identities before using keys
+        env:
+          SHA: ${{ needs.build.outputs.archive-sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ $BUILD =~ ^[1-9][0-9]{0,3}(\.[1-9][0-9]?)?$ && $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $SHA =~ ^[a-fA-F0-9]{64}$ ]]
+          cd "$RUNNER_TEMP"
+          zip="incoming/Haltigo-Maps-iOS-$VERSION-$BUILD.xcarchive.zip"
+          printf '%s  %s\n' "$SHA" "$zip" | shasum -a 256 -c -
+          mkdir beta
+          ditto -x -k "$zip" beta
+          app=beta/Haltigo.xcarchive/Products/Applications/Haltigo.app
+          verify_target() {
+            local plist="$1/Info.plist"
+            [[ "$(plutil -extract CFBundleIdentifier raw "$plist")" == "$2" ]]
+            [[ "$(plutil -extract CFBundleVersion raw "$plist")" == "$BUILD" ]]
+            [[ "$(plutil -extract CFBundleShortVersionString raw "$plist")" == "$VERSION" ]]
+          }
+          verify_target "$app" app.haltigo.maps
+          verify_target "$app/PlugIns/JourneyLive.appex" app.haltigo.maps.JourneyLive
+          [[ -z "$(find beta -type l -print -quit)" ]]
+      - name: Export a private internal-only build
+        env:
+          P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
+          P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
+          MAIN: ${{ secrets.IOS_MAIN_PROFILE }}
+          ACTIVITY: ${{ secrets.IOS_ACTIVITY_PROFILE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/beta"
+          private=$(mktemp -d "$RUNNER_TEMP/sign.XXXXXXXX")
+          keychain="$private/distribution.keychain-db"
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          cleanup() {
+            security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            for profile in "$private"/*.mobileprovision; do
+              [[ -f "$profile" ]] || continue
+              installed="$profiles/$(basename "$profile")"
+              if cmp -s "$profile" "$installed"; then rm -f "$installed"; fi
+            done
+            rm -f "$private/key.p12" "$private/Options.plist" "$private/"*.mobileprovision
+          }
+          trap cleanup EXIT
+          secret=$(openssl rand -hex 32)
+          security create-keychain -p "$secret" "$keychain"
+          security unlock-keychain -p "$secret" "$keychain"
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          printf '%s' "$P12" | base64 -D > "$private/key.p12"
+          security import "$private/key.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$secret" "$keychain" >/dev/null
+          unset P12 P12_PASSWORD secret
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Apple Distribution:/{print $2}')
+          [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "::error::Expected one valid Apple Distribution identity"; exit 1; }
+          python3 -I - "$identity" "$private" "$profiles" <<'PY'
+          from base64 import b64decode
+          from datetime import datetime, timezone
+          import hashlib, os, plistlib, re, subprocess, sys
+          from pathlib import Path
+          fingerprint, vault, folder = sys.argv[1:]
+          profiles = {}
+          team = None
+          for key, app in [('MAIN','app.haltigo.maps'), ('ACTIVITY','app.haltigo.maps.JourneyLive')]:
+              raw = b64decode(os.environ[key], validate=True)
+              xml = subprocess.run(['security','cms','-D'], input=raw, capture_output=True, check=True)
+              p = plistlib.loads(xml.stdout)
+              ent = p['Entitlements']
+              team = team or p['TeamIdentifier'][0]
+              assert re.fullmatch(r'[A-Z0-9]{10}', team) and p['TeamIdentifier'] == [team]
+              assert 'iOS' in p['Platform'] and 'ProvisionedDevices' not in p and not p.get('ProvisionsAllDevices')
+              assert ent['application-identifier'] == team + '.' + app
+              assert ent.get('beta-reports-active') and not ent.get('get-task-allow')
+              assert p['ExpirationDate'] > datetime.now(timezone.utc).replace(tzinfo=None)
+              assert [hashlib.sha1(c).hexdigest() for c in p['DeveloperCertificates']] == [fingerprint.lower()]
+              uuid = p['UUID']
+              assert re.fullmatch(r'[A-Fa-f0-9-]{36}', uuid)
+              Path(folder).mkdir(parents=True, exist_ok=True)
+              saved = Path(vault, uuid + '.mobileprovision')
+              saved.write_bytes(raw)
+              with Path(folder, saved.name).open('xb') as f:
+                  f.write(raw)
+              profiles[app] = uuid
+          config = dict(method='app-store-connect', destination='export', signingStyle='manual',
+                        signingCertificate=fingerprint, teamID=team, provisioningProfiles=profiles,
+                        manageAppVersionAndBuildNumber=False, testFlightInternalTestingOnly=True)
+          Path(vault, 'Options.plist').write_bytes(plistlib.dumps(config))
+          PY
+          unset MAIN ACTIVITY
+          if ! xcodebuild -exportArchive -archivePath "$PWD/Haltigo.xcarchive" \
+            -exportPath "$PWD/export" -exportOptionsPlist "$private/Options.plist" \
+            >"$private/export.log" 2>&1; then
+            grep -iE 'error:|failed to|^error ' "$private/export.log" | sed -E 's/[A-Za-z0-9+_\/=.-]{28,}/[redacted]/g; s/[A-Z0-9]{10}/[team]/g' | head -10
+            exit 1
+          fi
+          ditto -x -k export/Haltigo.ipa "$private/result"
+          app="$private/result/Payload/Haltigo.app"
+          codesign --verify --strict --deep "$app"
+          for target in "$app" "$app/PlugIns/JourneyLive.appex"; do
+            codesign -d --extract-certificates="$private/leaf" "$target" 2>/dev/null
+            [[ "$(shasum "$private/leaf0" | cut -d' ' -f1)" == "$(echo "$identity" | tr '[:upper:]' '[:lower:]')" ]]
+          done
+      - name: Send the verified IPA to App Store Connect and wait for processing
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_UPLOAD_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/beta"
+          [[ "$KEY_ID" =~ ^[A-Z0-9]{10}$ && "$ISSUER" =~ ^[A-Fa-f0-9-]{36}$ ]]
+          export API_PRIVATE_KEYS_DIR
+          API_PRIVATE_KEYS_DIR=$(mktemp -d "$RUNNER_TEMP/upload.XXXXXXXX")
+          trap 'rm -f "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8" "$API_PRIVATE_KEYS_DIR/status"' EXIT
+          printf '%s' "$UPLOAD_KEY" | base64 -D > "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8"
+          unset UPLOAD_KEY
+          if ! xcrun altool --upload-package export/Haltigo.ipa --wait \
+            --api-key "$KEY_ID" --api-issuer "$ISSUER" > "$API_PRIVATE_KEYS_DIR/status" 2>&1; then
+            grep -iE 'error|invalid|failed|ITMS-' "$API_PRIVATE_KEYS_DIR/status" | sed -E 's/[A-Za-z0-9+_\/=.-]{28,}/[redacted]/g; s/[A-Z0-9]{10}/[team]/g' | head -12
+            exit 1
+          fi
+          echo "Haltigo $VERSION ($BUILD) · Traitement terminé sur TestFlight interne." >> "$GITHUB_STEP_SUMMARY"
+          echo "Sur iPhone ou iPad, ouvre TestFlight avec le compte invité pour installer la mise à jour." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the private export
+        if: always()
+        run: rm -f "$RUNNER_TEMP/beta/export/Haltigo.ipa"
