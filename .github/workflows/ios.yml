@@ -222,16 +222,18 @@ jobs:
             codesign -d --extract-certificates="$private/leaf" "$target" 2>/dev/null
             [[ "$(shasum "$private/leaf0" | cut -d' ' -f1)" == "$(echo "$identity" | tr '[:upper:]' '[:lower:]')" ]]
           done
-      - name: Send the verified IPA to App Store Connect and wait for processing
+      - name: Upload the signed IPA and confirm delivery to the private tester
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
           UPLOAD_KEY: ${{ secrets.ASC_UPLOAD_KEY }}
+          AUDIENCE_PIN: ${{ secrets.ASC_INTERNAL_AUDIENCE_SHA256 }}
         run: |
           set -euo pipefail
           umask 077
           cd "$RUNNER_TEMP/beta"
           [[ "$KEY_ID" =~ ^[A-Z0-9]{10}$ && "$ISSUER" =~ ^[A-Fa-f0-9-]{36}$ ]]
+          [[ "$AUDIENCE_PIN" =~ ^[0-9a-f]{64}$ ]]
           export API_PRIVATE_KEYS_DIR
           API_PRIVATE_KEYS_DIR=$(mktemp -d "$RUNNER_TEMP/upload.XXXXXXXX")
           trap 'rm -f "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8" "$API_PRIVATE_KEYS_DIR/status"' EXIT
@@ -242,7 +244,93 @@ jobs:
             grep -iE 'error|invalid|failed|ITMS-' "$API_PRIVATE_KEYS_DIR/status" | sed -E 's/[A-Za-z0-9+_\/=.-]{28,}/[redacted]/g; s/[A-Z0-9]{10}/[team]/g' | head -12
             exit 1
           fi
-          echo "Haltigo $VERSION ($BUILD) · Traitement terminé sur TestFlight interne." >> "$GITHUB_STEP_SUMMARY"
+          # This runner has no checkout. Use only Node built-ins while holding the upload key.
+          node --input-type=module <<'JS'
+          import { createHash, createPrivateKey, sign } from 'node:crypto'
+          import { readFileSync } from 'node:fs'
+          import { setTimeout as pause } from 'node:timers/promises'
+
+          const { API_PRIVATE_KEYS_DIR, KEY_ID, ISSUER, AUDIENCE_PIN, BUILD, VERSION } = process.env
+          const key = createPrivateKey(readFileSync(API_PRIVATE_KEYS_DIR + '/AuthKey_' + KEY_ID + '.p8'))
+          const app = '6847640369'
+          const origin = 'https://api.appstoreconnect.apple.com'
+          const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+          const retry = new Error('Temporary App Store Connect error')
+          async function api(path, body) {
+            const url = new URL(path, origin + '/v1/')
+            if (url.origin !== origin || !url.pathname.startsWith('/v1/')) throw Error('Unexpected Apple URL')
+            const now = Math.floor(Date.now() / 1000)
+            const jwt = encode({ alg: 'ES256', kid: KEY_ID, typ: 'JWT' }) + '.' +
+              encode({ iss: ISSUER, iat: now - 5, exp: now + 240, aud: 'appstoreconnect-v1' })
+            const signature = sign('sha256', Buffer.from(jwt), { key, dsaEncoding: 'ieee-p1363' })
+            const response = await fetch(url, {
+              method: body ? 'POST' : 'GET',
+              headers: {
+                authorization: 'Bearer ' + jwt + '.' + signature.toString('base64url'),
+                'content-type': 'application/json',
+              },
+              body: body && JSON.stringify(body),
+              signal: AbortSignal.timeout(20000),
+              redirect: 'error',
+            }).catch(() => { throw retry })
+            if (response.status === 429 || response.status >= 500) throw retry
+            if (!response.ok) throw Error('Apple rejected the TestFlight request (' + response.status + ')')
+            if (response.status !== 204) return response.json()
+          }
+
+          async function assigned(base, id) {
+            let page = base + 'relationships/builds?limit=200'
+            while (page) {
+              const { data, links } = await api(page)
+              if (data.some(item => item.id === id)) return true
+              page = links?.next
+            }
+            return false
+          }
+
+          let sent = false
+          async function deliver() {
+            const query = 'builds?filter[app]=' + app + '&filter[preReleaseVersion.version]=' + VERSION +
+              '&filter[version]=' + BUILD + '&limit=2&fields[builds]=version,processingState,expired,buildAudienceType'
+            const { data: builds } = await api(query)
+            if (!builds.length || builds[0].attributes.processingState === 'PROCESSING') return false
+            const { id, attributes: info } = builds[0]
+            if (builds.length !== 1 || info.version !== BUILD || info.expired !== false ||
+                info.processingState !== 'VALID' || info.buildAudienceType !== 'INTERNAL_ONLY') {
+              throw Error('Refusing to distribute this build')
+            }
+            const { data } = await api('betaGroups?filter[app]=' + app + '&limit=200')
+            const group = data.find(g => g.attributes.name === 'Haltigo privé · GitHub')
+            if (!group?.attributes.isInternalGroup || group.attributes.publicLinkEnabled ||
+                group.attributes.hasAccessToAllBuilds) throw Error('An internal manual group is required')
+            const base = 'betaGroups/' + group.id + '/'
+            const linked = await assigned(base, id)
+            const members = await api(base + 'relationships/betaTesters?limit=2')
+            if (members.data.length !== 1 || members.links?.next ||
+                createHash('sha256').update(group.id + ':' + members.data[0].id).digest('hex') !== AUDIENCE_PIN) {
+              throw Error('The private TestFlight audience has changed')
+            }
+            if (!linked && !sent) {
+              await api(base + 'relationships/builds', { data: [{ type: 'builds', id }] })
+              sent = true
+            }
+            if (!linked) return false
+            const detail = await api('builds/' + id + '/buildBetaDetail')
+            return detail.data.attributes.internalBuildState === 'IN_BETA_TESTING'
+          }
+
+          const deadline = Date.now() + 8 * 60 * 1000
+          for (;;) {
+            try {
+              if (await deliver()) break
+            } catch (error) {
+              if (error !== retry) throw error
+            }
+            if (Date.now() >= deadline) throw Error('Private TestFlight distribution was not confirmed')
+            await pause(12000)
+          }
+          JS
+          echo "Haltigo $VERSION ($BUILD) · Disponible dans TestFlight pour le compte invité." >> "$GITHUB_STEP_SUMMARY"
           echo "Sur iPhone ou iPad, ouvre TestFlight avec le compte invité pour installer la mise à jour." >> "$GITHUB_STEP_SUMMARY"
       - name: Remove the private export
         if: always()

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 
 type Step = { id?: string; uses?: string; run?: string; with?: Record<string, string | boolean> }
 type Job = {
@@ -96,4 +97,101 @@ test('both targets receive the workflow build number and the project stays repro
   }
   expect(yaml.targets.Haltigo.info.properties.ITSAppUsesNonExemptEncryption).toBe(false)
   expect(readFile('Haltigo/Info.plist')).toMatch(/ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/)
+})
+
+// Exercise the exact isolated runner program. The child has no credentials, no network and an ephemeral key.
+function simulateDistribution(scenario: string) {
+  const script = testflight.steps[3].run
+    ?.split("node --input-type=module <<'JS'\n")[1]
+    ?.split('\nJS\n')[0]
+  if (!script) throw Error('Missing private TestFlight assignment')
+  const fixture = `
+    import {generateKeyPairSync} from 'node:crypto'
+    const scenario = process.env.SCENARIO
+    let lookups = 0, polls = 0, posts = 0
+    const readFileSync = () => generateKeyPairSync('ec', {namedCurve:'prime256v1'})
+      .privateKey.export({format: 'pem', type: 'pkcs8'})
+    const pause = async () => { if (++polls > 6) throw Error('No delivery confirmation') }
+    const group = {
+      id: 'group', attributes: {
+        name: 'Haltigo privé · GitHub', isInternalGroup: true,
+        publicLinkEnabled: scenario === 'public', hasAccessToAllBuilds: false,
+      }
+    }
+    const item = {type:'builds', id:'expected'}
+    const json = (data) => Response.json({data})
+    const fetch = async (url, opts) => {
+      if (url.origin !== 'https://api.appstoreconnect.apple.com') throw Error('Invalid origin')
+      if (opts.method === 'POST') {
+        console.log('assign')
+        if (++posts > 1 || url.pathname !== '/v1/betaGroups/group/relationships/builds' ||
+            opts.body !== JSON.stringify({data: [item]})) throw Error('Wrong assignment')
+        return new Response(null, {status:204})
+      }
+      switch (url.pathname) {
+        case '/v1/builds':
+          if (url.searchParams.get('filter[app]') !== '6847640369' ||
+              url.searchParams.get('filter[version]') !== '6' ||
+              url.searchParams.get('filter[preReleaseVersion.version]') !== '1.0.0') throw Error('Wrong build')
+          if (scenario === 'delay' && !lookups++) return json([])
+          return json([{...item, attributes: {
+            version:'6', expired:false, processingState:'VALID',
+            buildAudienceType: scenario === 'external' ? 'APP_STORE_ELIGIBLE' : 'INTERNAL_ONLY'
+          }}])
+        case '/v1/betaGroups': return json([group])
+        case '/v1/betaGroups/group/relationships/betaTesters':
+          return json(scenario === 'second' ? [{id:'me'},{id:'other'}] : [{id: scenario === 'different' ? 'other' : 'me'}])
+        case '/v1/betaGroups/group/relationships/builds':
+          if (scenario === 'already' && !url.searchParams.has('cursor')) {
+            return Response.json({data:[], links:{next:url.href + '&cursor=2'}})
+          }
+          return json(scenario === 'already' || (posts && polls >= 3) ? [item] : [])
+        case '/v1/builds/expected/buildBetaDetail':
+          console.log('confirm')
+          return json({attributes:{internalBuildState: 'IN_BETA_TESTING'}})
+        default: throw Error('Unexpected request')
+      }
+    }
+  `
+  return Bun.spawnSync(
+    [
+      process.execPath,
+      '--eval',
+      fixture +
+        script
+          .replace("import { readFileSync } from 'node:fs'", '')
+          .replace("import { setTimeout as pause } from 'node:timers/promises'", ''),
+    ],
+    {
+      env: {
+        KEY_ID: 'fixture',
+        ISSUER: 'fixture',
+        BUILD: '6',
+        VERSION: '1.0.0',
+        SCENARIO: scenario,
+        AUDIENCE_PIN: createHash('sha256').update('group:me').digest('hex'),
+      },
+      timeout: 5000,
+    },
+  )
+}
+
+test('TestFlight waits for Apple, assigns once and verifies the internal group even on retries', () => {
+  for (const scenario of ['delay', 'already']) {
+    const result = simulateDistribution(scenario)
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout.toString().trim()).toBe(scenario === 'delay' ? 'assign\nconfirm' : 'confirm')
+  }
+})
+
+test('TestFlight refuses public groups, external builds and changes to the sole tester', () => {
+  for (const scenario of ['public', 'external', 'second', 'different']) {
+    const result = simulateDistribution(scenario)
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stdout.toString()).toBe('')
+    expect(result.stderr.toString()).toMatch(
+      /audience has changed|internal manual group|Refusing to distribute/,
+    )
+  }
 })
