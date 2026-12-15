@@ -30,16 +30,30 @@ internal val panelGap = Arrangement.spacedBy(9.dp)
 internal val panelContent = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 22.dp)
 
 @Composable
-internal fun StopRow(place: Place, pick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+internal fun StopRow(
+    place: Place,
+    pick: () -> Unit,
+    nearby: Boolean = false,
+    metresAway: Int? = null,
+    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val agency = place.operator?.let { agencyName(it) }
     val modes = place.modes.joinToString(", ") { modeTitle(it) }
     val detail =
-        listOfNotNull(agency, modes.takeIf { it.isNotBlank() }, place.hint).joinToString(" · ")
+        listOfNotNull(
+                agency,
+                modes.takeIf { it.isNotBlank() },
+                place.hint,
+                metresAway?.let(::metres),
+            )
+            .joinToString(" · ")
     ListRow(
-        place.name,
+        if (nearby) place.pin else place.name,
         detail,
         iconFor(place.modes.firstOrNull()),
         onClick = pick,
+        shape = shape,
         trailing = trailing,
     )
 }

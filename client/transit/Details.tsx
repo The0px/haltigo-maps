@@ -225,7 +225,7 @@ export function JourneyStops({
   const activeIndex =
     position != null && trip.calls[position]
       ? position
-      : current && !current.done && !current.waiting
+      : current && !current.done && !current.waiting && !current.uncertainNext
         ? current.index
         : -1
   const focus = (preview || onTrip) && activeIndex >= from && activeIndex <= to ? activeIndex : -1
@@ -247,9 +247,11 @@ export function JourneyStops({
                 ? positionLabel(current.source, !!current.coast) +
                   ' · ' +
                   tr('Signal il y a {0} s', Math.max(0, now - trip.vehicle.time))
-                : current.source === 'updated'
-                  ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
-                  : tr('D’après les horaires') + ' · ' + tr('Position estimée')
+                : trip.line.operator === 'tec'
+                  ? tr('Position indisponible')
+                  : current.source === 'updated'
+                    ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
+                    : tr('D’après les horaires') + ' · ' + tr('Position estimée')
   return (
     <>
       <LineSummary

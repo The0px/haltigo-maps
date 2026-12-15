@@ -42,6 +42,7 @@ internal enum class Sheet {
 internal enum class Follow {
     NONE,
     USER,
+    HEADING,
     VEHICLE,
     DRIVER,
     GUIDE,
@@ -133,6 +134,24 @@ internal class NativeDashboard(val activity: MainActivity) {
     var welcomed by
         mutableStateOf(prefs.getBoolean("native.intro", false) || TripSession.plan != null)
         private set
+
+    val guide =
+        activity.assets.open("guide.json").bufferedReader().use {
+            RiderGuide(JSONObject(it.readText()))
+        }
+    var help by mutableStateOf<HelpPage?>(null)
+    var hasNews by mutableStateOf(guide.hasNews(welcomed, prefs.getString("news.edition", null)))
+        private set
+
+    fun readNews() {
+        prefs.edit { putString("news.edition", guide.latest) }
+        hasNews = false
+    }
+
+    fun openNews() {
+        help = HelpPage.NEWS
+        readNews()
+    }
 
     var intro by mutableIntStateOf(0)
     var buildings by mutableStateOf(prefs.getBoolean("buildings", true))
@@ -246,6 +265,12 @@ internal class NativeDashboard(val activity: MainActivity) {
     var run by mutableStateOf<MapRun?>(null)
         private set
 
+    var nearbyServices by mutableStateOf<List<PublicService>>(emptyList())
+
+    fun chooseVehicle(items: List<PublicService>) {
+        if (items.size == 1) openRun(items.first().id) else nearbyServices = items
+    }
+
     var selected by mutableStateOf<RunKey?>(null)
         private set
 
@@ -312,6 +337,8 @@ internal class NativeDashboard(val activity: MainActivity) {
     private var disposed = false
     private var clockJob: Job? = null
     private var areaJob: Job? = null
+    private var fetchingAt: Point? = null
+    private var fetchingRadius = 0
     private var action: Job? = null
     private var tripJob: Job? = null
     private var boardJob: Job? = null
@@ -321,7 +348,11 @@ internal class NativeDashboard(val activity: MainActivity) {
     private var lastTrip = 0L
     private var lastBoard = 0L
     private var resolving: TransitRequest? = null
-    private var awaitingGPS = false
+    private var awaitingGPS: Follow? = null
+    var travelCourse by mutableStateOf<Pair<Double, Long>?>(null)
+        private set
+
+    private var headingStart: Fix? = null
 
     init {
         stars.forEach { stop ->
@@ -355,7 +386,11 @@ internal class NativeDashboard(val activity: MainActivity) {
     }
 
     fun completeIntro() {
-        prefs.edit { putBoolean("native.intro", true) }
+        prefs.edit {
+            putBoolean("native.intro", true)
+            putString("news.edition", guide.latest)
+        }
+        hasNews = false
         welcomed = true
         focus(city.point, 15f)
         refreshSession()
@@ -475,7 +510,21 @@ internal class NativeDashboard(val activity: MainActivity) {
     private fun updateLocation() {
         val raw = TripSession.active?.fix ?: phone?.fix
         fix = raw?.takeIf { it.usable(now()) && it.point.inBelgium() }
-        if (awaitingGPS && fix != null) locate()
+        val latest = fix
+        if (latest == null) {
+            travelCourse = null
+            headingStart = null
+        } else {
+            val course = travelBearing(headingStart, latest)
+            if (course != null) travelCourse = course to latest.time
+            if (
+                headingStart == null ||
+                    course != null ||
+                    latest.time - (headingStart?.time ?: 0) > 9
+            )
+                headingStart = latest
+            awaitingGPS?.let { locate(it) }
+        }
     }
 
     fun dispose() {
@@ -590,29 +639,31 @@ internal class NativeDashboard(val activity: MainActivity) {
         target = ViewTarget(points.first(), 16f, points)
     }
 
-    fun locate() {
+    fun locate(mode: Follow = if (follow == Follow.HEADING) Follow.HEADING else Follow.USER) {
         if (!permissions.gps) {
             activity.requestLocation { granted ->
                 if (granted) {
                     refreshSession()
-                    locate()
+                    locate(mode)
                 }
             }
             return
         }
         val point = fix?.point
-        awaitingGPS = point == null
+        awaitingGPS = if (point == null) mode else null
         if (point == null) {
             activity.toast(tr("Recherche du signal GPS…"))
             return
         }
         if (sheet == Sheet.FULL) sheet = Sheet.PARTIAL
-        target = ViewTarget(point, maxOf(zoom, 17f))
-        follow = Follow.USER
+        if (follow != Follow.USER && follow != Follow.HEADING) {
+            target = ViewTarget(point, maxOf(zoom, if (mode == Follow.HEADING) 16f else 17f))
+        }
+        follow = mode
     }
 
     fun unfollow() {
-        awaitingGPS = false
+        awaitingGPS = null
         follow = Follow.NONE
     }
 
@@ -645,9 +696,16 @@ internal class NativeDashboard(val activity: MainActivity) {
     }
 
     private fun refreshArea() {
-        if (!visible || !welcomed || areaJob?.isActive == true) return
+        if (!visible || !welcomed) return
         val radius = mapRadius(zoom)
         val point = center.coarse()
+        if (areaJob?.isActive == true) {
+            if (radius == fetchingRadius && (fetchingAt?.distance(point) ?: 0.0) < radius * 0.34)
+                return
+            areaJob?.cancel()
+        }
+        fetchingAt = point
+        fetchingRadius = radius
         val tracks =
             areaPoint?.let { it.distance(point) > radius * 0.34 } != false ||
                 requestedRadius != radius
@@ -661,7 +719,13 @@ internal class NativeDashboard(val activity: MainActivity) {
         lastArea = SystemClock.elapsedRealtime()
         areaJob = scope.launch {
             try {
-                area = transit(q) { MapArea(it, prior) }
+                val refreshed = transit(q) { MapArea(it, prior) }
+                ensureActive()
+                if (mapRadius(zoom) != radius || center.distance(point) > radius * 0.4) {
+                    lastArea = 0L
+                    return@launch
+                }
+                area = refreshed
                 if (tracks) {
                     areaPoint = point
                     requestedRadius = radius

@@ -294,7 +294,10 @@ function Home({
       : preview
   const at = (onboard ? (simulation ?? now) : mapPreview) ?? now
   const timed = onboard ? sim : mapPreview !== null
-  const timeline = useMemo(() => (regional ? [] : tt.trains(at, timed)), [regional, tt, at, timed])
+  const timeline = useMemo(
+    () => (regional ? [] : tt.trains(at, timed).filter((t) => timed || !!t.observation)),
+    [regional, tt, at, timed],
+  )
   const transfer = useMemo(() => refreshRide(tt, continuation?.next), [tt, continuation])
   const tracked = current === 'run' || onboard ? ride : undefined
   const train = tracked && timeline.find((t) => t.key === tracked.run.key)

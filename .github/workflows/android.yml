@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
-          for asset in metro.json geometry.json languages.json scenery.json foot.json maps.json tunnel.json directions.json cities.json fleet.json fleet.bin google-policy.txt; do
+          for asset in metro.json geometry.json languages.json scenery.json foot.json maps.json tunnel.json directions.json cities.json fleet.json fleet.bin google-policy.txt guide.json release-notes.md; do
             unzip -p "$apk" "assets/$asset" | cmp - "android/app/build/timetable/$asset"
           done
           for page in index.html google.html plans.html; do
@@ -166,15 +166,8 @@ jobs:
           apk="Haltigo-Maps-$VERSION.apk"
           tag="android-v$VERSION"
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.id == 1494289446 and .visibility == "public"')" = true
-          cat > notes.md <<'NOTES'
-          **Haltigo Maps** · Français · Nederlands · Deutsch
-
-          **FR** — La carte et les trajets passent en interface Android native. Choisis une gare ou un arrêt, consulte les prochains départs et règle ton heure d’arrivée. Pendant un trajet, tu peux partager ta progression avec les autres voyageurs. Le partage reste désactivé par défaut. Installe l’APK sans désinstaller l’application.
-
-          **NL** — De kaart en de reisplanner hebben nu een eigen Android-interface. Kies een station of halte, bekijk de volgende vertrekken en stel je gewenste aankomsttijd in. Tijdens een rit kun je je voortgang delen met andere reizigers. Delen staat standaard uit. Installeer de APK zonder de app te verwijderen.
-
-          **DE** — Karte und Routenplaner haben jetzt eine native Android-Oberfläche. Wähle einen Bahnhof oder eine Haltestelle, prüfe die nächsten Abfahrten und lege deine Ankunftszeit fest. Während der Fahrt kannst du deinen Fahrtfortschritt mit anderen teilen. Die Freigabe ist standardmäßig deaktiviert. Installiere die APK, ohne die App zu deinstallieren.
-          NOTES
+          unzip -p "$apk" assets/release-notes.md > notes.md
+          test -s notes.md && test "$(wc -c < notes.md)" -lt 16384 || exit 1
           gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --latest --title "Haltigo Maps Android $VERSION" --notes-file notes.md
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

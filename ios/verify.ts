@@ -48,6 +48,7 @@ check(
 check(!('GMSApiKey' in live) && !('UIBackgroundModes' in live), 'Unexpected extension data access')
 for (const name of [
   'cities.json',
+  'guide.json',
   'maps.json',
   'tunnel.json',
   'directions.json',

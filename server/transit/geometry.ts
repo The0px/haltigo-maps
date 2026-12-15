@@ -125,14 +125,22 @@ export function reported(
   if (!rt) return
   const gps = rt.vehicle(ref, day)
   if (gps) {
-    const { stopId, sequence, ...point } = gps
+    const { stopId, sequence, previousStop, stopped, ...point } = gps
     const segmentEnd = confirmedSegment(
       sequence,
       stopId,
       p.stops.map((i) => p.agency.book.platforms[i].id),
       p.sequences,
     )
-    return { ...point, segmentEnd }
+    const leftPlatform =
+      segmentEnd != null &&
+      previousStop &&
+      distance(previousStop, g.path[g.offsets[segmentEnd - 1]]) < (p.route.line.mode === 'bus' ? 16 : 25)
+    return {
+      ...point,
+      ...(stopped ? { stopped: true } : { segmentEnd }),
+      ...(leftPlatform ? { leftPlatform: true } : {}),
+    }
   }
   if (calls[0].departure > now + 90 || calls.at(-1)!.arrival < now - 60) return
   const time = rt.fresh('positions')

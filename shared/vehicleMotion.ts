@@ -1,6 +1,43 @@
-export function validObservation(source: 'gps' | 'network', time: number, now: number) {
+import { distance } from './geo'
+import type { Coord } from './types'
+
+export const gpsLifetime = 36
+
+export function validObservation(
+  source: 'gps' | 'network',
+  time: number,
+  now: number,
+  unchangedSince?: number,
+) {
   const age = now - time
-  return age >= -15 && age < (source === 'gps' ? 36 : 90)
+  return (
+    age >= -15 &&
+    age < (source === 'gps' ? gpsLifetime : 90) &&
+    (unchangedSince == null || now - unchangedSince < gpsLifetime)
+  )
+}
+
+type Reading = { coord: Coord; time: number; speed?: number; unchangedSince?: number }
+
+// Use only points from one dated trip. A clock refresh in a tunnel is not
+// evidence of movement. A confirmed platform dwell can last indefinitely.
+export function movementEvidence(last: Reading | undefined, point: Reading, stopped: boolean) {
+  if (!last || point.time <= last.time) return {}
+  const elapsed = point.time - (last.unchangedSince ?? last.time)
+  const metres = distance(last.coord, point.coord)
+  if (metres === 0 && !stopped) return { unchangedSince: last.unchangedSince ?? last.time }
+  if (elapsed < gpsLifetime && metres > 45 + 36 * elapsed) return { jump: true }
+  if (
+    !stopped &&
+    point.time - last.time <= gpsLifetime &&
+    metres >= 3 &&
+    metres <= 40 &&
+    last.speed != null &&
+    last.speed < 0.6 &&
+    (point.speed ?? 0) >= 0.6
+  )
+    return { previousStop: last.coord }
+  return {}
 }
 
 // Display only. Never feed projected metres into boarding, arrival, or notifications.

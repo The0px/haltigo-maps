@@ -1,10 +1,10 @@
 import type { Language } from '../../shared/i18n'
 import type { Disruption, Realtime, ServiceTime, VehiclePoint } from '../../shared/transit'
-import { validObservation } from '../../shared/vehicleMotion'
+import { movementEvidence, validObservation } from '../../shared/vehicleMotion'
 import { distance, normalize } from '../../shared/geo'
 import type { Coord } from '../../shared/types'
 import { isoDay, nowSeconds, today } from '../../shared/time'
-import { numberValue, tecSpeed, translated, type Entity, type Payload } from '../live'
+import { distinctVehicles, numberValue, tecSpeed, translated, type Entity, type Payload } from '../live'
 import { tec, retryDelay } from '../bmc'
 import { arr, dep, type Node, type Pattern, type Route, type Run, type Schedule } from './network'
 import { canBoard, canExit, feeds, type Names } from './schema'
@@ -28,7 +28,12 @@ const withdrawn: Prediction = { cancelled: true, calls: [] }
 type Notice = { routes: Set<string>; stops: Set<number>; title: Names; body: Names }
 type Waiting = { destination: string; arrival: number }
 type Position = { toward: string; point: string; distance: number; speed?: number }
-type Report = VehiclePoint & { stopId?: string; sequence?: number }
+type Report = VehiclePoint & {
+  stopId?: string
+  sequence?: number
+  previousStop?: Coord
+  stopped?: boolean
+}
 type StibPayload = { results: Record<string, string>[] }
 const channels = {
   positions: 'vehicle-position',
@@ -191,6 +196,7 @@ export class RealtimeFeed {
   // for a short display estimate. The router still needs a fresh update.
   private railTimes = new Map<string, { until: number; prediction: Prediction }>()
   private vehicles = new Map<string, Report>()
+  private uncertain = new Map<string, Report>()
   private notices: Notice[] = []
   private cancelled = new Map<string, Map<Pattern, Set<number>>>()
   private waiting = new Map<string, Waiting[]>()
@@ -272,7 +278,8 @@ export class RealtimeFeed {
       return
     if (kind === 'positions') {
       const positions = new Map<string, Report>()
-      for (const { vehicle: v } of feed.entity) {
+      const uncertain = new Map<string, Report>()
+      for (const { vehicle: v } of distinctVehicles(feed)) {
         const x = v?.position?.longitude,
           y = v?.position?.latitude
         if (
@@ -296,24 +303,48 @@ export class RealtimeFeed {
           positions.set(ref, last)
           continue
         }
-        const stopped =
-          v.currentStatus === 1 ||
-          (last?.day === day &&
-            last &&
-            time - last.time > 2 &&
-            last.coord[0] === x &&
-            last.coord[1] === y)
-        positions.set(ref, {
-          coord: [x, y],
+        const coord: Coord = [x, y]
+        const speed = tecSpeed(v.position?.speed)
+        const stopped = v.currentStatus === 1
+        const current: Report = {
+          coord,
           time,
           day,
-          speed: stopped ? 0 : tecSpeed(v.position?.speed),
+          speed: stopped ? 0 : speed,
+          stopped,
           bearing: v.position?.bearing,
           stopId: v.stopId,
-          sequence: v.currentStatus !== 1 ? v.currentStopSequence : undefined,
+          sequence: v.currentStopSequence,
           source: 'gps',
-        })
+        }
+        const { jump, unchangedSince, previousStop } = movementEvidence(
+          last?.day === day ? last : undefined,
+          current,
+          stopped,
+        )
+        if (jump) {
+          const check = this.uncertain.get(ref)
+          // Quarantine an isolated GPS spike. Two consistent reports after a
+          // dropout can re-establish the vehicle without traversing the gap.
+          if (
+            !check ||
+            check.day !== day ||
+            check.time >= time ||
+            movementEvidence(check, current, false).jump
+          ) {
+            uncertain.set(ref, current)
+            if (last) positions.set(ref, last)
+            continue
+          }
+        }
+        if (unchangedSince != null) {
+          current.unchangedSince = unchangedSince
+          if (time - unchangedSince > 2) current.speed = 0
+        }
+        if (previousStop) current.previousStop = previousStop
+        positions.set(ref, current)
       }
+      this.uncertain = uncertain
       this.vehicles = positions
     } else if (kind === 'updates') {
       this.updates.clear()
@@ -558,7 +589,10 @@ export class RealtimeFeed {
   *nearbyVehicles(center: Coord, radius: number, at: number) {
     if (!this.vehicles.size || !this.fresh('positions')) return
     for (const [ref, v] of this.vehicles) {
-      if (!validObservation(v.source, v.time, at) || Math.abs(center[1] - v.coord[1]) > radius / 110000)
+      if (
+        !validObservation(v.source, v.time, at, v.unchangedSince) ||
+        Math.abs(center[1] - v.coord[1]) > radius / 110000
+      )
         continue
       const metres = distance(center, v.coord)
       if (metres > radius) continue
@@ -572,8 +606,7 @@ export class RealtimeFeed {
       v &&
       (!v.day || v.day === day) &&
       this.fresh('positions') &&
-      this.now() - v.time < 100 &&
-      v.time <= this.now() + 15
+      validObservation(v.source, v.time, this.now(), v.unchangedSince)
     )
       return v
   }

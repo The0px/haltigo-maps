@@ -88,7 +88,9 @@ export function cabPosition(course: ServiceCourse, trip: TripResult, at: number,
   const { prior, index, t } = window
   const a = course.stops[prior],
     b = course.stops[index]
-  const observed = fix && vehicleAt(trip, at, window)?.time === fix.time ? fix : undefined
+  const latest = vehicleAt(trip, at, window)
+  const observed = fix && latest?.time === fix.time ? fix : undefined
+  if (latest && !observed && !locateObservation(trip, at, window, course.path, course.stops)) return
   const offset = observed ? presentationOffset(observed, at) : a + (b - a) * t
   const next = observed?.index ?? index
   const atStop = observed

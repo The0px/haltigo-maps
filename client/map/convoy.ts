@@ -16,6 +16,8 @@ export function locateService(v: MovingService, time: number): Placement | undef
   if (!point) return
   const path = traceOf(v)
   if (!path?.total) {
+    if (v.bearing != null && Number.isFinite(v.bearing))
+      return { coord: point, offset: 0, heading: v.bearing }
     const later = v.samples?.find((c) => distance(point, c) > 1)
     if (!later) return
     return { coord: point, offset: 0, heading: bearing(point, later) }

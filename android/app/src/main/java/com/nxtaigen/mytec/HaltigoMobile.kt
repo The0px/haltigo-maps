@@ -29,24 +29,25 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
 
 internal val Sun = Color(0xFFFFCF26)
-internal val Ink = Color(0xFF171E2D)
-internal val Paper = Color(0xFFF5F6F9)
-internal val Ocean = Color(0xFF1455C5)
+internal val Ink = Color(0xFF121C38)
+internal val Paper = Color(0xFFF0F4FD)
+internal val Ocean = Color(0xFF174FC3)
 
 private val Light =
     lightColorScheme(
         primary = Ocean,
         onPrimary = Color.White,
-        primaryContainer = Color(0xFFDFEBFF),
+        primaryContainer = Color(0xFFDCE7FF),
         onPrimaryContainer = Color(0xFF103D87),
         secondary = Color(0xFF655319),
         secondaryContainer = Color(0xFFFFECAC),
         onSecondaryContainer = Color(0xFF433400),
         tertiary = Color(0xFF006B55),
-        tertiaryContainer = Color(0xFFC0F2E0),
+        tertiaryContainer = Color(0xFFBDF5E0),
+        onTertiaryContainer = Color(0xFF004635),
         background = Paper,
         onBackground = Ink,
-        surface = Color.White,
+        surface = Color(0xFFFBFCFF),
         onSurface = Ink,
         surfaceContainerLowest = Color.White,
         surfaceContainerLow = Paper,
@@ -66,6 +67,8 @@ private val Night =
         secondaryContainer = Color(0xFF564310),
         onSecondaryContainer = Color(0xFFFFEDB3),
         tertiary = Color(0xFF7EDAB8),
+        tertiaryContainer = Color(0xFF004D40),
+        onTertiaryContainer = Color(0xFFAAF1D7),
         surface = Color(0xFF161A23),
         onSurface = Color(0xFFF4F6FE),
         background = Color(0xFF10131C),
@@ -89,7 +92,11 @@ internal fun HaltigoMobile(model: NativeDashboard) {
                 model.back()
             }
             Surface(Modifier.fillMaxSize()) {
-                if (!model.welcomed) Welcome(model) else MapScreen(model)
+                if (!model.welcomed) Welcome(model)
+                else {
+                    MapScreen(model)
+                    HelpOverlay(model)
+                }
             }
         }
     }
@@ -110,8 +117,9 @@ internal fun Symbol(
     label: String? = null,
     size: Int = 22,
     tint: Color = LocalContentColor.current,
+    modifier: Modifier = Modifier,
 ) {
-    Icon(painterResource(id), label, Modifier.size(size.dp), tint = tint)
+    Icon(painterResource(id), label, modifier.size(size.dp), tint = tint)
 }
 
 @DrawableRes
@@ -135,7 +143,7 @@ internal fun Section(title: String) {
         title,
         Modifier.padding(top = 10.dp, bottom = 3.dp).semantics { heading() },
         style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
     )
 }
 
@@ -151,34 +159,33 @@ internal fun Caption(value: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun Brand(label: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Mark(40)
-        Column {
-            Row {
-                Text(
-                    "Haltigo",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.7).sp,
-                )
-                Text(
-                    " Maps",
-                    fontSize = 20.sp,
-                    letterSpacing = (-0.7).sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    BoxWithConstraints(modifier) {
+        val showName = maxWidth > 88.dp
+        val tight =
+            maxWidth < 178.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.18
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Mark(if (tight) 36 else 42)
+            if (showName)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (tight) "Haltigo" else "Haltigo Maps",
+                        fontSize = if (tight) 18.sp else 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.7).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
         }
     }
 }
@@ -208,6 +215,54 @@ internal fun Primary(
 }
 
 @Composable
+internal fun RowSymbol(@DrawableRes icon: Int, active: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val (bg, fg) =
+        when (icon) {
+            R.drawable.ht_train_front -> Color(0xFF164FB8) to Color.White
+            R.drawable.ht_train_front_tunnel -> Color(0xFF5C37B2) to Color.White
+            R.drawable.ht_tram_front -> Color(0xFF006658) to Color.White
+            R.drawable.ht_bus_front -> Sun to Ink
+            R.drawable.ht_sparkles -> Ink to Sun
+            R.drawable.ht_shield_check,
+            R.drawable.ht_bell,
+            R.drawable.ht_audio_lines,
+            R.drawable.ht_smartphone -> colors.tertiaryContainer to colors.onTertiaryContainer
+            R.drawable.ht_languages,
+            R.drawable.ht_book_open -> colors.secondaryContainer to colors.onSecondaryContainer
+            else ->
+                if (active) colors.primary to colors.onPrimary
+                else colors.primaryContainer to colors.onPrimaryContainer
+        }
+    Surface(
+        modifier = Modifier.size(42.dp),
+        shape =
+            when (icon) {
+                R.drawable.ht_train_front,
+                R.drawable.ht_map_pin -> CircleShape
+                R.drawable.ht_train_front_tunnel ->
+                    RoundedCornerShape(
+                        topStart = 19.dp,
+                        topEnd = 19.dp,
+                        bottomStart = 19.dp,
+                        bottomEnd = 6.dp,
+                    )
+                else -> RoundedCornerShape(14.dp)
+            },
+        color = bg,
+        contentColor = fg,
+    ) {
+        Box(contentAlignment = Alignment.Center) { Symbol(icon, size = 23) }
+    }
+}
+
+internal fun rowShape(index: Int, count: Int): RoundedCornerShape {
+    val top = if (index <= 0) 24.dp else 6.dp
+    val bottom = if (index >= count - 1) 24.dp else 6.dp
+    return RoundedCornerShape(top, top, bottom, bottom)
+}
+
+@Composable
 internal fun ListRow(
     title: String,
     detail: String? = null,
@@ -215,12 +270,13 @@ internal fun ListRow(
     chosen: Boolean = false,
     onClick: (() -> Unit)? = null,
     toggle: Boolean? = null,
+    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val color =
         if (chosen) MaterialTheme.colorScheme.primaryContainer
         else MaterialTheme.colorScheme.surfaceContainerLow
-    Surface(color = color, shape = RoundedCornerShape(20.dp)) {
+    Surface(color = color, shape = shape) {
         Row(
             Modifier.fillMaxWidth()
                 .then(
@@ -231,12 +287,12 @@ internal fun ListRow(
                         else -> Modifier.clickable(role = Role.Button, onClick = onClick)
                     },
                 )
-                .padding(horizontal = 16.dp, vertical = 13.dp)
-                .heightIn(min = 26.dp),
+                .heightIn(min = 54.dp)
+                .padding(horizontal = 13.dp, vertical = if (trailing != null) 9.dp else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (icon != null) Symbol(icon, tint = MaterialTheme.colorScheme.primary)
+            if (icon != null) RowSymbol(icon, chosen || toggle == true)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     title,
@@ -269,15 +325,26 @@ internal fun Option(
     text: String,
     selected: Boolean,
     help: String? = null,
+    @DrawableRes icon: Int? = null,
+    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
     onChange: (Boolean) -> Unit,
 ) {
     ListRow(
         text,
         help,
+        icon = icon,
         toggle = selected,
+        shape = shape,
         onClick = { onChange(!selected) },
     ) {
-        Switch(selected, onCheckedChange = null)
+        Switch(
+            selected,
+            onCheckedChange = null,
+            thumbContent =
+                if (selected) {
+                    { Icon(Icons.Default.Check, null, Modifier.size(SwitchDefaults.IconSize)) }
+                } else null,
+        )
     }
 }
 
@@ -401,6 +468,10 @@ internal fun PermissionList(model: NativeDashboard) {
 @Composable
 private fun Welcome(model: NativeDashboard) {
     val step = model.intro
+    if (step >= 3) {
+        GuideTour(model.guide, model::back, model::completeIntro)
+        return
+    }
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 540.dp)
@@ -467,42 +538,14 @@ private fun Welcome(model: NativeDashboard) {
                                 Regions(model)
                             }
                             2 -> PermissionList(model)
-                            else -> {
-                                ListRow(
-                                    tr("Explore la carte"),
-                                    tr(
-                                        "Touche une ligne, un véhicule ou un arrêt pour voir les horaires.",
-                                    ),
-                                    R.drawable.ht_map,
-                                )
-                                ListRow(
-                                    tr("Prépare ton trajet"),
-                                    tr(
-                                        "Choisis ta destination, ton réseau et l’heure à laquelle tu veux arriver.",
-                                    ),
-                                    R.drawable.ht_route,
-                                )
-                                ListRow(
-                                    tr("Suis le trajet"),
-                                    tr("Commence la marche puis indique quand tu montes à bord."),
-                                    R.drawable.ht_navigation,
-                                )
-                                ListRow(
-                                    tr("En direct ou estimé"),
-                                    tr(
-                                        "Sans position récente, les véhicules avancent d’après les horaires.",
-                                    ),
-                                    R.drawable.ht_clock_3,
-                                )
-                            }
                         }
                     }
                 }
             }
             if (step > 0) {
                 Spacer(Modifier.height(10.dp))
-                Primary(if (step == 3) tr("Ouvrir la carte") else tr("Continuer")) {
-                    if (step == 3) model.completeIntro() else model.intro++
+                Primary(if (step == 2) tr("Découvrir Haltigo") else tr("Continuer")) {
+                    model.intro++
                 }
             }
         }

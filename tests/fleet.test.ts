@@ -170,6 +170,54 @@ describe('Progression sur une voie', () => {
     expect(displayedCoord(bus, 141)).toBeUndefined()
     expect(movingAt(bus, 141)).toBeFalse()
   })
+  test('Couillet · une déviation conserve la position et le cap mesurés et saute Pechon', () => {
+    const coord = move(start, 270, 440)
+    const trip: TripResult = {
+      ...run,
+      line: { ...run.line, mode: 'bus', operator: 'tec', name: '13' },
+      calls: run.calls.map((c, i) => (i === 1 ? { ...c, status: 'skipped' } : c)),
+      vehicle: { source: 'gps', day: run.day, time: 106, coord, bearing: 148, speed: 9, segmentEnd: 1 },
+    }
+    const vehicle = movingService(trip, 110)!
+    expect(vehicle.trace).toBeUndefined()
+    expect(locateService(vehicle, 114)).toEqual({ coord, offset: 0, heading: 148 })
+    expect(serviceProgress(trip, 110)).toMatchObject({ index: 2, atStop: false, offRoute: true })
+    const course = serviceCourse(trip)!
+    expect(cabPosition(course, trip, 110, cabFix(course, trip, 110))).toBeUndefined()
+    delete trip.vehicle!.segmentEnd
+    expect(movingService(trip, 110)!.next).toBe('')
+    expect(displayedCoord(vehicle, 142)).toBeUndefined()
+  })
+  test('Gare Centrale · pas de durée fixe quand la rame repart ou reste à quai', () => {
+    for (const time of [117, 118, 126, 150, 192]) {
+      const vehicle = {
+        day: run.day,
+        time,
+        coord: corner,
+        source: 'gps' as const,
+        stopped: true,
+        speed: 0,
+      }
+      expect(serviceProgress({ ...run, vehicle }, time)).toMatchObject({
+        index: 1,
+        atStop: true,
+        done: false,
+      })
+      const start = {
+        ...vehicle,
+        stopped: false,
+        coord: move(corner, 180, 4),
+        speed: 3,
+        bearing: 0,
+        segmentEnd: 2,
+        leftPlatform: true,
+      }
+      expect(serviceProgress({ ...run, vehicle: start }, time + 1)).toMatchObject({
+        index: 2,
+        atStop: false,
+      })
+    }
+  })
   test('aucune avancée inventée à l’arrêt, en sens contraire ou sans géométrie fiable', () => {
     const base = {
       day: run.day,

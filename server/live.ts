@@ -78,6 +78,42 @@ export function tecSpeed(speed?: number) {
   return typeof speed === 'number' && speed >= 0 && speed <= 100 ? speed / 3.6 : undefined
 }
 
+// A vehicle can be assigned its next trip while the last report for its
+// incoming trip is still present in the same snapshot. Only an explicit
+// fleet identifier is evidence of identity. Never merge by route or distance.
+export function distinctVehicles(feed: Payload) {
+  const identified = new Map<string, { entity: Entity; time: number }>()
+  const unassigned: Entity[] = []
+  const published = numberValue(feed.header.timestamp) ?? 0
+  for (const entity of feed.entity) {
+    const v = entity.vehicle
+    const point = v?.position
+    if (
+      !v ||
+      !point ||
+      !(point.longitude > 2 && point.longitude < 7 && point.latitude > 49 && point.latitude < 52) ||
+      [3, 7].includes(v.trip?.scheduleRelationship ?? 0)
+    )
+      continue
+    const time = numberValue(v.timestamp) || published
+    const key = v.vehicle?.id?.trim()
+    if (!key || /^(0+|-1|unknown|null|n\/?a)$/i.test(key)) {
+      unassigned.push(entity)
+      continue
+    }
+    if (time > published + 15) continue
+    const last = identified.get(key)
+    if (
+      !last ||
+      time > last.time ||
+      (time === last.time && (v.trip?.tripId ?? '') > (last.entity.vehicle?.trip?.tripId ?? ''))
+    ) {
+      identified.set(key, { entity, time })
+    }
+  }
+  return unassigned.concat(Array.from(identified.values(), (v) => v.entity))
+}
+
 export function confirmedSegment(
   seq: number | undefined,
   stop: string | undefined,
@@ -114,7 +150,7 @@ export function createDecoder(network: Network) {
   function vehicles(payload: Payload): Observation[] {
     const stopped = new Map<string, number>()
     const items: Observation[] = []
-    for (const { vehicle: v, id } of payload.entity) {
+    for (const { vehicle: v, id } of distinctVehicles(payload)) {
       const line = getLine(v?.trip)
       const pos = v?.position
       if (

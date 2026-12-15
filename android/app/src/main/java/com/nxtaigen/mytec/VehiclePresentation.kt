@@ -1,0 +1,198 @@
+package com.nxtaigen.mytec
+
+import kotlin.math.*
+
+// Use the measured course while moving. Never turn on stationary GPS noise.
+internal fun travelBearing(from: Fix?, to: Fix): Double? {
+    if (to.accuracy > 30 || (to.speed != null && to.speed < 0.8)) return null
+    if (to.course != null && (to.speed ?: 0.0) >= 1.15 && to.course.isFinite()) return to.course
+    if (from == null || to.time - from.time !in 1..10 || from.accuracy > 30) return null
+    val d = from.point.distance(to.point)
+    if (d < max(5.0, 0.65 * (from.accuracy + to.accuracy)) || d > 65 * (to.time - from.time) + 20)
+        return null
+    return from.point.bearing(to.point)
+}
+
+internal fun compassBearing(
+    course: Pair<Double, Long>?,
+    now: Long,
+    compass: Double?,
+    compassRecent: Boolean,
+): Double? {
+    if (course != null && now - course.second in 0..5 && course.first.isFinite())
+        return course.first
+    return compass?.takeIf { compassRecent && it.isFinite() }
+}
+
+// Presentation only. The dot and its camera sample the same point on the
+// monotonic clock. Neither that point nor its velocity leaves this view.
+internal class LocationPresentation {
+    private var fix: Fix? = null
+    private var from: Point? = null
+    private var to: Point? = null
+    private var epoch = 0L
+    private var horizon = 0L
+    private var correction = 0L
+
+    fun update(next: Fix?, ms: Long, animate: Boolean) {
+        if (next == fix) return
+        val old = fix
+        val current = point(ms)
+        fix = next
+        from = next?.point
+        to = next?.point
+        epoch = ms
+        correction = 0
+        horizon = 0
+        if (!animate || next == null || next.accuracy > 35) return
+        val sample = next.measuredAtMs ?: ms
+        val age = ms - sample
+        if (age !in 0L..1500L) return
+        val period = if (old?.measuredAtMs != null) sample - old.measuredAtMs else 1000L
+        if (old != null && current != null && period in 1L..5000L && old.accuracy <= 35) {
+            val gap = current.distance(next.point)
+            if (gap > 65 * (period / 1000.0) + max(old.accuracy, next.accuracy)) return
+            if (gap > 0.1) {
+                from = current
+                correction = (period * 0.75).toLong().coerceIn(260L, 1000L)
+            }
+        }
+        // Extrapolate at most one short interval from a reliable course.
+        // Tight bounds limit overshoot at corners and on loss of reception.
+        val speed = next.speed ?: return
+        val heading = next.course ?: return
+        if (!heading.isFinite() || speed !in 1.15..60.0 || next.accuracy > 20 || age > 700) return
+        horizon = minOf(1250L - age, (16000 / speed).toLong())
+        val metres = horizon * 0.001 * speed
+        val angle = Math.toRadians(heading)
+        to =
+            Point(
+                next.point.lon +
+                    sin(angle) * metres / (111195 * cos(Math.toRadians(next.point.lat))),
+                next.point.lat + cos(angle) * metres / 111195,
+            )
+    }
+
+    fun moving(ms: Long) = ms - epoch < max(correction, horizon)
+
+    fun point(ms: Long): Point? {
+        val sample = fix?.point ?: return null
+        val elapsed = (ms - epoch).coerceAtLeast(0)
+        val start = from ?: return sample
+        val end = to ?: return sample
+        if (elapsed >= max(correction, horizon)) return end
+        val weight = if (correction == 0L) 1.0 else min(1.0, elapsed.toDouble() / correction)
+        val basis = start.mix(sample, weight)
+        if (horizon == 0L) return basis
+        val advance = min(1.0, elapsed.toDouble() / horizon)
+        return Point(
+            basis.lon + (end.lon - sample.lon) * advance,
+            basis.lat + (end.lat - sample.lat) * advance,
+        )
+    }
+}
+
+// One short correction per new observation, always along its actual path.
+// Camera frames, fetch retries and unchanged reports never restart the clock.
+internal class VehiclePresentation {
+    private data class Correction(val from: Double, val start: Double, val duration: Double)
+
+    private var corrections = mutableMapOf<RunKey, Correction>()
+    private var known = emptyMap<RunKey, MapVehicle>()
+
+    fun update(fleet: List<MapVehicle>, now: Double, animate: Boolean) {
+        val next = mutableMapOf<RunKey, Correction>()
+        if (animate)
+            for (vehicle in fleet) {
+                val old = known[vehicle.key] ?: continue
+                if (old.source != vehicle.source || old.time > vehicle.time) continue
+                if (old.time == vehicle.time && old.point == vehicle.point) {
+                    corrections[vehicle.key]?.let { next[vehicle.key] = it }
+                    continue
+                }
+                val from = pose(old, now) ?: continue
+                val target = vehicle.pose(now) ?: continue
+                val path = target.path ?: continue
+                val hit = path.project(from.point)
+                val delta = target.offset - hit.offset
+                if (
+                    hit.distance < 16 &&
+                        abs(delta) > 0.6 &&
+                        delta in -36.0..280.0 &&
+                        target.point.distance(path.at(target.offset)) < 2
+                ) {
+                    next[vehicle.key] =
+                        Correction(hit.offset, now, (abs(delta) / 26).coerceIn(0.35, 1.8))
+                }
+            }
+        corrections = next
+        known = fleet.associateBy { it.key }
+    }
+
+    fun pose(item: MapVehicle, now: Double): MapPose? {
+        val target = item.pose(now) ?: return null
+        val shift = corrections[item.key] ?: return target
+        val path = target.path ?: return target
+        val t = ((now - shift.start) / shift.duration).coerceIn(0.0, 1.0)
+        if (t >= 1) {
+            corrections.remove(item.key)
+            return target
+        }
+        val s = shift.from + (target.offset - shift.from) * t * (2 - t)
+        return target.copy(point = path.at(s), offset = s)
+    }
+}
+
+// Screen-space bounds of the body and its label. Keep the actual coordinates
+// unchanged, including on opposing lanes and in curves. Units are pixels.
+internal class VehicleFootprint(
+    val x: Float,
+    val y: Float,
+    length: Double,
+    heading: Double,
+    tilt: Double,
+    private val dp: Float,
+    private var textWidth: Float,
+    lift: Float,
+) {
+    private val theta = Math.toRadians(heading)
+    private val dx = abs(sin(theta)) * length / 2
+    private val dy = abs(cos(theta) * cos(Math.toRadians(tilt))) * length / 2
+    private val hx = dx + max(6.0 * dp, length * 0.075)
+    private val hy = dy + max(7.0 * dp, length * 0.085)
+    private val labelY = y + (0.5f - lift) * 28 * dp
+
+    private var labelX = x
+    val anchorX: Float
+        get() = 0.5f + (x - labelX) / textWidth
+
+    // Only the badge may move away from a control or the edge of the screen.
+    // The vehicle, its hit point and its geographic position stay on the route.
+    fun placeLabel(width: Float, viewportWidth: Int, visibleBottom: Int) {
+        textWidth = width
+        val dock = labelY > visibleBottom - 202 * dp && labelY <= visibleBottom + 6 * dp
+        val left = 4 * dp + width / 2
+        val right = viewportWidth - (if (dock) 70 else 4) * dp - width / 2
+        labelX =
+            if (x in 0f..viewportWidth.toFloat() && right >= left) x.coerceIn(left, right) else x
+    }
+
+    fun overlaps(other: VehicleFootprint, margin: Float = 0f): Boolean {
+        val ax = abs(other.x - x)
+        return (ax < hx + other.hx + margin && abs(other.y - y) < hy + other.hy + margin) ||
+            (abs(other.labelX - labelX) < (textWidth + other.textWidth) / 2 + 2 * dp + margin &&
+                abs(other.labelY - labelY) < 30 * dp + margin) ||
+            (abs(other.x - labelX) < textWidth / 2 + other.hx + margin &&
+                abs(other.y - labelY) < 14 * dp + other.hy + margin) ||
+            (abs(other.labelX - x) < other.textWidth / 2 + hx + margin &&
+                abs(y - other.labelY) < 14 * dp + hy + margin)
+    }
+}
+
+internal fun fleetName(group: List<PublicService>): String {
+    val labels = group.map { it.line.name }.distinct()
+    return if (labels.size == 1) {
+        if (group.size == 1) labels.first() else labels.first() + " ×" + group.size
+    } else if (group.size == 2) labels.joinToString(" · ")
+    else labels.take(2).joinToString(" · ") + " +" + (group.size - 2)
+}

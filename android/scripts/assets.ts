@@ -1,5 +1,6 @@
 import { nativeAssets } from '../../mobile/assets'
 import { googleMapPolicy } from '../../shared/googlePolicy'
+import { releaseText } from '../../mobile/riderGuide'
 import { nativeMessages } from './translations'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,6 +12,7 @@ import type { Network } from '../../shared/types'
 const output = process.argv[2]
 await mkdir(output, { recursive: true })
 await nativeAssets(output)
+await Bun.write(join(output, 'release-notes.md'), releaseText(nativeMessages))
 await Bun.write(join(output, 'google-policy.txt'), googleMapPolicy)
 await Bun.write(join(output, 'languages.json'), JSON.stringify(nativeMessages))
 const file = 'data/metro.json.gz'

@@ -24,6 +24,7 @@ import { distance, inBelgium } from '../../shared/geo'
 import { paceAdjustment } from '../../shared/walking'
 import {
   courseOf,
+  mapVehicle,
   movingService,
   presentationOffset,
   serviceProgress,
@@ -738,11 +739,12 @@ export function TransitPanel({
       return journey.legs.flatMap((leg) => {
         const vehicle =
           leg === liveLeg && activeService.value ? movingService(activeService.value, now) : leg.vehicle
-        return vehicle ? [vehicle] : []
+        const live = mapVehicle(vehicle)
+        return live ? [live] : []
       })
     if (!trip) return area.value?.vehicles ?? emptyVehicles
     if (!onSection) return emptyVehicles
-    if (assisted != null && progress) {
+    if (assisted != null && progress && !progress.offRoute) {
       const course = courseOf(trip.path)
       const vehicle = movingService(trip, tripTime, {
         ...progress,
@@ -754,7 +756,7 @@ export function TransitPanel({
       if (vehicle && onBoard?.assistedAt) vehicle.until = onBoard.assistedAt + 18
       return vehicle ? [vehicle] : []
     }
-    const vehicle = movingService(trip, tripTime, progress)
+    const vehicle = mapVehicle(movingService(trip, tripTime, progress), preview)
     return vehicle ? [vehicle] : emptyVehicles
   }, [
     area.value,

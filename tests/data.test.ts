@@ -99,7 +99,8 @@ describe('Flux GTFS-RT', () => {
       return t.trains(timestamp, false).filter((train) => train.key === ride.run.key)
     }
     expect(read(when - 60)[0].observation).toBeDefined()
-    expect(read(when - 20)[0].observation).toBeDefined()
+    expect(read(when - 25)[0].observation).toBeDefined()
+    expect(read(when - 24)[0].observation).toBeUndefined()
     const estimated = read(when)
     expect(estimated).toHaveLength(1)
     expect(estimated[0].observation).toBeUndefined()

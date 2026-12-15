@@ -352,6 +352,7 @@ export const messages = {
   'Quai {0}': ['Perron {0}', 'Steig {0}'],
   'Nouvelle voie': ['Spoorwijziging', 'Gleisänderung'],
   'Horaires actualisés': ['Bijgewerkte tijden', 'Aktualisierte Zeiten'],
+  'Position indisponible': ['Locatie niet beschikbaar', 'Position nicht verfügbar'],
   'Position transmise': ['Gemelde positie', 'Gemeldete Position'],
   'D’après les horaires': ['Volgens de dienstregeling', 'Laut Fahrplan'],
   'Aucun passage dans les prochaines 24 h.': [
@@ -1076,6 +1077,7 @@ export const messages = {
   'Ligne par défaut': ['Standaardlijn', 'Standardlinie'],
   'Station d’accueil': ['Starthalte', 'Starthaltestelle'],
   'Allure de marche': ['Wandeltempo', 'Gehgeschwindigkeit'],
+  'Dans le sens de la marche': ['In de rijrichting', 'In Bewegungsrichtung'],
   'Boussole à pied': ['Wandelkompas', 'Kompass zu Fuß'],
   'En guidage GPS, orienter la vue et le plan selon la direction du téléphone.': [
     'Draai tijdens gps-begeleiding de weergave en de kaart mee met je telefoon.',

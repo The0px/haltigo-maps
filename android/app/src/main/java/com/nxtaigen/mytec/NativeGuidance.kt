@@ -39,7 +39,16 @@ internal fun VehicleSheet(model: NativeDashboard) {
                 if (upcoming == null) null
                 else current.stopLabel(time)?.let { it + " · " + upcoming.stop.pin }
             val note =
-                listOfNotNull(stop, if (run.schematic) tr("Tracé indicatif") else null)
+                listOfNotNull(
+                        stop,
+                        current
+                            ?.motion
+                            ?.takeIf { it.measured && it.fresh(time.toDouble()) }
+                            ?.let {
+                                tr("Signal il y a {0} s", (time - it.time).coerceAtLeast(0))
+                            },
+                        if (run.schematic) tr("Tracé indicatif") else null,
+                    )
                     .joinToString("\n")
             NoticeBox(label, note)
         }
@@ -297,42 +306,89 @@ private fun UpdatePanel(model: NativeDashboard) {
 @Composable
 internal fun SettingsSheet(model: NativeDashboard) {
     var selection by remember { mutableIntStateOf(0) }
-    ListRow(
-        tr("Langue"),
-        when (model.language) {
-            "de" -> "Deutsch"
-            "nl" -> "Nederlands"
-            else -> "Français"
-        },
-        onClick = { selection = 1 },
-    )
-    ListRow(
-        tr("Ville de départ"),
-        model.city.name,
-        R.drawable.ht_map_pin,
-        onClick = { selection = 2 },
-    )
+    val gap = Arrangement.spacedBy(3.dp)
+    Column(verticalArrangement = gap) {
+        ListRow(
+            tr("Langue"),
+            when (model.language) {
+                "de" -> "Deutsch"
+                "nl" -> "Nederlands"
+                else -> "Français"
+            },
+            R.drawable.ht_languages,
+            shape = rowShape(0, 2),
+            onClick = { selection = 1 },
+        )
+        ListRow(
+            tr("Ville de départ"),
+            model.city.name,
+            R.drawable.ht_map_pin,
+            shape = rowShape(1, 2),
+            onClick = { selection = 2 },
+        )
+    }
     Section(tr("Carte"))
-    Option(tr("Bâtiments 3D"), model.buildings) { model.setOption("buildings", it) }
-    Option(tr("Véhicules 3D"), model.vehicles3d) { model.setOption("fleet", it) }
-    ListRow(
-        tr("Visite 3D"),
-        tr("Stations et cabines"),
-        R.drawable.ht_box,
-        onClick = {
-            model.activity.open(Intent(model.activity, ImmersiveActivity::class.java))
-        },
-    )
+    Column(verticalArrangement = gap) {
+        Option(
+            tr("Bâtiments 3D"),
+            model.buildings,
+            icon = R.drawable.ht_building_complex,
+            shape = rowShape(0, 3),
+        ) {
+            model.setOption("buildings", it)
+        }
+        Option(
+            tr("Véhicules 3D"),
+            model.vehicles3d,
+            icon = R.drawable.ht_layers,
+            shape = rowShape(1, 3),
+        ) {
+            model.setOption("fleet", it)
+        }
+        ListRow(
+            tr("Visite 3D"),
+            tr("Stations et cabines"),
+            R.drawable.ht_box,
+            shape = rowShape(2, 3),
+            onClick = {
+                model.activity.open(Intent(model.activity, ImmersiveActivity::class.java))
+            },
+        )
+    }
     Section(tr("Mon trajet"))
-    Option(tr("Guidage vocal"), model.voice) { model.setOption("voice", it) }
-    Option(tr("Notifications à chaque arrêt"), model.stops) { model.setOption("stops", it) }
-    Option(tr("Capteurs du téléphone"), model.sensors) { model.setOption("sensors", it) }
-    ListRow(
-        tr("Autorisations"),
-        model.activity.promotionStatus(),
-        R.drawable.ht_bell,
-        onClick = { selection = 3 },
-    )
+    Column(verticalArrangement = gap) {
+        Option(
+            tr("Guidage vocal"),
+            model.voice,
+            icon = R.drawable.ht_audio_lines,
+            shape = rowShape(0, 4),
+        ) {
+            model.setOption("voice", it)
+        }
+        Option(
+            tr("Notifications à chaque arrêt"),
+            model.stops,
+            icon = R.drawable.ht_bell,
+            shape = rowShape(1, 4),
+        ) {
+            model.setOption("stops", it)
+        }
+        Option(
+            tr("Capteurs du téléphone"),
+            model.sensors,
+            icon = R.drawable.ht_smartphone,
+            shape = rowShape(2, 4),
+        ) {
+            model.setOption("sensors", it)
+        }
+        ListRow(
+            tr("Autorisations"),
+            model.activity.promotionStatus(),
+            R.drawable.ht_shield_check,
+            shape = rowShape(3, 4),
+            onClick = { selection = 3 },
+        )
+    }
     Section(tr("Vitesse de marche"))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         listOf("relaxed" to tr("Tranquille"), "normal" to tr("Normale"), "brisk" to tr("Rapide"))
@@ -356,12 +412,23 @@ internal fun SettingsSheet(model: NativeDashboard) {
             )
         }
     }
+    Section(tr("Aide et nouveautés"))
+    ListRow(
+        tr("Revoir le tutoriel"),
+        icon = R.drawable.ht_book_open,
+        onClick = { model.help = HelpPage.TOUR },
+    )
+    NewsRow(model)
     UpdatePanel(model)
     Section(tr("Sources"))
     Caption(
         "SNCB / NMBS · TEC · STIB / MIVB · De Lijn\nBelgian Mobility Company · Google Maps\n© OpenStreetMap contributors · SPW",
     )
-    ListRow(tr("Données et confidentialité"), onClick = { selection = 4 })
+    ListRow(
+        tr("Données et confidentialité"),
+        icon = R.drawable.ht_shield_check,
+        onClick = { selection = 4 },
+    )
     if (selection != 0)
         AlertDialog(
             onDismissRequest = { selection = 0 },

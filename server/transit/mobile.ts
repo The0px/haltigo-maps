@@ -3,6 +3,7 @@ import { serviceCourse } from '../../shared/serviceCourse'
 import { match, alignSpans, type Span } from '../../shared/railSurvey'
 import { tunnelProfile } from '../../shared/tunnelProfile'
 import {
+  mapVehicle,
   movingService,
   serviceProgress,
   traceOf,
@@ -75,11 +76,11 @@ function sections(trip: TripResult) {
 // Neither a playback nor a rider contribution can enter this public response.
 export function nativeDisplay(trip: TripResult, at: number, full: boolean) {
   const progress = serviceProgress(trip, at)
-  const motion = movingService(trip, at, progress)
+  const motion = mapVehicle(movingService(trip, at, progress))
   return {
     at,
     family: fleetFor(trip.line),
-    index: progress?.index,
+    index: progress?.uncertainNext ? undefined : progress?.index,
     stopped: progress?.atStop,
     done: progress?.done,
     waiting: progress?.waiting,

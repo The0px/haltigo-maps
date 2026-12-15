@@ -1,0 +1,59 @@
+// Append new rider-facing editions at the front. A build number alone
+// must never reopen the tour or repeat unchanged release notes.
+export const riderGuide = {
+  steps: [
+    {
+      kind: 'stop',
+      title: 'Les arrêts près de toi',
+      body: 'Fais glisser le panneau vers le haut. Touche un arrêt pour voir les prochains départs. L’étoile le garde dans tes favoris.',
+    },
+    {
+      kind: 'arrive',
+      title: 'Arrive à l’heure',
+      body: 'Touche « Où vas-tu ? » et choisis ta destination. Avec « Arriver avant », indique ton heure d’arrivée. La marche est comprise.',
+    },
+    {
+      kind: 'line',
+      title: 'Choisis ta ligne',
+      body: 'Dans « Transports », choisis ton réseau et ta ligne. Sur la carte, touche un véhicule pour voir sa destination et ses prochains arrêts.',
+    },
+    {
+      kind: 'ride',
+      title: 'Suis ton trajet',
+      body: 'Lance le guidage et indique quand tu montes à bord. ≈ indique une estimation, ◷ un signal plus ancien. Si le signal du TEC se perd, les horaires restent disponibles.',
+    },
+  ],
+  notes: [
+    {
+      id: 'map-signals',
+      title: 'La carte en direct',
+      lines: [
+        'La carte affiche les bus et trams du TEC qui ont envoyé une position récente. Les autres restent dans les horaires.',
+        'Deux véhicules au même endroit ? Touche leurs numéros pour choisir celui que tu veux suivre.',
+        'Touche la boussole pour tourner la carte dans le sens de ton trajet. Touche-la à nouveau pour remettre le nord en haut.',
+        'Les arrêts sont plus faciles à repérer et tu peux faire défiler les panneaux jusqu’en bas.',
+        'Tu peux revoir le tutoriel à tout moment dans les paramètres.',
+      ],
+    },
+    {
+      id: 'networks',
+      title: 'La carte et les arrêts',
+      lines: ['Retrouve les départs de la SNCB, du TEC, de la STIB et de De Lijn dans une seule appli.'],
+    },
+  ],
+} as const
+
+export function releaseText(catalog: Record<string, readonly [string, string]>) {
+  return (
+    ['Français', 'Nederlands', 'Deutsch']
+      .map((locale, i) => {
+        const translate = (s: string) => (i === 0 ? s : catalog[s][i - 1])
+        return [
+          '### ' + locale,
+          '',
+          ...riderGuide.notes[0].lines.map((key) => '- ' + translate(key)),
+        ].join('\n')
+      })
+      .join('\n\n') + '\n'
+  )
+}

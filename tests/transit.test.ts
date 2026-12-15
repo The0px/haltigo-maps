@@ -20,6 +20,8 @@ import {
   area,
 } from '../server/transit/explore'
 import { connections } from '../server/transit/router'
+import { distinctVehicles } from '../server/live'
+import { nativeDisplay } from '../server/transit/mobile'
 import { RealtimeFeed, callTime, bridgeRailGaps } from '../server/transit/realtime'
 import { networksFor, parseQuery } from '../server/transit/query'
 import { alignPlatform, throughPlatform, trainGeometry } from '../server/transit/railway'
@@ -901,6 +903,8 @@ describe('Correspondances et suivi', () => {
       })
       expect(area(region, input, 'fr', clock).vehicles.map((v) => v.ref)).toEqual(['run2'])
       clock += 36
+      expect(live.vehicle('run1', day)).toBeUndefined()
+      expect(live.vehicle('run2', day)).toBeUndefined()
       expect(area(region, input, 'fr', clock).vehicles).toHaveLength(0)
     } finally {
       schedule.close()
@@ -927,6 +931,104 @@ describe('Correspondances et suivi', () => {
     expect(serviceProgress(trip, t + 95)?.source).toBe('planned')
     const res = area(net, { operator: 'tec', center: [4.445, 50.435], radius: 5000 }, 'fr', t)
     expect(res.vehicles[0]).toMatchObject({ source: 'gps', time: t - 10 })
+    rt('tec')
+  })
+  test('Sambre · ne met pas sur la carte TEC en direct les passages du seul horaire', () => {
+    const t = at('08:06')
+    rt('tec', t)
+    const input = { operator: 'tec' as const, center: [4.445, 50.435] as [number, number], radius: 5000 }
+    const run = feed('tec').find('first', day)!
+    expect(area(net, input, 'fr', t).vehicles).toHaveLength(0)
+    expect(area(net, { ...input, at: t }, 'fr', t).vehicles[0]?.source).toBe('planned')
+    const trip = viewTrip(run, 'fr', t)
+    expect(nativeDisplay(trip, t, false).motion).toBeUndefined()
+    expect(trip.calls).toHaveLength(2)
+    rt('tec')
+  })
+  test('Place Albert 1er · une réaffectation ne dédouble pas le 3, deux vrais bus restent distincts', () => {
+    const report = (id: string, fleet: string, timestamp: number) => ({
+      id,
+      vehicle: {
+        timestamp,
+        trip: { tripId: id },
+        vehicle: { id: fleet },
+        position: { latitude: 50.41, longitude: 4.47 },
+      },
+    })
+    const pairs = [
+      report('a', '23', 10),
+      report('b', '23', 15),
+      report('c', '24', 15),
+      report('d', '0', 14),
+      report('e', '0', 14),
+    ]
+    for (const entity of [pairs, pairs.slice().reverse()])
+      expect(
+        distinctVehicles({ header: { timestamp: 16 }, entity })
+          .map((v) => v.id)
+          .sort(),
+      ).toEqual(['b', 'c', 'd', 'e'])
+  })
+  test('Une position isolée à plusieurs kilomètres ne téléporte pas un véhicule', () => {
+    const t = at('08:06')
+    let clock = t
+    const live = new RealtimeFeed(feed('tec'), undefined, () => clock)
+    const fix = (age: number, longitude: number) => {
+      clock = t + age
+      live.gtfs('positions', {
+        header: { timestamp: clock },
+        entity: [
+          {
+            id: 'one',
+            vehicle: {
+              trip: { tripId: 'first', startDate: '20261214' },
+              timestamp: clock,
+              position: { latitude: 50.435, longitude },
+            },
+          },
+        ],
+      })
+      return live.vehicle('first', '2026-12-14')
+    }
+    expect(fix(0, 4.445)?.time).toBe(t)
+    expect(fix(5, 4.55)?.time).toBe(t)
+    expect(fix(8, 4.446)?.time).toBe(t + 8)
+    expect(fix(11, 4.55)?.time).toBe(t + 8)
+    expect(fix(15, 4.5501)?.time).toBe(t + 15)
+    rt('tec')
+  })
+  test('Pont Neuf · un point identique réhorodaté expire, un arrêt confirmé ou un point déplacé le réactive', () => {
+    const t = at('08:06')
+    let clock = t
+    const live = new RealtimeFeed(feed('tec'), undefined, () => clock)
+    const input = { operator: 'tec' as const, center: [4.445, 50.435] as [number, number], radius: 5000 }
+    const receive = (age: number, status: number, longitude = 4.445) => {
+      clock = t + age
+      live.gtfs('positions', {
+        header: { timestamp: clock },
+        entity: [
+          {
+            id: 'bus',
+            vehicle: {
+              trip: { tripId: 'first', startDate: '20261214' },
+              timestamp: clock,
+              currentStatus: status,
+              position: { latitude: 50.435, longitude, bearing: 0, speed: 0 },
+            },
+          },
+        ],
+      })
+      return area(net, input, 'fr', clock).vehicles[0]
+    }
+    expect(receive(0, 2)?.source).toBe('gps')
+    const waiting = receive(22, 2)
+    expect(waiting?.time).toBe(t + 22)
+    expect(displayedCoord(waiting, t + 36)).toBeUndefined()
+    expect(receive(36, 2)).toBeUndefined()
+    expect(receive(67, 2)).toBeUndefined()
+    expect(receive(78, 2, 4.4451)?.source).toBe('gps')
+    expect(receive(118, 1, 4.4451)?.source).toBe('gps')
+    expect(receive(180, 1, 4.4451)?.source).toBe('gps')
     rt('tec')
   })
   test('restreint les perturbations au réseau, à la ligne et aux gares concernés', () => {

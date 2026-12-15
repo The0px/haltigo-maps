@@ -16,6 +16,14 @@ The native home screen uses `NativeSearch.kt`, `NativeItinerary.kt` and `NativeG
 
 `NativeTransit.kt` requests the public `/api/transit` contract through `Repository.kt`. The optional immersive view has its own allowlist. The app accepts an operator, a published trip reference, a Brussels date and the intended stop range from the UI. `Transit.kt` checks the schedule and sequence against the server response before starting the foreground service. The service refreshes only the changes for that trip and uses phone sensors locally. Never accept arbitrary endpoint URLs or replacement geometry from a bridge message. Distinguish a recent TEC position from a timetable estimate. Missing or stale data must not turn into a live fix.
 
+### Using the map
+
+Pull the sheet up to read the whole list. The drag handle changes its height independently of scrolling the list. Tap the compass to follow your direction, then tap it again for north. A recent course takes precedence over the orientation of a phone in a pocket. The map eases short position changes locally. Boarding and stop announcements still use the original readings.
+
+The live TEC map requires a vehicle report less than 36 seconds old. A repeated point without a confirmed stop expires even if its timestamp keeps changing. Scheduled departures and explicit previews stay available. A shared label opens a choice of vehicles at the same place. Zoom in to separate them when there is space.
+
+The first visit includes a short interactive tour. Reopen it from Settings. Add translated, rider-facing release notes to `mobile/riderGuide.ts` before shipping a feature. Each new edition has a stable ID. Neither a version bump nor a reinstall over an existing Android installation resets the tour.
+
 ## Languages
 
 In **Settings → Language**, choose French, Dutch or German. Android 13 and later also expose the setting in system preferences. `shared/messages.ts` and `android/scripts/translations.ts` are compiled into the offline catalogue. The foreground service uses the selected language. Station names stay as published. Speech synthesis depends on an installed voice in the selected language. After an upgrade, verify the default line, an existing favorite, in-app language switching and an offline relaunch.

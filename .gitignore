@@ -3,6 +3,7 @@ dist/
 .env*
 !.env.example
 .cache/
+.codex-attachments/
 .DS_Store
 coverage/
 /MyTEC.command

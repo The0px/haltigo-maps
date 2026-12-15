@@ -19,14 +19,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 @Composable
 internal fun MapScreen(model: NativeDashboard) {
@@ -39,25 +43,26 @@ internal fun MapScreen(model: NativeDashboard) {
     BoxWithConstraints(
         Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)),
     ) {
-        val wide =
-            maxWidth >= 740.dp || (maxHeight < 530.dp && maxWidth >= 590.dp && keyboard == 0.dp)
+        val wide = maxWidth >= 740.dp || (maxHeight < 530.dp && maxWidth >= 590.dp)
         val column = if (wide) (maxWidth * 0.43f).coerceIn(318.dp, 452.dp) else maxWidth
-        val available = (maxHeight - top - feet).coerceAtLeast(150.dp)
-        val expanded = model.sheet == Sheet.FULL
-        val compact = model.sheet == Sheet.COMPACT
+        val available = (maxHeight - top - feet).coerceAtLeast(0.dp)
+        val expanded = model.sheet == Sheet.FULL || keyboard > 0.dp
+        val compact = model.sheet == Sheet.COMPACT && !expanded
         val open = model.page
         val guiding = model.follow == Follow.DRIVER || open == Page.GUIDANCE
         val banner = if (open == Page.HOME || guiding) 76.dp else 0.dp
-        val height =
+        val requested =
             if (wide || expanded) available
             else if (compact) {
-                if (open == Page.HOME) 108.dp else 100.dp
+                if (open == Page.HOME) 116.dp else 104.dp
             } else {
                 val partial = if (open == Page.HOME) 306.dp else 350.dp
                 minOf(partial, available * 0.48f).coerceAtLeast(156.dp)
             }
-        val slide by
-            animateDpAsState(available - height, animationSpec = tween(240), label = "Panneau")
+        val height = minOf(requested, available)
+        val currentHeight by animateDpAsState(height, animationSpec = tween(230), label = "Panneau")
+        val depth = if (wide || keyboard > 0.dp) available else minOf(available, currentHeight)
+        val compactHeader = available < 250.dp
         // The GL map keeps its size when opening a sheet or the keyboard.
         // Its geographic anchor only moves after the target changes.
         val insetBottom =
@@ -77,11 +82,12 @@ internal fun MapScreen(model: NativeDashboard) {
                 if (open == Page.HOME) TopBar(model, header)
                 else if (guiding) GuidanceSign(model, header)
                 val pad = if (wide) nav + 32.dp else feet + height + 14.dp
-                MapDock(
-                    model,
-                    Modifier.align(Alignment.BottomEnd).padding(bottom = pad, end = 14.dp),
-                    available + feet - pad - banner > 162.dp,
-                )
+                if (available + feet - pad - banner >= 56.dp)
+                    MapDock(
+                        model,
+                        Modifier.align(Alignment.BottomEnd).padding(bottom = pad, end = 14.dp),
+                        available + feet - pad - banner > 162.dp,
+                    )
                 if (model.offline) {
                     Surface(
                         Modifier.align(Alignment.TopStart)
@@ -100,9 +106,11 @@ internal fun MapScreen(model: NativeDashboard) {
         }
         Surface(
             modifier =
-                Modifier.align(Alignment.TopStart).width(column).fillMaxHeight().offset {
-                    IntOffset(0, if (wide) 0 else (top + slide).roundToPx())
-                },
+                // The scroll child must be measured only within the visible
+                // viewport. Translating a full-height sheet hides its last rows.
+                Modifier.align(Alignment.BottomStart)
+                    .width(column)
+                    .height(depth + feet + if (wide) top else 0.dp),
             shape =
                 if (wide) RoundedCornerShape(0.dp)
                 else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
@@ -110,60 +118,169 @@ internal fun MapScreen(model: NativeDashboard) {
             shadowElevation = 12.dp,
         ) {
             Column(
-                Modifier.fillMaxWidth()
-                    .padding(top = if (wide) top else 0.dp)
-                    .height((height - 2.dp).coerceAtLeast(92.dp)),
+                Modifier.fillMaxSize().padding(top = if (wide) top else 0.dp, bottom = feet),
             ) {
-                if (!wide) SheetHandle(model)
-                SheetHeader(model, compact && !wide)
+                if (!wide && !compactHeader && keyboard == 0.dp) SheetHandle(model)
+                SheetHeader(model, compact && !wide || compactHeader)
                 if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                model.problem?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier =
-                            Modifier.padding(horizontal = 20.dp, vertical = 5.dp).semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                    )
-                }
-                key(open) {
-                    if (wide || !compact || open == Page.HOME) {
-                        when (open) {
-                            Page.HOME -> HomeSheet(model)
-                            Page.SEARCH -> SearchSheet(model)
-                            Page.BOARD -> BoardSheet(model)
-                            Page.VEHICLE -> VehicleSheet(model)
-                            Page.LINE -> LineSheet(model)
-                            Page.GUIDANCE -> GuidanceSheet(model)
-                            else ->
-                                Column(
-                                    Modifier.fillMaxWidth()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(
-                                            start = 20.dp,
-                                            end = 20.dp,
-                                            bottom = 20.dp,
-                                            top = 6.dp,
-                                        ),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    when (open) {
-                                        Page.PLANNER -> PlannerSheet(model)
-                                        Page.RESULTS -> ResultsSheet(model)
-                                        Page.ROUTE -> RouteSheet(model)
-                                        Page.WALK -> WalkSheet(model)
-                                        Page.FAVORITES -> FavoritesSheet(model)
-                                        Page.FILTERS -> FiltersSheet(model)
-                                        Page.SETTINGS -> SettingsSheet(model)
-                                        Page.ALERTS -> AlertsSheet(model)
-                                        else -> Unit
+                model.problem
+                    ?.takeUnless { compact && !wide }
+                    ?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = if (compactHeader) 1 else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier =
+                                Modifier.padding(horizontal = 20.dp, vertical = 5.dp).semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                        )
+                    }
+                Box(
+                    Modifier.fillMaxWidth()
+                        .weight(1f)
+                        .then(
+                            if (wide || keyboard > 0.dp) Modifier
+                            else Modifier.nestedScroll(rememberSheetScroll(model)),
+                        ),
+                ) {
+                    key(open) {
+                        if (wide || !compact || open == Page.HOME) {
+                            when (open) {
+                                Page.HOME -> HomeSheet(model)
+                                Page.SEARCH -> SearchSheet(model)
+                                Page.BOARD -> BoardSheet(model)
+                                Page.VEHICLE -> VehicleSheet(model)
+                                Page.LINE -> LineSheet(model)
+                                Page.GUIDANCE -> GuidanceSheet(model)
+                                else ->
+                                    Column(
+                                        Modifier.fillMaxWidth()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(
+                                                start = 20.dp,
+                                                end = 20.dp,
+                                                bottom = 20.dp,
+                                                top = 6.dp,
+                                            ),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        when (open) {
+                                            Page.PLANNER -> PlannerSheet(model)
+                                            Page.RESULTS -> ResultsSheet(model)
+                                            Page.ROUTE -> RouteSheet(model)
+                                            Page.WALK -> WalkSheet(model)
+                                            Page.FAVORITES -> FavoritesSheet(model)
+                                            Page.FILTERS -> FiltersSheet(model)
+                                            Page.SETTINGS -> SettingsSheet(model)
+                                            Page.ALERTS -> AlertsSheet(model)
+                                            else -> Unit
+                                        }
                                     }
-                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+        VehicleChooser(model)
+    }
+}
+
+@Composable
+private fun VehicleChooser(model: NativeDashboard) {
+    val items = model.nearbyServices
+    if (items.isEmpty()) return
+    val close = { model.nearbyServices = emptyList<PublicService>() }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(tr("Quel véhicule veux-tu suivre ?")) },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (service in items) {
+                    Surface(
+                        onClick = {
+                            close()
+                            model.openRun(service.id)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(18.dp),
+                    ) {
+                        Column(
+                            Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ServiceBadge(service.label, service.line.color, service.line.mode)
+                                Text(
+                                    agencyName(service.line.operator),
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                Symbol(R.drawable.ht_chevron_right, size = 18)
+                            }
+                            Text(
+                                service.destination,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text(tr("Fermer")) } },
+    )
+}
+
+// Let a list scroll normally. Drag past its start/end to resize the sheet.
+// A fling after reading the last item must not close it.
+@Composable
+private fun rememberSheetScroll(model: NativeDashboard): NestedScrollConnection {
+    val threshold = with(LocalDensity.current) { 38.dp.toPx() }
+    return remember(model, model.page, threshold) {
+        object : NestedScrollConnection {
+            private var drag = 0f
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (consumed.y != 0f || drag * available.y < 0f) drag = 0f
+                if (
+                    available.y > 0 && model.sheet != Sheet.COMPACT ||
+                        available.y < 0 && model.sheet != Sheet.FULL
+                ) {
+                    drag += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val change =
+                    when {
+                        drag < -threshold -> 1
+                        drag > threshold -> -1
+                        else -> 0
+                    }
+                drag = 0f
+                if (change == 0) return Velocity.Zero
+                model.sheet =
+                    Sheet.entries[
+                            (model.sheet.ordinal + change).coerceIn(0, Sheet.entries.lastIndex)]
+                return Velocity(0f, available.y)
             }
         }
     }
@@ -200,8 +317,25 @@ private fun MapDock(model: NativeDashboard, modifier: Modifier, tall: Boolean) {
         if (tall) {
             if (model.follow != Follow.DRIVER && model.follow != Follow.GUIDE)
                 CircleControl {
-                    SymbolButton(R.drawable.ht_compass, tr("Orienter au nord")) {
-                        model.focus(model.center, model.zoom)
+                    val along = model.follow == Follow.HEADING
+                    FilledIconToggleButton(
+                        checked = along,
+                        onCheckedChange = { enable ->
+                            model.locate(if (enable) Follow.HEADING else Follow.USER)
+                        },
+                        modifier = Modifier.size(48.dp),
+                        colors =
+                            IconButtonDefaults.filledIconToggleButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                checkedContainerColor = Ocean,
+                                checkedContentColor = Color.White,
+                            ),
+                    ) {
+                        Symbol(
+                            if (along) R.drawable.ht_navigation else R.drawable.ht_compass,
+                            if (along) tr("Orienter au nord") else tr("Dans le sens de la marche"),
+                        )
                     }
                 }
             if (model.follow != Follow.DRIVER)
@@ -240,12 +374,13 @@ private fun MapDock(model: NativeDashboard, modifier: Modifier, tall: Boolean) {
             }
         } else {
             CircleControl {
-                IconButton(onClick = model::locate) {
+                IconButton(onClick = { model.locate() }) {
                     Symbol(
                         R.drawable.ht_locate_fixed,
                         tr("Ma position"),
                         tint =
-                            if (model.follow == Follow.USER) MaterialTheme.colorScheme.primary
+                            if (model.follow == Follow.USER || model.follow == Follow.HEADING)
+                                MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -269,7 +404,7 @@ private fun SheetHandle(model: NativeDashboard) {
     val label = if (full) tr("Réduire") else tr("Agrandir")
     Box(
         Modifier.fillMaxWidth()
-            .height(29.dp)
+            .height(36.dp)
             .draggable(
                 drag,
                 Orientation.Vertical,
@@ -292,10 +427,10 @@ private fun SheetHandle(model: NativeDashboard) {
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.width(42.dp)
+            Modifier.width(46.dp)
                 .height(5.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.outlineVariant),
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.46f)),
         )
     }
 }
@@ -410,13 +545,13 @@ internal fun HomeSheet(model: NativeDashboard) {
             val near = model.fix?.point?.takeIf { it.distance(model.center) < 1500 } ?: model.center
             model.area.stops
                 .sortedBy { it.point.distance(near) }
-                .distinctBy { it.pin to it.operator }
+                .distinctBy { it.name to it.operator }
                 .take(8)
         }
     LazyColumn(
         Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp, top = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (model.plan != null) {
             item("resume", "primary") {
@@ -428,10 +563,42 @@ internal fun HomeSheet(model: NativeDashboard) {
             }
         } else
             item("plan", "primary") {
-                Primary(tr("Où vas-tu ?"), icon = R.drawable.ht_route) { model.choose(Pick.TO) }
+                Surface(
+                    onClick = { model.choose(Pick.TO) },
+                    shape = RoundedCornerShape(28.dp),
+                    color = Sun,
+                    contentColor = Ink,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 64.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Symbol(R.drawable.ht_route, size = 26)
+                        Text(
+                            tr("Où vas-tu ?"),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Box(
+                            Modifier.size(37.dp).background(Ink, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Symbol(R.drawable.ht_arrow_up_right, size = 21, tint = Color.White)
+                        }
+                    }
+                }
             }
         item("actions", "actions") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 5.dp)
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 HomeAction(R.drawable.ht_clock_3, tr("Horaires")) { model.choose(Pick.TIMETABLE) }
                 HomeAction(
                     R.drawable.ht_sliders_horizontal,
@@ -451,13 +618,28 @@ internal fun HomeSheet(model: NativeDashboard) {
                     onClick = { model.show(Page.ROUTE, Sheet.PARTIAL) },
                 )
             }
+        if (model.hasNews && model.plan == null) item("news", "edition") { NewsRow(model, true) }
         item("close", "title") { Section(tr("Arrêts à proximité")) }
         if (places.isEmpty())
             item("none", "status") {
                 Caption(if (model.offline) tr("Hors connexion") else tr("Aucun arrêt à proximité"))
             }
-        items(places, key = { it.id }, contentType = { "station" }) { place ->
-            StopRow(place, { model.openBoard(place) }) { StarButton(model, place) }
+        itemsIndexed(places, key = { _, p -> p.id }, contentType = { _, _ -> "station" }) {
+            index,
+            place ->
+            val gap = model.fix?.point?.distance(place.point)
+            StopRow(
+                place,
+                { model.openBoard(place) },
+                nearby =
+                    places.none { other ->
+                        other.id != place.id && other.pin == place.pin && other.name != place.name
+                    },
+                metresAway = gap?.roundToInt(),
+                shape = rowShape(index, places.size),
+            ) {
+                StarButton(model, place)
+            }
         }
     }
 }
@@ -469,30 +651,45 @@ private fun RowScope.HomeAction(
     selected: Boolean = false,
     go: () -> Unit,
 ) {
+    val palette = MaterialTheme.colorScheme
+    val time = icon == R.drawable.ht_clock_3
+    val container =
+        when {
+            selected -> palette.primary
+            time -> palette.primaryContainer
+            else -> palette.tertiaryContainer
+        }
+    val textColor =
+        when {
+            selected -> palette.onPrimary
+            time -> palette.onPrimaryContainer
+            else -> palette.onTertiaryContainer
+        }
     FilledTonalButton(
         onClick = go,
-        modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 54.dp),
         colors =
             ButtonDefaults.filledTonalButtonColors(
-                containerColor =
-                    if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor =
-                    if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurface,
+                containerColor = container,
+                contentColor = textColor,
             ),
-        shape = RoundedCornerShape(19.dp),
-        contentPadding = PaddingValues(6.dp, 12.dp),
+        shape = RoundedCornerShape(20.dp),
+        contentPadding = PaddingValues(8.dp, 12.dp),
     ) {
-        Symbol(icon, size = 19)
-        Spacer(Modifier.width(7.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+            maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.18f) 1 else 2,
+        ) {
+            Symbol(icon, size = 21)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

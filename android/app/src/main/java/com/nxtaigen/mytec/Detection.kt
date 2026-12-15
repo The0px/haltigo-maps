@@ -2,7 +2,7 @@ package com.nxtaigen.mytec
 
 import kotlin.math.*
 
-data class Fix(val point: Point, val accuracy: Double, val speed: Double?, val time: Long) {
+data class Fix(val point: Point, val accuracy: Double, val speed: Double?, val time: Long, val course: Double? = null, val measuredAtMs: Long? = null) {
     fun usable(at: Long) = accuracy in 0.1..60.0 && at - time in -2L..18L
 }
 

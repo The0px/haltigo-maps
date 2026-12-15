@@ -18,9 +18,10 @@ internal data class MapPose(
     val path: Path?,
     val offset: Double,
     val turns: List<Double> = emptyList(),
+    val measuredHeading: Double? = null,
 ) {
     fun heading(delta: Double = 0.0, span: Double = 4.0): Double? {
-        val route = path?.takeIf { it.total > 0.2 } ?: return null
+        val route = path?.takeIf { it.total > 0.2 } ?: return measuredHeading
         // At a terminal keep the incoming track through the dwell. Never let
         // half the consist sample the outgoing direction before the reversal.
         val low = turns.lastOrNull { it + 0.2 < offset } ?: 0.0
@@ -57,6 +58,7 @@ internal class MapVehicle(data: JSONObject) {
     val source = data.getString("source")
     val point = data.getJSONArray("coord").point()
     private val until = data.numberOrNull("until")
+    private val bearing = data.optDouble("bearing").takeIf { it.isFinite() && it >= 0 && it < 360 }
     private val motion: DoubleArray?
     private val course: Path?
     private val coast: Prediction?
@@ -100,6 +102,14 @@ internal class MapVehicle(data: JSONObject) {
         }
     }
 
+    val measured
+        get() = source == "gps" || source == "network"
+
+    val liveEligible
+        get() = service.line.operator != "tec" || source == "gps"
+
+    fun estimated(now: Double) = !measured || coast != null && now - time > 1
+
     fun fresh(now: Double): Boolean {
         if (until != null && now > until.toDouble()) return false
         val age = now - time
@@ -112,7 +122,7 @@ internal class MapVehicle(data: JSONObject) {
 
     fun pose(now: Double): MapPose? {
         if (!fresh(now)) return null
-        val path = course ?: return MapPose(point, null, 0.0)
+        val path = course ?: return MapPose(point, null, 0.0, measuredHeading = bearing)
         val age = max(0.0, now - time)
         val a = motion
         if (a == null) {

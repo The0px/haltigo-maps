@@ -3,6 +3,63 @@ import { messages } from '../../shared/messages'
 // The native screens and the background service read the same catalogue.
 // Keep shared labels in the main catalogue.
 const native = {
+  Nouveautés: ['Nieuw', 'Neuigkeiten'],
+  'Revoir le tutoriel': ['Uitleg opnieuw bekijken', 'Anleitung wiederholen'],
+  'Passer le tutoriel': ['Uitleg overslaan', 'Anleitung überspringen'],
+  'Découvrir Haltigo': ['Ontdek Haltigo', 'Haltigo entdecken'],
+  'Aide et nouveautés': ['Hulp en nieuws', 'Hilfe und Neuigkeiten'],
+  'Les arrêts près de toi': ['Haltes in de buurt', 'Haltestellen in der Nähe'],
+  'Fais glisser le panneau vers le haut. Touche un arrêt pour voir les prochains départs. L’étoile le garde dans tes favoris.':
+    [
+      'Veeg het paneel omhoog. Tik op een halte om de volgende vertrekken te zien. Tik op de ster om ze te bewaren.',
+      'Ziehe das Feld nach oben. Tippe auf eine Haltestelle, um die nächsten Abfahrten zu sehen. Mit dem Stern speicherst du sie als Favorit.',
+    ],
+  'Arrive à l’heure': ['Kom op tijd aan', 'Pünktlich ankommen'],
+  'Touche « Où vas-tu ? » et choisis ta destination. Avec « Arriver avant », indique ton heure d’arrivée. La marche est comprise.':
+    [
+      'Tik op ‘Waar ga je naartoe?’ en kies je bestemming. Stel je aankomsttijd in met ‘Aankomst vóór’. Ook de wandeltijd telt mee.',
+      'Tippe auf „Wohin möchtest du?“ und wähle dein Ziel. Stelle unter „Ankunft bis“ deine Ankunftszeit ein. Der Fußweg zählt mit.',
+    ],
+  'Choisis ta ligne': ['Kies je lijn', 'Wähle deine Linie'],
+  'Dans « Transports », choisis ton réseau et ta ligne. Sur la carte, touche un véhicule pour voir sa destination et ses prochains arrêts.':
+    [
+      'Kies je net en je lijn onder ‘Vervoer’. Tik op een voertuig op de kaart voor de bestemming en de volgende haltes.',
+      'Wähle unter „Verkehrsmittel“ dein Netz und deine Linie. Tippe auf der Karte auf ein Fahrzeug, um Ziel und nächste Haltestellen zu sehen.',
+    ],
+  'Suis ton trajet': ['Volg je reis', 'Unterwegs'],
+  'Lance le guidage et indique quand tu montes à bord. ≈ indique une estimation, ◷ un signal plus ancien. Si le signal du TEC se perd, les horaires restent disponibles.':
+    [
+      'Start de begeleiding en geef aan wanneer je instapt. ≈ betekent een schatting, ◷ een ouder signaal. Valt het TEC-signaal weg, dan blijft de dienstregeling beschikbaar.',
+      'Starte die Führung und gib an, wann du einsteigst. ≈ steht für eine Schätzung, ◷ für ein älteres Signal. Fällt das TEC-Signal aus, bleibt der Fahrplan verfügbar.',
+    ],
+  'Touche la boussole pour tourner la carte dans le sens de ton trajet. Touche-la à nouveau pour remettre le nord en haut.':
+    [
+      'Tik op het kompas om de kaart met je mee te laten draaien. Tik nogmaals om het noorden weer bovenaan te zetten.',
+      'Tippe auf den Kompass, um die Karte in Fahrtrichtung zu drehen. Tippe erneut, um sie nach Norden auszurichten.',
+    ],
+  'La carte en direct': ['De livekaart', 'Die Live-Karte'],
+  'La carte affiche les bus et trams du TEC qui ont envoyé une position récente. Les autres restent dans les horaires.':
+    [
+      'Op de kaart zie je TEC-bussen en -trams die onlangs hun positie doorgaven. De andere ritten vind je in de dienstregeling.',
+      'Die Karte zeigt Busse und Bahnen des TEC mit aktueller Positionsmeldung. Die anderen Fahrten stehen weiter im Fahrplan.',
+    ],
+  'Deux véhicules au même endroit ? Touche leurs numéros pour choisir celui que tu veux suivre.': [
+    'Twee voertuigen op dezelfde plek? Tik op hun nummers en kies welk voertuig je wilt volgen.',
+    'Zwei Fahrzeuge am selben Ort? Tippe auf ihre Nummern und wähle das Fahrzeug aus, dem du folgen möchtest.',
+  ],
+  'Les arrêts sont plus faciles à repérer et tu peux faire défiler les panneaux jusqu’en bas.': [
+    'Haltes zijn duidelijker herkenbaar en je kunt nu helemaal naar beneden scrollen.',
+    'Haltestellen sind leichter zu erkennen und du kannst bis zum Ende der Listen scrollen.',
+  ],
+  'Tu peux revoir le tutoriel à tout moment dans les paramètres.': [
+    'Je kunt de uitleg altijd opnieuw bekijken in de instellingen.',
+    'Du kannst die Anleitung jederzeit in den Einstellungen erneut öffnen.',
+  ],
+  'La carte et les arrêts': ['Kaart en haltes', 'Karte und Haltestellen'],
+  'Retrouve les départs de la SNCB, du TEC, de la STIB et de De Lijn dans une seule appli.': [
+    'Je vindt de vertrekken van NMBS, TEC, MIVB en De Lijn in één app.',
+    'In einer App findest du die Abfahrten von SNCB, TEC, STIB und De Lijn.',
+  ],
   'Départ estimé': ['Geschat vertrek', 'Geschätzte Abfahrt'],
   'Les favoris et les réglages restent sur ton téléphone. Pour calculer un trajet, Haltigo reçoit les points de départ et d’arrivée. La carte et certains itinéraires à pied utilisent Google Maps.':
     [
@@ -115,7 +172,6 @@ const native = {
       'Teile auf dieser Fahrt nur deinen Fortschritt zwischen Haltestellen, ohne Namen oder GPS-Koordinaten.',
     ],
   'Position GPS': ['Gps-positie', 'GPS-Position'],
-  'Position indisponible': ['Locatie niet beschikbaar', 'Position nicht verfügbar'],
   'Prépare ton trajet': ['Plan je rit', 'Plane deine Fahrt'],
   Recalculer: ['Herberekenen', 'Neu berechnen'],
   'Recherche indisponible': ['Zoeken niet beschikbaar', 'Suche nicht verfügbar'],

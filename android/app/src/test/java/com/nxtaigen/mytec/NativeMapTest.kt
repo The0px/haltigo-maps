@@ -303,6 +303,120 @@ class NativeMapTest {
     }
 
     @Test
+    fun onlyARealCourseOverridesTheCompassAndTurnsTakeTheShortWay() {
+        val fixed = Fix(a, 5.0, 0.0, 10, 179.0)
+        assertNull(travelBearing(null, fixed))
+        assertNull(
+            travelBearing(fixed, fixed.copy(time = 11, speed = null, point = a.mix(b, 0.002))),
+        )
+        assertEquals(70.0, travelBearing(null, fixed.copy(course = 70.0, speed = 10.0))!!, 0.01)
+        assertEquals(70.0, compassBearing(70.0 to 10L, 12, 149.0, true)!!, 0.01)
+        assertEquals(149.0, compassBearing(70.0 to 10L, 16, 149.0, true)!!, 0.01)
+        assertNull(compassBearing(null, 17, 149.0, false))
+        assertEquals(2.0, turnDelta(359.0, 1.0), 0.01)
+        assertEquals(-2.0, turnDelta(1.0, 359.0), 0.01)
+    }
+
+    @Test
+    fun gpsSamplesKeepTheCarMovingAndBoundDriftAfterLoss() {
+        val dot = LocationPresentation()
+        fun sample(i: Int) =
+            Fix(
+                Point(a.lon, a.lat + i * 10.0 / 111195),
+                4.0,
+                10.0,
+                100L + i,
+                0.0,
+                10000L + i * 1000,
+            )
+        var last = a
+        for (i in 0..4) {
+            val fix = sample(i)
+            val stamp = fix.measuredAtMs!!
+            dot.update(fix, stamp, true)
+            for (j in 0..59) {
+                val point = dot.point(stamp + j * 1000 / 60)!!
+                assertTrue(last.distance(point) < 0.21)
+                assertTrue(point.lat >= last.lat)
+                last = point
+            }
+        }
+        assertFalse(dot.moving(17000))
+        assertTrue(dot.point(17000)!!.distance(sample(4).point) < 16.01)
+        assertEquals(dot.point(17000), dot.point(18000))
+        dot.update(null, 18000, true)
+        assertNull(dot.point(18000))
+        dot.update(sample(5), 19000, true)
+        assertEquals(sample(5).point, dot.point(19200))
+        dot.update(sample(10), 20000, false)
+        assertEquals(sample(10).point, dot.point(20000))
+        assertFalse(dot.moving(20000))
+    }
+
+    @Test
+    fun littleJumpsDoNotRestartBetweenCameraFrames() {
+        fun bus(micro: Int, time: Long) =
+            MapVehicle(
+                service()
+                    .put("coord", Point(a.lon + micro * 1e-6, a.lat).json())
+                    .put("source", "gps")
+                    .put("time", time)
+                    .put(
+                        "trace",
+                        JSONObject()
+                            .put("points", JSONArray("[-1000,0,1000,0]"))
+                            .put("motion", JSONArray("[0,70.88]")),
+                    ),
+            )
+        val animator = VehiclePresentation()
+        val p = bus(0, 2000)
+        val q = bus(600, 2010)
+        animator.update(listOf(p), 2000.0, true)
+        animator.update(listOf(q), 2010.0, true)
+        assertTrue(animator.pose(q, 2010.0)!!.point.distance(p.point) < 0.3)
+        val middle = animator.pose(q, 2010.5)!!.point
+        assertTrue(middle.lon > p.point.lon && middle.lon < q.point.lon)
+        animator.update(listOf(q), 2010.5, true)
+        assertEquals(middle, animator.pose(q, 2010.5)!!.point)
+        assertEquals(q.pose(2013.0), animator.pose(q, 2013.0))
+        assertNull(animator.pose(q, 2046.0))
+    }
+
+    @Test
+    fun crossingBusBodiesAndLabelsHaveOneTargetAndSeparateServices() {
+        fun form(x: Float, angle: Double) =
+            VehicleFootprint(x, 210f, 82.0, angle, 48.0, 1.5f, 66f, 1.23f)
+        assertTrue(form(230f, 91.0).overlaps(form(245f, 178.0)))
+        assertFalse(form(230f, 91.0).overlaps(form(480f, 178.0)))
+        val city = train.copy(line = line.copy(name = "CITY"))
+        assertEquals("CITY · 1", fleetName(listOf(city, train.copy(line = line.copy(name = "1")))))
+        assertEquals("CITY ×2", fleetName(listOf(city, city.copy(id = key.copy(ref = "B")))))
+        val data =
+            service()
+                .put("coord", a.json())
+                .put("time", 4500)
+                .put("bearing", 114)
+                .put("source", "gps")
+        assertEquals(114.0, MapVehicle(data).pose(4501.0)!!.heading()!!, 0.001)
+    }
+
+    @Test
+    fun doubleLabelsClearTheCompassAndDoNotMoveTheVehicle() {
+        fun badge(x: Float) = VehicleFootprint(x, 210f, 0.0, 0.0, 0.0, 1f, 38f, 0.5f)
+        val right = badge(235f)
+        val left = badge(160f)
+        assertFalse(right.overlaps(left))
+        right.placeLabel(94f, 320, 330)
+        assertEquals(235f, right.x, 0f)
+        assertTrue(right.anchorX > 0.5f)
+        assertTrue(right.overlaps(left))
+        val edge = badge(8f)
+        edge.placeLabel(80f, 320, 770)
+        assertTrue(edge.anchorX < 0.5f)
+        assertEquals(8f, edge.x, 0f)
+    }
+
+    @Test
     fun filtersDropImpossibleModeCombinations() {
         assertTrue(MapFilter().mode("train").operator("sncb").supports(line))
         assertFalse(MapFilter().mode("train").operator("tec").supports(line))

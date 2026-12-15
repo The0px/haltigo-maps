@@ -3,7 +3,7 @@ import type { Coord } from './types'
 import { legFraction, legTimes, neighbour, passageWindow } from './passage'
 import type { Language } from './i18n'
 import { clamp, distance, mix, track, projectVehicle, turnAngle, type Track } from './geo'
-import { coastDistance, validObservation, type Coast } from './vehicleMotion'
+import { coastDistance, gpsLifetime, validObservation, type Coast } from './vehicleMotion'
 
 export const operators = ['sncb', 'tec', 'stib', 'delijn'] as const
 export type Operator = (typeof operators)[number]
@@ -126,6 +126,10 @@ export interface VehiclePoint {
   speed?: number
   bearing?: number
   segmentEnd?: number
+  stopped?: boolean
+  leftPlatform?: boolean
+  /** Start of a repeated coordinate without confirmation at a stop. */
+  unchangedSince?: number
 }
 export interface TripResult extends Realtime, RunInfo, RouteShape {
   calls: Call[]
@@ -201,6 +205,7 @@ export interface MovingService extends RunInfo {
   time: number
   source: 'gps' | 'network' | 'updated' | 'planned'
   next: string
+  bearing?: number
   when: number
   terminal?: { event: 'departure' | 'arrival' | 'pending'; platform: string }
   samples?: Coord[]
@@ -313,7 +318,7 @@ export function vehicleAt(
   const assigned = vehicle?.source === 'gps' && vehicle.day === trip.day
   return vehicle &&
     (!vehicle.day || vehicle.day === trip.day) &&
-    validObservation(vehicle.source, vehicle.time, now) &&
+    validObservation(vehicle.source, vehicle.time, now, vehicle.unchangedSince) &&
     (!window.done || (assigned && now <= calls[window.index].departure + 5400)) &&
     now >= calls[window.origin].departure - (assigned ? 1800 : 90)
     ? vehicle
@@ -334,10 +339,21 @@ export function locateObservation(
   const end =
     fix.segmentEnd && fix.segmentEnd < stops.length && fix.segmentEnd > 0 ? fix.segmentEnd : undefined
   const hit = projectVehicle(course, stops, fix.coord, end ?? window.index)
-  if (hit.distance > 120) return
-  const rolling = fix.speed != null && fix.speed >= 0.6
-  const radius = hit.distance > 40 || rolling ? 0 : 13
-  const closest = stops.findIndex((s, i) => s >= hit.offset - radius && served(trip.calls[i]))
+  // A detour can cross a different part of a loop. A distant observation
+  // has no reliable position on the published path, even while stationary.
+  if (hit.distance > (trip.line.mode === 'bus' ? 17 : 32)) return
+  const rolling = !fix.stopped && fix.speed != null && fix.speed >= 0.6
+  const radius = rolling ? 0 : fix.stopped ? 32 : trip.line.mode === 'bus' ? 13 : 18
+  // A train's antenna may still be behind the platform centre on departure.
+  // Resume only when movement follows a measured halt and the validated
+  // platform sequence has advanced. Never impose a fixed live dwell.
+  const leaving =
+    rolling && fix.leftPlatform && end != null && Math.abs(stops[end - 1] - hit.offset) <= 24
+      ? end - 1
+      : -1
+  const closest = stops.findIndex(
+    (s, i) => i > leaving && s >= hit.offset - radius && served(trip.calls[i]),
+  )
   const index = closest < 0 ? trip.calls.findLastIndex(served) : closest
   if (index < 0 || !Number.isFinite(stops[index])) return
   const atStop = radius > 0 && Math.abs(stops[index] - hit.offset) <= radius
@@ -347,10 +363,11 @@ export function locateObservation(
   if (
     rolling &&
     !trip.schematic &&
-    hit.distance <= (trip.line.mode === 'bus' ? 17 : 32) &&
     (fix.bearing == null || Math.abs(turnAngle(fix.bearing, course.bearingAt(hit.offset, 8))) <= 85)
   ) {
-    const target = stops.findIndex((s, i) => s > hit.offset + 0.5 && served(trip.calls[i]))
+    const target = stops.findIndex(
+      (s, i) => i > leaving && s > hit.offset + 0.5 && served(trip.calls[i]),
+    )
     const arriving = end != null && served(trip.calls[end]) && Math.abs(hit.offset - stops[end]) < 4
     if (target >= 0 && !arriving) coast = { speed: fix.speed!, limit: stops[target] - hit.offset }
   }
@@ -391,6 +408,24 @@ export function serviceProgress(trip: TripResult, now: number) {
       done: false,
       waiting,
     }
+  if (observed) {
+    // The operator may have closed a stop on a diverted segment. Prefer
+    // the validated stop sequence over the timetable, even on a late run.
+    const end = observed.segmentEnd
+    const next = end == null ? -1 : calls.findIndex((call, i) => i >= end && served(call))
+    return {
+      index: next < 0 ? index : next,
+      coord: observed.coord,
+      source: observed.source,
+      atStop: false,
+      segment: offsets[next < 0 ? index : next] ?? 0,
+      pendingDeparture: false,
+      done: false,
+      waiting: false,
+      offRoute: true as const,
+      uncertainNext: next < 0,
+    }
+  }
   const first = calls[index]
   // Skip closed stops as time anchors, keeping their track vertices.
   let coord = first.stop.coord,
@@ -407,16 +442,14 @@ export function serviceProgress(trip: TripResult, now: number) {
   } else coord = path[b] ?? coord
   return {
     index,
-    coord: observed?.coord ?? coord,
+    coord,
     segment,
-    routeOffset: observed || !Number.isFinite(routeOffset) ? undefined : routeOffset,
-    source:
-      observed?.source ??
-      (first.status === 'updated' || calls[prior].status === 'updated' ? 'updated' : 'planned'),
+    routeOffset: !Number.isFinite(routeOffset) ? undefined : routeOffset,
+    source: first.status === 'updated' || calls[prior].status === 'updated' ? 'updated' : 'planned',
     pendingDeparture: 'pendingDeparture' in window && window.pendingDeparture === true,
-    done: done && !observed,
+    done,
     waiting,
-    atStop: t === 1 && (!observed || distance(observed.coord, coord) < 75),
+    atStop: t === 1,
   }
 }
 
@@ -467,10 +500,25 @@ export function movingService(
     next: next.stop.name,
     ...(terminal ? { terminal } : {}),
   }
+  if (observed && trip.vehicle?.unchangedSince != null)
+    item.until = trip.vehicle.unchangedSince + gpsLifetime - 1
+  if (pos.offRoute) {
+    const bearing = trip.vehicle?.bearing
+    if (bearing != null && Number.isFinite(bearing) && bearing >= 0 && bearing < 360)
+      item.bearing = bearing
+    else if (line.mode !== 'bus' && !trip.schematic) {
+      // Keep rail cars aligned with their tracks when the network omits
+      // the heading. The observation itself stays at its reported point.
+      const rail = courseOf(trip.path)
+      if (rail.total) item.bearing = rail.bearingAt(rail.project(pos.coord).offset, 8)
+    }
+    if (pos.uncertainNext) item.next = ''
+    return item
+  }
   const course = courseOf(trip.path)
   const offset = (v: NonNullable<typeof pos>) =>
     course.lengths[v.segment] + distance(v.coord, trip.path[v.segment])
-  const initial = pos.routeOffset ?? (observed ? course.project(pos.coord).offset : offset(pos))
+  const initial = pos.routeOffset ?? offset(pos)
   const knots = [0, initial]
   if (!observed) {
     const end = trip.calls.findLast(served)!.departure
@@ -523,6 +571,13 @@ export function movingService(
   }
   return item
 }
+// The TEC publishes vehicle positions. On its live map a missing report
+// must not cause another bus to appear at the scheduled stop. Timetables,
+// previews and rider guidance remain available when the signal drops.
+export function mapVehicle(v: MovingService | undefined, preview = false) {
+  return v?.line.operator === 'tec' && !preview && v.source !== 'gps' ? undefined : v
+}
+
 const courses = new WeakMap<Coord[], Track>()
 export function courseOf(points: Coord[]) {
   let path = courses.get(points)
@@ -558,6 +613,7 @@ export function tracedOffset(v: MovingService, time: number) {
 }
 export function movingAt(v: MovingService, time: number) {
   const a = v.trace?.motion
+  if (v.until != null && time > v.until) return false
   if (!a) return !!v.samples?.length
   const t = time - v.time
   if ((v.source === 'gps' || v.source === 'network') && !validObservation(v.source, v.time, time))

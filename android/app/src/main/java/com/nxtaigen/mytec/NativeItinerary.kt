@@ -27,8 +27,8 @@ internal fun dateLabel(time: Long): String {
 }
 
 internal fun metres(length: Int) =
-    if (length < 1000) "$length m"
-    else String.format(AppLanguages.phrases.locale, "%.1f km", length / 1000.0)
+    if (length < 1000) "$length\u00a0m"
+    else String.format(AppLanguages.phrases.locale, "%.1f\u00a0km", length / 1000.0)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

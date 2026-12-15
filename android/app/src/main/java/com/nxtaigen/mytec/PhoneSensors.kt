@@ -74,8 +74,8 @@ class PhoneSensors(private val context: Context, private val navigation: Boolean
         if (active || !context.canLocate()) return
         active = true
         lastArrival = SystemClock.elapsedRealtime()
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, if (navigation) 1800L else 1500L)
-            .setMinUpdateIntervalMillis(900L).setWaitForAccurateLocation(false)
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, if (navigation) 1300L else 1000L)
+            .setMinUpdateIntervalMillis(650L).setWaitForAccurateLocation(false)
             .setMaxUpdateAgeMillis(6000L).setMaxUpdateDelayMillis(0L).build()
         runCatching {
             fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
@@ -137,7 +137,7 @@ class PhoneSensors(private val context: Context, private val navigation: Boolean
             if (!fine && provider == LocationManager.GPS_PROVIDER) continue
             runCatching {
                 if (system.allProviders.contains(provider)) {
-                    system.requestLocationUpdates(provider, 3200L, 0f, this, Looper.getMainLooper())
+                    system.requestLocationUpdates(provider, if (provider == LocationManager.GPS_PROVIDER) 1000L else 3200L, 0f, this, Looper.getMainLooper())
                     platform = true
                 }
             }
@@ -149,9 +149,12 @@ class PhoneSensors(private val context: Context, private val navigation: Boolean
         val age = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000L
         if (age !in 0L..18000L) return
         val sample = Fix(Point(location.longitude, location.latitude), location.accuracy.toDouble(),
-            if (location.hasSpeed()) location.speed.toDouble() else null, now() - age / 1000)
+            if (location.hasSpeed()) location.speed.toDouble() else null, now() - age / 1000,
+            if (location.hasBearing() && location.hasBearingAccuracy() && location.bearingAccuracyDegrees in 0f..28f)
+                location.bearing.toDouble().takeIf { it.isFinite() } else null,
+            location.elapsedRealtimeNanos / 1_000_000L)
         val previous = fix
-        if (previous != null && (previous.time > sample.time ||
+        if (previous != null && ((previous.measuredAtMs ?: 0L) >= (sample.measuredAtMs ?: 0L) || previous.time > sample.time ||
                 (previous.time + 4 >= sample.time && sample.accuracy > previous.accuracy * 1.8))) return
         fix = sample
         if (sample.usable(now())) {

@@ -335,6 +335,7 @@ export function area(
       if (seen.has(p) || !matches(p.route, input)) continue
       region.routes.add(p.route)
       seen.add(p)
+      if (!preview && p.agency.id === 'tec') continue
       for (const day of days)
         for (let row = 0; row < p.data.length; row += p.width) {
           if (!scheduled(p, day, row)) continue

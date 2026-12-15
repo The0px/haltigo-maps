@@ -13,6 +13,7 @@ import type {
   Update,
 } from './types'
 import { distance, projectVehicle, track } from './geo'
+import { validObservation } from './vehicleMotion'
 import { passageAt, passageWindow } from './passage'
 import { isoDay, plusDay, startOfService, today } from './time'
 
@@ -267,19 +268,9 @@ export class Timetable {
       for (const o of this.observations) {
         const key = (o.date ? isoDay(o.date) : today(at)) + ':' + o.trip
         const run = byRun.get(key)
-        if (run?.cancelled || at - o.time > 70 || o.time - at > 5) continue
-        const fix = run ? trainFix(this, run, o) : undefined
-        // Some tunnel reports repeat a GPS point with new timestamps. Only
-        // drop it between platforms, once the corrected service has moved on.
-        if (
-          run &&
-          fix?.next &&
-          !fix.current &&
-          o.unchangedSince != null &&
-          o.time - o.unchangedSince >= 45 &&
-          o.time > fix.next.arrival + 15
-        )
+        if (run?.cancelled || o.time - at > 5 || !validObservation('gps', o.time, at, o.unchangedSince))
           continue
+        const fix = run ? trainFix(this, run, o) : undefined
         const id = o.trip ? key : 'vehicle:' + o.id
         trains.set(id, {
           key: id,

@@ -63,6 +63,7 @@ for (const name of [
   'metro.json',
   'geometry.json',
   'languages.json',
+  'guide.json',
   'scenery.json',
   'foot.json',
   'fleet.json',
@@ -79,6 +80,12 @@ for (const name of [
     if (packed.length === 0 || packed.length % 16) throw Error('Invalid 3D vehicle data')
   } else JSON.parse(packed.toString())
 }
+const notes = run('unzip', '-p', apk, 'assets/release-notes.md')
+if (
+  !notes.length ||
+  digest(notes) !== digest(await Bun.file('android/app/build/timetable/release-notes.md').bytes())
+)
+  throw Error('Missing or outdated release notes')
 for (const page of ['index.html', 'google.html', 'plans.html']) {
   const html = run('unzip', '-p', apk, 'assets/web/' + page)
   if (digest(html) !== digest(await Bun.file('android/app/build/frontend/web/' + page).bytes()))
