@@ -6,6 +6,10 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+      # Changes to iPhone code and workflow metadata do not change the APK.
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
     inputs:
       version:

@@ -30,7 +30,9 @@ xcodebuild -project ios/Haltigo.xcodeproj -scheme Haltigo -configuration Release
 bun ios/verify.ts .cache/haltigo-ios/Build/Products/Release-iphoneos/Haltigo.app
 ```
 
-The manual `iOS build` GitHub workflow verifies an unsigned build on main. It uses the repository secret `GOOGLE_MAPS_IOS_KEY` to prepare assets. It does not publish an app or upload certificates.
+The [iOS build workflow](https://github.com/The0px/haltigo-maps/actions/workflows/ios.yml) runs on relevant changes to `main` and also supports **Run workflow**. Open a successful run and use its summary or **Artifacts** to download the unsigned IPA or the corresponding Xcode archive with symbols. GitHub retains both for 30 days. Check the SHA-256 printed in the summary against the download with `shasum -a 256`. Use TestFlight for installation on an iPhone once the beta is distributed.
+
+The build job has read-only access and receives only the app-restricted Maps SDK key. It uses the workflow run number for both targets and increments a subversion on retries. `ios/archive.sh` checks the archive for private signing material before packaging the app. Do not upload a development IPA or a provisioning profile to a public artifact. The app uses system networking and CryptoKit. Reassess the encryption declaration if networking, cryptographic code or third-party SDKs change.
 
 `HaltigoTests` checks platform identity, perspective, progress, walking deadlines, peer messages and offline handling. `HaltigoUITests` uses its own simulator profile and the local API. Start `bun start` with existing Belgian timetable indexes in `.cache/gtfs/` first. Choose a dedicated iPhone simulator with a matching installed runtime and pass its identifier as `HALTIGO_SIMULATOR`. UI tests run with `-FreshProfile` and `-LocalAPI`. These switches are for debug simulator builds only.
 

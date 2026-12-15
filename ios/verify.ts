@@ -1,12 +1,14 @@
-import { readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 const bundle = Bun.argv[2]
+const unsigned = Bun.argv[3] === '--unsigned'
 if (!bundle || !bundle.endsWith('Haltigo.app'))
   throw Error('Expected the path to the Haltigo.app product')
 
-function propertyList(file: string) {
-  const result = Bun.spawnSync(['plutil', '-convert', 'json', '-o', '-', file], {
+function propertyList(file: string, key?: string) {
+  const select = key ? ['-extract', key] : ['-convert']
+  const result = Bun.spawnSync(['plutil', ...select, 'json', '-o', '-', file], {
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -72,7 +74,51 @@ for (const lang of ['fr', 'nl', 'de']) {
     'Missing permission descriptions for ' + lang,
   )
 }
-if (bundle.includes('Release-')) {
+if (unsigned) {
+  const build = Bun.argv[4]
+  const archive = resolve(bundle, '../../..')
+  check(archive.endsWith('.xcarchive'), 'Unexpected Xcode archive location')
+  // The archive also contains a creation date which has no JSON representation.
+  const product = propertyList(join(archive, 'Info.plist'), 'ApplicationProperties')
+  check(
+    product.CFBundleIdentifier === app.CFBundleIdentifier &&
+      product.CFBundleVersion === build &&
+      app.CFBundleVersion === build &&
+      product.CFBundleShortVersionString === app.CFBundleShortVersionString &&
+      !product.Team &&
+      !product.SigningIdentity,
+    'Unexpected version or signing metadata in the public archive',
+  )
+  check(
+    app.ITSAppUsesNonExemptEncryption === false,
+    'Check the encryption declaration before distribution',
+  )
+  for (const target of [app, live]) {
+    check(target.DTPlatformName === 'iphoneos', 'Expected a device build')
+    check(target.MinimumOSVersion === '26.0', 'Unexpected deployment target')
+  }
+  check(
+    live.NSExtension != null &&
+      (live.NSExtension as Record<string, unknown>).NSExtensionPointIdentifier ===
+        'com.apple.widgetkit-extension',
+    'Unexpected extension type',
+  )
+  for (const binary of ['Haltigo', 'PlugIns/JourneyLive.appex/JourneyLive']) {
+    check((statSync(join(bundle, binary)).mode & 0o111) !== 0, 'Missing executable')
+  }
+  // Only Apple's public SDK signature may be present. Never package personal
+  // provisioning data, signing keys or project configuration from the Mac.
+  for (const item of readdirSync(archive, { recursive: true, encoding: 'utf8' })) {
+    check(!lstatSync(join(archive, item)).isSymbolicLink(), 'Unexpected archive symlink')
+    check(
+      !/(^|\/)(_CodeSignature|\.env[^/]*|[^/]*\.(xcconfig|mobileprovision|provisionprofile|p8|p12|pfx|key|pem|jks|keystore|properties|cer))($|\/)/i.test(
+        item,
+      ),
+      'Private file in the public archive',
+    )
+  }
+}
+if (unsigned || bundle.includes('Release-')) {
   const executable = readFileSync(join(bundle, 'Haltigo'))
   check(
     !executable.includes('-LocalAPI') && !executable.includes('-FreshProfile'),

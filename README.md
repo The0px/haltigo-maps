@@ -79,6 +79,10 @@ Pour être guidé à bord, vérifie **Départ** et **Descendre à**, puis touche
 
 Sur Android, si tu autorises les appareils à proximité et que ton téléphone le permet, une liaison Bluetooth peut prendre le relais après une première connexion au serveur. Le nombre de participants détectés à proximité inclut les voyageurs d’autres courses. Seuls les messages correspondant à ta course aident le suivi. L’affichage dépend de la portée radio et des autorisations, et ne mesure pas le nombre de passagers. Sur iPhone, l’entraide utilise le serveur.
 
+### Retrouver la version iOS
+
+Ouvre [GitHub Actions → iOS build](https://github.com/The0px/haltigo-maps/actions/workflows/ios.yml), puis la dernière compilation réussie. Le résumé propose l’IPA non signé et l’archive Xcode pendant 30 jours. Pour installer une version bêta sur iPhone, utilise l’invitation TestFlight dès qu’elle est disponible.
+
 ### Installer sur iPhone ou iPad avec Xcode
 
 1. Sur le Mac, suis le [guide du projet iOS](ios/README.md) pour préparer les ressources et la signature. L’app et son activité en direct doivent couvrir le même appareil de développement.

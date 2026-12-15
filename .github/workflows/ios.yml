@@ -1,18 +1,43 @@
 name: iOS build
+run-name: 'Haltigo Maps · iOS #${{ github.run_number }} · ${{ github.event_name }}'
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'ios/**'
+      - 'mobile/**'
+      - 'shared/**'
+      - 'android/scripts/translations.ts'
+      - 'client/regions.ts'
+      - 'client/map/**'
+      - 'client/public/*512.png'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig*.json'
+      - '!**.md'
   workflow_dispatch:
 
 permissions: {}
 
+concurrency:
+  group: haltigo-ios-release
+  queue: max
+
 jobs:
-  verify:
+  build:
     if: github.ref == 'refs/heads/main' && github.repository == 'The0px/haltigo-maps' && github.repository_id == '1494289446' && github.event.repository.private == false
-    name: Verify the native iPhone app and Live Activity
+    name: Build Haltigo and JourneyLive for iPhone and iPad
     runs-on: xcode-27
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      archive-id: ${{ steps.xcode.outputs.artifact-id }}
+      archive-sha: ${{ steps.xcode.outputs.artifact-digest }}
+      build: ${{ steps.package.outputs.build }}
+      version: ${{ steps.package.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -20,17 +45,53 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.3.14
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - run: bun run typecheck:mobile
+      - name: Check build configuration and native resources
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run typecheck:mobile
+          bun test ios/
+          bash -n ios/archive.sh
       - name: Prepare local resources
         env:
           GOOGLE_MAPS_IOS_KEY: ${{ secrets.GOOGLE_MAPS_IOS_KEY }}
         run: bun ios/prepare.ts --assets-only
-      - name: Build and verify iPhone release without signing or publishing
+      - name: Archive and validate both device binaries
+        id: package
+        run: bash ios/archive.sh "$RUNNER_TEMP/ios"
+      - name: Save unsigned IPA for download
+        id: ipa
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ${{ steps.package.outputs.ipa }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Preserve the Xcode archive with symbols for TestFlight
+        id: xcode
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ${{ steps.package.outputs.archive }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Link the downloads to this build
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+          BUILD: ${{ steps.package.outputs.build }}
+          IPA: ${{ steps.ipa.outputs.artifact-url }}
+          IPA_SHA: ${{ steps.ipa.outputs.artifact-digest }}
+          ARCHIVE: ${{ steps.xcode.outputs.artifact-url }}
+          ARCHIVE_SHA: ${{ steps.xcode.outputs.artifact-digest }}
         run: |
-          set -euo pipefail
-          xcodebuild -version
-          xcodebuild -project ios/Haltigo.xcodeproj -scheme Haltigo -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Haltigo" \
-            -disableAutomaticPackageResolution -jobs 2 CODE_SIGNING_ALLOWED=NO build
-          bun ios/verify.ts "$RUNNER_TEMP/Haltigo/Build/Products/Release-iphoneos/Haltigo.app"
+          {
+            echo "## Haltigo Maps · iOS $VERSION ($BUILD)"
+            echo "iPhone et iPad · iOS 26+ · Français · Nederlands · Deutsch"
+            echo
+            echo "Sur iPhone, installe la bêta avec TestFlight après diffusion par Apple."
+            echo "Les fichiers de développement ci-dessous nécessitent une signature Apple."
+            echo
+            echo "| Fichier | SHA-256 |"
+            echo "| --- | --- |"
+            echo "| [IPA non signé]($IPA) | \`$IPA_SHA\` |"
+            echo "| [Archive Xcode]($ARCHIVE) | \`$ARCHIVE_SHA\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
