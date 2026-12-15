@@ -48,8 +48,12 @@ function preserveIds(previous: Catalogue, next: Catalogue) {
     if (old && distance(platform.coord, old.coord) < 350)
       matches[platform.station].add(previous.stops[old.station])
   }
+  // A new work site can be a separate parent alongside a permanent stop.
+  // Never let a weaker name match compete with a surviving platform.
+  const claimed = new Set(matches.flatMap((group) => [...group]))
   const names = new Map<string, typeof previous.stops>()
   for (const stop of previous.stops) {
+    if (claimed.has(stop)) continue
     const key = normalize(stop.name)
     const group = names.get(key) ?? []
     group.push(stop)
@@ -61,8 +65,19 @@ function preserveIds(previous: Catalogue, next: Catalogue) {
     (stop, i) => {
       if (matches[i].size) return matches[i]
       // During works all original platforms can be absent on the same day.
+      // A bus stop and a metro station can share the same name. During
+      // diversions a temporary platform can even be closer to the other stop.
+      const nearby = (names.get(normalize(stop.name)) ?? []).filter(
+        (old) => distance(old.coord, stop.coord) < 250,
+      )
+      if (!stop.modes.length) return new Set(nearby)
+      const sameModes = nearby.filter(
+        (old) =>
+          old.modes.length === stop.modes.length && stop.modes.every((m) => old.modes.includes(m)),
+      )
+      if (sameModes.length) return new Set(sameModes)
       return new Set(
-        names.get(normalize(stop.name))?.filter((old) => distance(old.coord, stop.coord) < 250),
+        nearby.filter((old) => !old.modes.length || old.modes.some((m) => stop.modes.includes(m))),
       )
     },
     'stib:station-',

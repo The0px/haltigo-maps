@@ -222,6 +222,45 @@ describe('Horaires belges', () => {
       next.close()
     }
   })
+  test('STIB · deux quais provisoires homonymes conservent les favoris du bus et du métro', async () => {
+    const dest = join(root, 'stib-transfer.sqlite')
+    const data = archive('stib')
+    data.routes += '\nbus,3,18,Test 18,447788'
+    data.stops =
+      data.stops.replace('4.343,50.833,,', '4.343,50.833,M,') + '\n2013,Porte de Hal,4.344,50.833,B,'
+    data.trips += '\nbus,work,local,,,'
+    data.stop_times += '\nlocal,1,0012,09:22:00\nlocal,2,2013,09:25:00'
+    await buildFeed('stib', stream(data), now, dest)
+    // The nearest old point and the recycled parent would both select the wrong mode.
+    data.stops = data.stops
+      .replace('0013,Porte de Hal,4.343,50.833,M,', '0013Z,Porte de Hal,4.344,50.833,B,')
+      .replace('2013,Porte de Hal,4.344,50.833,B,', '2013Z,Porte de Hal,4.343,50.833,M,')
+    data.stop_times = data.stop_times.replace('0013', '0013Z').replace('2013', '2013Z')
+    await buildFeed('stib', stream(data), now + 86400, dest)
+    const next = new Schedule('stib', dest)
+    try {
+      expect(next.find('first', day)?.pattern.nodes[1].stop.id).toBe('stib:M')
+      expect(next.find('local', day)?.pattern.nodes[1].stop.id).toBe('stib:B')
+    } finally {
+      next.close()
+    }
+  })
+  test('STIB · un quai temporaire séparé ne prend pas le favori du quai permanent', async () => {
+    const dest = join(root, 'stib-split.sqlite')
+    const data = archive('stib')
+    await buildFeed('stib', stream(data), now, dest)
+    data.stops += '\n0013Z,Porte de Hal,4.344,50.833,temp,'
+    data.trips += '\nmetro,work,detour,,,'
+    data.stop_times += '\ndetour,1,0012,09:28:00\ndetour,2,0013Z,09:30:00'
+    await buildFeed('stib', stream(data), now + 86400, dest)
+    const next = new Schedule('stib', dest)
+    try {
+      expect(next.find('first', day)?.pattern.nodes[1].stop.id).toBe('stib:0013')
+      expect(next.find('detour', day)?.pattern.nodes[1].stop.id).toBe('stib:station-temp')
+    } finally {
+      next.close()
+    }
+  })
   test('STIB · une nouvelle version répare un ancien index illisible', async () => {
     const dest = join(root, 'stib-damaged.sqlite')
     await Bun.write(dest, 'index incomplet')
