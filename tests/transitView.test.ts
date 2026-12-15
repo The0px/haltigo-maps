@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { coverageFor, relatedAreas, type Area } from '../client/transit/coverage'
-import { liveWindow, serviceInterval } from '../client/transit/live'
+import { areaInterval, liveWindow, serviceInterval, pollAfter } from '../client/transit/live'
 
 describe('Continuité pendant les gestes de carte', () => {
   const view: Area = { center: [4.355, 50.846], radius: 820, zoom: 15 }
@@ -37,5 +37,12 @@ describe('Continuité pendant les gestes de carte', () => {
     expect(serviceInterval('tec', false)).toBeGreaterThan(5000)
     expect(serviceInterval('sncb', true)).toBe(30000)
     expect(serviceInterval('delijn', true)).toBe(30000)
+    expect(areaInterval(undefined, 1200, false)).toBe(5000)
+    expect(areaInterval('tec', 15000, false)).toBe(10000)
+    expect(areaInterval('stib', 1200, false)).toBe(15000)
+    expect(areaInterval('tec', 1200, true)).toBe(0)
+    expect(pollAfter(5000, 900, false)).toBe(4100)
+    expect(pollAfter(5000, 6000, false)).toBe(1000)
+    expect(pollAfter(5000, 500, true)).toBeGreaterThanOrEqual(10000)
   })
 })

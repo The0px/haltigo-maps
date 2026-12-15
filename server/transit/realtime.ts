@@ -1,8 +1,10 @@
 import type { Language } from '../../shared/i18n'
 import type { Disruption, Realtime, ServiceTime, VehiclePoint } from '../../shared/transit'
-import { normalize } from '../../shared/geo'
+import { validObservation } from '../../shared/vehicleMotion'
+import { distance, normalize } from '../../shared/geo'
+import type { Coord } from '../../shared/types'
 import { isoDay, nowSeconds, today } from '../../shared/time'
-import { numberValue, translated, type Entity, type Payload } from '../live'
+import { numberValue, tecSpeed, translated, type Entity, type Payload } from '../live'
 import { tec, retryDelay } from '../bmc'
 import { arr, dep, type Node, type Pattern, type Route, type Run, type Schedule } from './network'
 import { canBoard, canExit, feeds, type Names } from './schema'
@@ -13,7 +15,8 @@ type Prediction = { date?: string; cancelled: boolean; calls: Change[] }
 const withdrawn: Prediction = { cancelled: true, calls: [] }
 type Notice = { routes: Set<string>; stops: Set<number>; title: Names; body: Names }
 type Waiting = { destination: string; arrival: number }
-type Position = { toward: string; point: string; distance: number }
+type Position = { toward: string; point: string; distance: number; speed?: number }
+type Report = VehiclePoint & { stopId?: string; sequence?: number }
 type StibPayload = { results: Record<string, string>[] }
 const channels = {
   positions: 'vehicle-position',
@@ -116,7 +119,7 @@ export function updateTimes(
 export class RealtimeFeed {
   readonly received: Partial<Record<Channel, number>> = {}
   private updates = new Map<string, Map<number, Map<number, Prediction>>>()
-  private vehicles = new Map<string, VehiclePoint>()
+  private vehicles = new Map<string, Report>()
   private notices: Notice[] = []
   private cancelled = new Map<string, Map<Pattern, Set<number>>>()
   private waiting = new Map<string, Waiting[]>()
@@ -190,17 +193,50 @@ export class RealtimeFeed {
     if (!t || t > this.now() + 45 || !Array.isArray(feed.entity) || t <= (this.received[kind] ?? 0))
       return
     if (kind === 'positions') {
-      this.vehicles.clear()
+      const positions = new Map<string, Report>()
       for (const { vehicle: v } of feed.entity) {
         const x = v?.position?.longitude,
           y = v?.position?.latitude
-        if (!v?.trip?.tripId || !x || !y || x < 2 || x > 7 || y < 49 || y > 52) continue
-        this.vehicles.set(v.trip.tripId, {
+        if (
+          !v?.trip?.tripId ||
+          !x ||
+          !y ||
+          !Number.isFinite(x + y) ||
+          x < 2 ||
+          x > 7 ||
+          y < 49 ||
+          y > 52 ||
+          [3, 7].includes(v.trip.scheduleRelationship ?? 0)
+        )
+          continue
+        const time = numberValue(v.timestamp) || t
+        const ref = v.trip.tripId
+        const day = v.trip.startDate ? isoDay(v.trip.startDate) : undefined
+        if (time > t + 15 || t - time >= 100 || time <= (positions.get(ref)?.time ?? 0)) continue
+        const last = this.vehicles.get(ref)
+        if (last && last.day === day && time <= last.time) {
+          positions.set(ref, last)
+          continue
+        }
+        const stopped =
+          v.currentStatus === 1 ||
+          (last?.day === day &&
+            last &&
+            time - last.time > 2 &&
+            last.coord[0] === x &&
+            last.coord[1] === y)
+        positions.set(ref, {
           coord: [x, y],
-          time: numberValue(v.timestamp) ?? t,
+          time,
+          day,
+          speed: stopped ? 0 : tecSpeed(v.position?.speed),
+          bearing: v.position?.bearing,
+          stopId: v.stopId,
+          sequence: v.currentStatus !== 1 ? v.currentStopSequence : undefined,
           source: 'gps',
         })
       }
+      this.vehicles = positions
     } else if (kind === 'updates') {
       this.updates.clear()
       for (const { tripUpdate: u } of feed.entity) {
@@ -289,7 +325,9 @@ export class RealtimeFeed {
         this.waiting.set(k, times)
       }
     } else if (kind === 'positions') {
-      this.positions.clear()
+      const previous = this.positions
+      const elapsed = time - (this.received.positions ?? 0)
+      this.positions = new Map()
       for (const r of feed.results) {
         const points = parse<{ directionId: string; pointId: string; distanceFromPoint: number }>(
           r.vehiclepositions,
@@ -298,10 +336,17 @@ export class RealtimeFeed {
           if (!pos.directionId || !pos.pointId || !Number.isFinite(pos.distanceFromPoint)) continue
           const k = r.lineid + '/' + point(pos.pointId)
           const entries = this.positions.get(k) ?? []
+          const toward = point(pos.directionId)
+          const prior = previous.get(k)?.filter((s) => s.toward === toward)
+          const speed =
+            elapsed >= 2 && elapsed <= 65 && prior?.length === 1
+              ? (pos.distanceFromPoint - prior[0].distance) / elapsed
+              : undefined
           entries.push({
-            toward: point(pos.directionId),
+            toward,
             point: point(pos.pointId),
             distance: pos.distanceFromPoint,
+            speed: speed != null && speed > 0 && speed <= 26 ? speed : undefined,
           })
           this.positions.set(k, entries)
         }
@@ -387,9 +432,29 @@ export class RealtimeFeed {
     }
     return closest
   }
-  vehicle(ref: string) {
+  // An express bus may cross the viewport without serving any of its stops.
+  // Find the observation first and resolve only those trips that are nearby.
+  *nearbyVehicles(center: Coord, radius: number, at: number) {
+    if (!this.vehicles.size || !this.fresh('positions')) return
+    for (const [ref, v] of this.vehicles) {
+      if (!validObservation(v.source, v.time, at) || Math.abs(center[1] - v.coord[1]) > radius / 110000)
+        continue
+      const metres = distance(center, v.coord)
+      if (metres > radius) continue
+      const run = this.agency.find(ref, v.day ?? today(v.time))
+      if (run) yield { run, metres }
+    }
+  }
+  vehicle(ref: string, day: string) {
     const v = this.vehicles.get(ref)
-    if (v && this.fresh('positions') && this.now() - v.time < 100 && v.time <= this.now() + 15) return v
+    if (
+      v &&
+      (!v.day || v.day === day) &&
+      this.fresh('positions') &&
+      this.now() - v.time < 100 &&
+      v.time <= this.now() + 15
+    )
+      return v
   }
   relative(p: Pattern, i: number) {
     if (this.agency.id !== 'stib' || !this.fresh('positions')) return
@@ -397,7 +462,7 @@ export class RealtimeFeed {
     if (!pos?.length) return
     const end = point(this.agency.book.platforms[p.stops.at(-1)!].id)
     const hits = pos.filter((s) => s.toward === end)
-    if (hits.length === 1) return hits[0].distance
+    if (hits.length === 1) return hits[0]
   }
 }
 

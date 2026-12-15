@@ -5,6 +5,7 @@ import type { Coord } from '../../shared/types'
 import { distance, mix, track } from '../../shared/geo'
 import type { Call, VehiclePoint } from '../../shared/transit'
 import type { Pattern } from './network'
+import { confirmedSegment } from '../live'
 
 type Geometry = RouteShape & { offsets: number[] }
 const cache = new Map<Pattern, Geometry>()
@@ -88,28 +89,46 @@ function assemble(p: Pattern): Geometry {
 export function reported(
   p: Pattern,
   ref: string,
+  day: string,
   g: Geometry,
   calls: Call[],
   now: number,
 ): VehiclePoint | undefined {
   const rt = p.agency.rt
-  if (!rt || calls[0].departure > now + 90 || calls.at(-1)!.arrival < now - 60) return
-  const gps = rt.vehicle(ref)
-  if (gps) return gps
+  if (!rt) return
+  const gps = rt.vehicle(ref, day)
+  if (gps) {
+    const { stopId, sequence, ...point } = gps
+    const segmentEnd = confirmedSegment(
+      sequence,
+      stopId,
+      p.stops.map((i) => p.agency.book.platforms[i].id),
+      p.sequences,
+    )
+    return { ...point, segmentEnd }
+  }
+  if (calls[0].departure > now + 90 || calls.at(-1)!.arrival < now - 60) return
   const time = rt.fresh('positions')
   if (!time || g.schematic || p.agency.id !== 'stib') return
   // STIB reports a distance from a stop, not a GPS fix or a trip id.
   // Only associate an unambiguous point and direction near this passage.
   const i = calls.findLastIndex((c) => c.arrival <= time)
   if (i < 0 || i >= calls.length - 1 || Math.abs(calls[i].departure - time) > 350) return
-  const offset = rt.relative(p, i)
-  if (offset == null || offset < 0) return
-  let remaining = offset
+  const position = rt.relative(p, i)
+  if (!position || position.distance < 0) return
+  let remaining = position.distance
   for (let j = g.offsets[i]; j < g.offsets[i + 1]; j++) {
     const a = g.path[j],
       b = g.path[j + 1],
       len = distance(a, b)
-    if (remaining <= len) return { time, source: 'network', coord: mix(a, b, remaining / (len || 1)) }
+    if (remaining <= len)
+      return {
+        time,
+        source: 'network',
+        coord: mix(a, b, remaining / (len || 1)),
+        speed: position.speed,
+        segmentEnd: i + 1,
+      }
     remaining -= len
   }
 }

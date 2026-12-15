@@ -1,5 +1,7 @@
 // Belgian French source text paired with Dutch and German. Placeholders can be reordered.
 export const messages = {
+  'Signal il y a {0} s': ['Signaal {0} s geleden', 'Signal vor {0} Sek.'],
+  'Recherche du signal GPS…': ['GPS-signaal zoeken…', 'GPS-Signal wird gesucht…'],
   'Suivre sur la carte': ['Volgen op de kaart', 'Auf der Karte folgen'],
   'Tout le trajet': ['Hele rit', 'Ganze Fahrt'],
   'Vue du conducteur': ['Bestuurderszicht', 'Fahrersicht'],
@@ -234,9 +236,9 @@ export const messages = {
   ],
   'Ajoute un point de départ.': ['Voeg een vertrekpunt toe.', 'Gib einen Startpunkt ein.'],
   'Rechercher un trajet': ['Een route zoeken', 'Verbindung suchen'],
-  'Les positions sans point sont estimées.': [
-    'Posities zonder stip zijn schattingen.',
-    'Positionen ohne Punkt sind geschätzt.',
+  'Le point vert indique un signal récent. Entre deux relevés, le déplacement est estimé.': [
+    'Een groene stip staat voor een recent signaal. Tussen twee metingen wordt de beweging geschat.',
+    'Ein grüner Punkt bedeutet ein aktuelles Signal. Zwischen zwei Messungen wird die Bewegung geschätzt.',
   ],
   'Choisis ton réseau': ['Kies je vervoerder', 'Netz auswählen'],
   'Données adaptées par Haltigo Maps.': [

@@ -243,7 +243,7 @@ export function lineView(route: Route, at: number, lang: Language): LineResult {
     })
   return { line: lineInfo(route, lang), variants, alerts: [], ...agency.rt?.status(lang, [route]) }
 }
-export function viewTrip(run: Run, lang: Language, now = nowSeconds()): TripResult {
+function tripGeometry(run: Run, lang: Language, now: number, preview = false): TripResult {
   const service = info(run, lang),
     p = run.pattern
   const geometry = pathFor(p)
@@ -252,10 +252,14 @@ export function viewTrip(run: Run, lang: Language, now = nowSeconds()): TripResu
     ...service,
     calls,
     ...geometry,
-    vehicle: reported(p, service.ref, geometry, calls, now),
+    vehicle: preview ? undefined : reported(p, service.ref, service.day, geometry, calls, now),
     alerts: [],
-    ...p.agency.rt?.status(lang, [p.route], undefined, p),
   }
+}
+
+export function viewTrip(run: Run, lang: Language, now = nowSeconds()): TripResult {
+  const p = run.pattern
+  return { ...tripGeometry(run, lang, now), ...p.agency.rt?.status(lang, [p.route], undefined, p) }
 }
 
 // Once a rider has the route, only the changing information is needed.
@@ -285,7 +289,27 @@ export function area(
   const seen = new Set<Pattern>()
   const active = new Map<Schedule, Day[]>()
   const nearby = new Map<Schedule, { routes: Set<Route>; stops: Set<number> }>()
-  const candidates: { run: Run; metres: number }[] = []
+  type Candidate = { run: Run; metres: number }
+  const candidates: Candidate[] = []
+  const observed: Candidate[] = []
+  const liveRuns = new Set<string>()
+  const keyOf = ({ pattern, day, row }: Run) =>
+    pattern.agency.id + '/' + day.date + '/' + pattern.id + '/' + row
+  const preview = input.at != null
+  if (!preview)
+    for (const agency of net.agencies) {
+      if (!agency.rt || (input.operator && input.operator !== agency.id)) continue
+      for (const entry of agency.rt.nearbyVehicles(input.center, input.radius, now)) {
+        const { pattern, day, row } = entry.run
+        if (!matches(pattern.route, input) || agency.rt.prediction(day.date, pattern, row)?.cancelled)
+          continue
+        observed.push(entry)
+        liveRuns.add(keyOf(entry.run))
+        let region = nearby.get(agency)
+        if (!region) nearby.set(agency, (region = { routes: new Set(), stops: new Set() }))
+        region.routes.add(pattern.route)
+      }
+    }
   for (const { node, metres } of near.slice(0, 90)) {
     let days = active.get(node.agency)
     if (!days) active.set(node.agency, (days = node.agency.window(now - 3600, now)))
@@ -311,6 +335,7 @@ export function area(
           if (prediction?.cancelled) continue
           const at = prediction?.calls[i]?.departure ?? t
           if (Math.abs(at - now) > Math.max(720, input.radius / 5)) continue
+          if (liveRuns.size && liveRuns.has(keyOf(run))) continue
           candidates.push({
             run,
             metres: metres + Math.abs(at - now) * (p.route.line.mode === 'train' ? 20 : 5),
@@ -319,6 +344,20 @@ export function area(
     }
   }
   const vehicles: MovingService[] = []
+  const maximum = 80
+  // Measured positions are independent of timetable candidates. Resolve
+  // the closest first and do not rescan all service alerts for every pin.
+  const add = (run: Run, measured: boolean) => {
+    const trip = tripGeometry(run, lang, now, preview)
+    const pos = serviceProgress(trip, now)
+    if (!pos || (measured && pos.source !== 'gps') || distance(input.center, pos.coord) > input.radius)
+      return
+    const vehicle = movingService(trip, now, pos)
+    if (vehicle) vehicles.push(vehicle)
+  }
+  observed.sort((a, b) => a.metres - b.metres)
+  const primary = maximum - 12
+  for (const { run } of observed.slice(0, primary)) add(run, true)
   // Reserve candidates for every mode before filling the remaining places
   // by distance. Bus frequencies otherwise hide trains at large interchanges.
   const sorted = candidates.sort((a, b) => a.metres - b.metres)
@@ -331,15 +370,31 @@ export function area(
     const n = counts.get(family) ?? 0
     counts.set(family, n + 1)
     if (n < 4) first.push(candidate)
-    else if (rest.length < 55) rest.push(candidate)
+    else if (rest.length < 120) rest.push(candidate)
   }
-  for (const { run } of [...first, ...rest].slice(0, 64)) {
-    const trip = viewTrip(run, lang, now)
-    const pos = serviceProgress(trip, now)
-    if (!pos || pos.done || pos.waiting || distance(input.center, pos.coord) > input.radius) continue
-    const vehicle = movingService(trip, now, pos)
-    if (vehicle) vehicles.push(vehicle)
-    if (vehicles.length >= 22) break
+  // In a dense area reserve a few slots for other modes. Fill unused
+  // places with actual observations before any more timetable guesses.
+  const groups = new Set(vehicles.map((v) => v.line.operator + '/' + v.line.mode))
+  const extra: typeof candidates = []
+  for (const entry of first) {
+    const { operator, mode } = entry.run.pattern.route.line
+    const family = operator + '/' + mode
+    if (groups.has(family)) {
+      extra.push(entry)
+      continue
+    }
+    if (vehicles.length >= maximum) break
+    const before = vehicles.length
+    add(entry.run, false)
+    if (vehicles.length > before) groups.add(family)
+  }
+  for (const { run } of observed.slice(primary, maximum + 12)) {
+    if (vehicles.length >= maximum) break
+    add(run, true)
+  }
+  for (const { run } of [...extra, ...rest].slice(0, 128)) {
+    if (vehicles.length >= maximum) break
+    add(run, false)
   }
   const traffic = [...nearby].map(([agency, { routes, stops }]) => ({
     operator: agency.id,

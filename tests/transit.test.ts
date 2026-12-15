@@ -746,6 +746,67 @@ describe('Correspondances et suivi', () => {
     expect(serviceProgress(trip, t + 101)?.source).not.toBe('network')
     rt('stib')
   })
+  test('repère les bus TEC en retard entre deux arrêts même sans arrêt dans la zone', async () => {
+    const data = archive('tec')
+    const list = Array.from({ length: 42 }, (_, i) => 'run' + i)
+    data.trips += '\n' + list.map((id) => 'bus,work,' + id + ',,shape,123').join('\n')
+    data.stop_times += '\n' + list.map((id) => calls.tec.replaceAll('first', id)).join('\n')
+    data.shapes =
+      'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nshape,50.460,4.459,1\nshape,50.435,4.445,2\nshape,50.406,4.4380,3'
+    const db = join(root, 'late.sqlite')
+    await buildFeed('tec', stream(data), now, db)
+    const schedule = new Schedule('tec', db)
+    try {
+      const t = at('08:16')
+      let clock = t
+      const region = new Belgium([schedule])
+      const live = new RealtimeFeed(schedule, undefined, () => clock)
+      const input = { center: [4.445, 50.435] as [number, number], radius: 500 }
+      const report = (id: string, stamp = t, lon = 4.445) => ({
+        id,
+        vehicle: {
+          trip: { tripId: id, startDate: '20261214' },
+          position: { latitude: 50.435, longitude: lon, speed: 36 },
+          timestamp: stamp,
+        },
+      })
+      const entity = list.map((id) => report(id))
+      live.gtfs('positions', {
+        header: { timestamp: t },
+        entity: [...entity, report('run1', t - 3, 4.4)],
+      })
+      const found = area(region, input, 'fr', t)
+      expect(found.stops).toHaveLength(0)
+      expect(found.vehicles).toHaveLength(42)
+      expect(found.vehicles.every((v) => v.source === 'gps' && v.time === t)).toBeTrue()
+      expect(found.vehicles[0].trace?.coast?.speed).toBe(10)
+      expect(area(region, { ...input, at: t }, 'fr', t).vehicles).toHaveLength(0)
+      expect(area(region, { ...input, mode: 'train' }, 'fr', t).vehicles).toHaveLength(0)
+      expect(area(region, { ...input, operator: 'stib' }, 'fr', t).vehicles).toHaveLength(0)
+      clock += 5
+      live.gtfs('positions', {
+        header: { timestamp: clock },
+        entity: [report('run1', t - 4, 4.46), report('run2', clock)],
+      })
+      expect(live.vehicle('run1', day)?.time).toBe(t)
+      expect(live.vehicle('run2', day)?.speed).toBe(0)
+      expect(live.vehicle('run2', '2026-12-16')).toBeUndefined()
+      live.gtfs('updates', {
+        header: { timestamp: clock },
+        entity: [
+          {
+            id: 'cancel',
+            tripUpdate: { trip: { tripId: 'run1', startDate: '20261214', scheduleRelationship: 3 } },
+          },
+        ],
+      })
+      expect(area(region, input, 'fr', clock).vehicles.map((v) => v.ref)).toEqual(['run2'])
+      clock += 36
+      expect(area(region, input, 'fr', clock).vehicles).toHaveLength(0)
+    } finally {
+      schedule.close()
+    }
+  })
   test('conserve l’horodatage du véhicule TEC et retire le point en cas de perte du signal', () => {
     const t = at('08:06')
     const live = rt('tec', t)

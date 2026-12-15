@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { InstancedMesh, Texture } from 'three'
 import { track, move, distance, turnAngle } from '../shared/geo'
-import { movingService, movingAt, displayedCoord, traceOf, type TripResult } from '../shared/transit'
+import {
+  movingService,
+  movingAt,
+  displayedCoord,
+  traceOf,
+  serviceProgress,
+  type TripResult,
+} from '../shared/transit'
+import { cabFix, cabPosition, serviceCourse } from '../client/cab/serviceCourse'
 import type { Coord } from '../shared/types'
 import { fleetFor, stock, footprint, type Fleet } from '../client/map/fleet'
 import { solveConsist, locateService } from '../client/map/convoy'
@@ -134,6 +142,62 @@ const run: TripResult = {
   schematic: false,
 }
 describe('Progression sur une voie', () => {
+  test('un bus en mouvement avance jusqu’au prochain quai, sans modifier la mesure pour le suivi', () => {
+    const coord = move(start, 0, 85)
+    const trip: TripResult = {
+      ...run,
+      line: { ...run.line, mode: 'bus', operator: 'tec' },
+      vehicle: { day: run.day, time: 105, source: 'gps', coord, speed: 12, bearing: 0, segmentEnd: 1 },
+    }
+    const bus = movingService(trip, 110)!
+    const course = serviceCourse(trip)!
+    const fix = cabFix(course, trip, 110)
+    expect(bus.time).toBe(105)
+    expect(bus.coord).toEqual(coord)
+    expect(movingAt(bus, 110)).toBeTrue()
+    for (const t of [106, 110, 117, 129, 140]) {
+      const observed = serviceProgress(trip, t)!
+      const cab = cabPosition(course, trip, t, fix)!
+      const position = displayedCoord(bus, t)!
+      expect(observed.coord).toEqual(coord)
+      expect(observed.atStop).toBeFalse()
+      expect(cab.projected).toBeTrue()
+      expect(distance(position, course.path.at(cab.offset))).toBeLessThan(0.2)
+      expect(distance(start, position)).toBeLessThan(180.2)
+      if (t >= 117) expect(distance(position, corner)).toBeLessThan(0.2)
+    }
+    expect(distance(displayedCoord(bus, 110)!, coord)).toBeGreaterThan(45)
+    expect(displayedCoord(bus, 141)).toBeUndefined()
+    expect(movingAt(bus, 141)).toBeFalse()
+  })
+  test('aucune avancée inventée à l’arrêt, en sens contraire ou sans géométrie fiable', () => {
+    const base = {
+      day: run.day,
+      time: 105,
+      source: 'gps' as const,
+      coord: move(start, 0, 47),
+      speed: 9,
+      bearing: 0,
+    }
+    for (const delta of [
+      { speed: 0 },
+      { bearing: 179 },
+      { speed: undefined },
+      { coord: move(start, 270, 90) },
+    ]) {
+      const vehicle = { ...base, ...delta }
+      const item = movingService({ ...run, vehicle }, 106)!
+      expect(movingAt(item, 110)).toBeFalse()
+      expect(displayedCoord(item, 110)).toEqual(vehicle.coord)
+    }
+    expect(movingAt(movingService({ ...run, vehicle: base, schematic: true }, 106)!, 108)).toBeFalse()
+    expect(serviceProgress({ ...run, vehicle: { ...base, day: '2026-12-14' } }, 107)?.source).toBe(
+      'planned',
+    )
+    const late = { ...run, vehicle: { ...base, time: 180 } }
+    expect(movingService(late, 182)?.source).toBe('gps')
+    expect(movingService(late, 216)).toBeUndefined()
+  })
   test('se cale sur l’arrêt entre deux mises à jour, puis prend le virage sans couper', () => {
     const v = movingService(run, 109)!
     expect(traceOf(v)).toBe(traceOf(v))

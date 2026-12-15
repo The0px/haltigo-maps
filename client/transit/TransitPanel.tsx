@@ -25,6 +25,7 @@ import { paceAdjustment } from '../../shared/walking'
 import {
   courseOf,
   movingService,
+  presentationOffset,
   serviceProgress,
   type LineInfo,
   type TransitStop,
@@ -35,14 +36,14 @@ import {
   type DataSource,
 } from '../../shared/transit'
 import type { Preferences } from '../preferences'
-import { connectionKey, journeyChoice, liveWindow, serviceInterval } from './live'
+import { areaInterval, connectionKey, journeyChoice, liveWindow, serviceInterval } from './live'
 import { MapAction } from '../mobile'
 import { useAndroid } from '../android'
 import { AndroidResume } from '../components/AndroidControls'
 import { followingOnDevice } from './TransitTracking'
 import { tripSection, sectionGeometry, type SegmentChoice } from './segment'
-import type { Coord, Line } from '../../shared/types'
-import { asPlace, locate } from '../location'
+import type { Line } from '../../shared/types'
+import { asPlace, type useLocation } from '../location'
 import { useDestinations } from '../useDestinations'
 import type { useFavourites } from './useFavourites'
 import { placeDetail } from '../components/Planner'
@@ -126,6 +127,7 @@ type Props = {
   showSettings: boolean
   settings: () => void
   focus: (v: Focus) => void
+  location: ReturnType<typeof useLocation>
   publish: (data: TransitDisplay) => void
   walk: (plan: WalkPlan) => void
   feedback: (msg: string) => void
@@ -133,7 +135,9 @@ type Props = {
 function Sources({ list }: { list: DataSource[] }) {
   return (
     <div className="be-sources">
-      <p>{tr('Les positions sans point sont estimées.')}</p>
+      <p>
+        {tr('Le point vert indique un signal récent. Entre deux relevés, le déplacement est estimé.')}
+      </p>
       <p>
         {tr(
           'Les prochains départs de tes favoris sont conservés sur cet appareil jusqu’à 24 h. Le direct et les itinéraires nationaux nécessitent une connexion.',
@@ -204,6 +208,7 @@ export function TransitPanel({
   showSettings,
   settings,
   focus,
+  location,
   publish,
   walk,
   feedback,
@@ -238,7 +243,6 @@ export function TransitPanel({
     () => savedStops.map((stop) => ({ ...stop, name: stop.names?.[language()] || stop.name })),
     [savedStops, language()],
   )
-  const [location, locateAt] = useState<Coord>()
   const [where, setWhere] = useState(() => ({
     ...initial,
     center: localMap(filter, preferences.homeCity),
@@ -256,6 +260,16 @@ export function TransitPanel({
   const walking = useRef<AbortController | null>(null)
   const request = useRef(false)
   const [gps, requestGps] = useState(false)
+  // A slow location callback must not undo a change of destination, date
+  // or screen, or open a journey after the rider has backed out.
+  const intent = useRef(0)
+  useLayoutEffect(() => {
+    request.current = false
+    requestGps(false)
+    return () => {
+      intent.current++
+    }
+  }, [page, form, date, filter.operator, filter.mode, limit, suspended])
   const card = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const selected = page.type === 'board' ? page.stop : undefined
@@ -310,7 +324,11 @@ export function TransitPanel({
           at: mapTime,
         }
       : null,
-    mapTime || !visible ? 0 : 20000,
+    areaInterval(
+      selected?.operator ?? (page.type === 'line' ? page.line.operator : filter.operator),
+      coverage.radius,
+      mapTime != null || !visible,
+    ),
     225,
   )
   const nearby = area.value?.stops
@@ -394,6 +412,18 @@ export function TransitPanel({
   const tripTime = previewAt ?? now
   const onSection = !section?.partial || (tripTime >= section.departure && tripTime <= section.arrival)
   const { journey, index: choice, key: journeyKey, changed } = journeyChoice(result.value, preferred)
+  // Keep the active connection in sync between routing refreshes. The
+  // trip request reuses the geometry and polls only changes after that.
+  const liveLeg =
+    visible && !requestPlan?.at
+      ? (journey?.legs.find((l) => l.from.departure <= now && l.to.arrival >= now) ??
+        journey?.legs.find((l) => l.from.departure > now && l.from.departure <= now + 300))
+      : undefined
+  const activeService = useTransit(
+    'trip',
+    liveLeg ? { operator: liveLeg.line.operator, ref: liveLeg.ref, day: liveLeg.day } : null,
+    liveLeg ? serviceInterval(liveLeg.line.operator, true) : 0,
+  )
   useEffect(() => {
     if (journeyKey && !preferred) choose(journeyKey)
   }, [journeyKey, preferred])
@@ -402,7 +432,15 @@ export function TransitPanel({
   const onBoard = trip && !preview && followingOnDevice(trip, tracked) ? tracked : undefined
   const riding = onBoard && !onBoard.away && (onBoard.stage === 'RIDE' || onBoard.stage === 'ALIGHT')
   const platform = trip && riding && onBoard.current != null ? trip.offsets[onBoard.current] : undefined
-  const metres = trip && platform != null ? courseOf(trip.path).lengths[platform] : progress?.routeOffset
+  const drawn =
+    progress?.routeOffset != null && progress.coast && trip?.vehicle
+      ? presentationOffset(
+          { offset: progress.routeOffset, coast: progress.coast, time: trip.vehicle.time },
+          tripTime,
+        )
+      : undefined
+  const metres =
+    trip && platform != null ? courseOf(trip.path).lengths[platform] : (drawn ?? progress?.routeOffset)
   const tunnel = useTunnel(
     onSection && !onBoard?.away && (riding || (progress && !progress.done && !progress.waiting))
       ? trip
@@ -501,25 +539,29 @@ export function TransitPanel({
   }
   async function position(side?: Side) {
     if (request.current) return
+    const id = intent.current
     request.current = true
     requestGps(true)
     try {
-      const fix = await locate()
+      const fix = await location.current()
+      if (id !== intent.current) return
       if (!inBelgium(fix.coord)) throw Error(tr('Aucun arrêt à proximité.'))
-      locateAt(fix.coord)
       if (side) {
         setForm((f) => ({ ...f, [side]: asPlace(fix) }))
         if (searching) back()
-      } else {
-        reset()
-        setFilter({})
-        focus({ points: [fix.coord], zoom: 15.5 })
+      }
+      if (!side || (side === 'from' && !form.to)) {
+        followRun(false)
+        focus({ points: [fix.coord], zoom: fix.accuracy > 100 ? 14 : 15.8, rider: true })
+        if (fix.accuracy > 50) feedback(tr('Position approximative'))
       }
     } catch (e) {
-      feedback((e as Error).message)
+      if (id === intent.current) feedback((e as Error).message)
     } finally {
-      request.current = false
-      requestGps(false)
+      if (id === intent.current) {
+        request.current = false
+        requestGps(false)
+      }
     }
   }
   function plan(endpoint?: TransitStop, side: Side = 'from', only?: LineInfo) {
@@ -527,9 +569,32 @@ export function TransitPanel({
     if (endpoint) setForm({ [side]: endpoint })
     go({ type: 'planner' })
   }
-  function find() {
+  async function find() {
     if (!form.from || !form.to) return
-    if (distance(form.from.coord, form.to.coord) < 5) {
+    let from = form.from
+    // Sample the chosen origin at submission, not on every GPS event.
+    if ('source' in from && from.source === 'gps') {
+      if (request.current) return
+      const id = intent.current
+      request.current = true
+      requestGps(true)
+      try {
+        const latest = await location.current()
+        if (id !== intent.current) return
+        if (!inBelgium(latest.coord)) throw Error(tr('Aucun arrêt à proximité.'))
+        from = asPlace(latest)
+        setForm({ ...form, from })
+      } catch (e) {
+        if (id === intent.current) feedback((e as Error).message)
+        return
+      } finally {
+        if (id === intent.current) {
+          request.current = false
+          requestGps(false)
+        }
+      }
+    }
+    if (distance(from.coord, form.to.coord) < 5) {
       feedback(tr('Choisis deux lieux différents.'))
       return
     }
@@ -539,7 +604,7 @@ export function TransitPanel({
       options: {
         ...filter,
         line: limit?.id,
-        from: endpoint(form.from),
+        from: endpoint(from),
         to: endpoint(form.to),
         at: date.at ?? 0,
         arriveBy: date.mode === 'arrive',
@@ -637,7 +702,7 @@ export function TransitPanel({
   useEffect(() => {
     if (!cab && follow && onSection && progress && !progress.done)
       focus({
-        points: [progress.coord],
+        points: [trip && drawn != null ? courseOf(trip.path).at(drawn) : progress.coord],
         tracking: true,
         instant: preview,
         zoom:
@@ -649,16 +714,30 @@ export function TransitPanel({
               ? 17.1
               : 17.65,
       })
-  }, [cab, follow, onSection, progress?.index, trip, previewAt, preview ? 0 : Math.floor(now / 5)])
+  }, [cab, follow, onSection, progress?.index, trip, previewAt, preview || !follow ? 0 : now])
   const actions = useRef({ position, overview, openTrip, openBoard, pick, input })
   actions.current = { position, overview, openTrip, openBoard, pick, input }
   const vehicles = useMemo(() => {
-    if (journey) return journey.legs.flatMap((leg) => (leg.vehicle ? [leg.vehicle] : []))
+    if (journey)
+      return journey.legs.flatMap((leg) => {
+        const vehicle =
+          leg === liveLeg && activeService.value ? movingService(activeService.value, now) : leg.vehicle
+        return vehicle ? [vehicle] : []
+      })
     if (!trip) return area.value?.vehicles ?? emptyVehicles
     if (!onSection) return emptyVehicles
     const vehicle = movingService(trip, tripTime, progress)
     return vehicle ? [vehicle] : emptyVehicles
-  }, [area.value, journey, trip, onSection, previewAt, trip && !preview && Math.floor(now / 5)])
+  }, [
+    area.value,
+    journey,
+    liveLeg,
+    activeService.value,
+    trip,
+    onSection,
+    previewAt,
+    (trip || liveLeg) && !preview && Math.floor(now / 5),
+  ])
   useLayoutEffect(() => {
     publish({
       tunnel: tunnelMap,
@@ -685,14 +764,6 @@ export function TransitPanel({
       anchors,
       vehicles,
       selected: selected?.id,
-      you:
-        trip &&
-        followingOnDevice(trip, tracked) &&
-        tracked?.fix &&
-        now - tracked.fix.time < 20 &&
-        tracked.fix.accuracy <= 100
-          ? tracked.fix.coord
-          : location,
       move: (next) => {
         cover((old) => coverageFor(next, old))
         setWhere((old) =>
@@ -720,10 +791,8 @@ export function TransitPanel({
     mapTime,
     markers,
     anchors,
-    location,
     selected,
     trip,
-    tracked,
     publish,
   ])
   const routeStatus = (s: TransitStop) => favourites.some((a) => a.id === s.id)
@@ -807,7 +876,12 @@ export function TransitPanel({
     </NetworkPlanner>
   )
   const traffic = area.value?.traffic ?? []
-  const connected = !area.error && traffic.some((feed) => !!feed.time && now - feed.time < 300)
+  const connected =
+    !area.error &&
+    (traffic.some((feed) => !!feed.time && now - feed.time < 300) ||
+      vehicles.some(
+        (v) => (v.source === 'gps' || v.source === 'network') && Math.abs(now - v.time) < 35,
+      ))
   const offline = navigator.onLine === false || !!(area.error && sources.error)
   const nearbyCity = cityIds.find((id) => distance(near, cities[id].coord) < 8500)
   const region = nearbyCity ? cityName(nearbyCity) : inCharleroi ? 'Charleroi' : tr('Belgique')

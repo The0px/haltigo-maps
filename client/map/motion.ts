@@ -1,4 +1,5 @@
 import { wheelbaseScale } from './dimensions'
+import { coastDistance } from '../../shared/vehicleMotion'
 import { bearing, clamp, distance, mix, move, projectVehicle, turnAngle } from '../../shared/geo'
 import type { Timetable, Train, Visit } from '../../shared/metro'
 import type { Ride } from '../../shared/journey'
@@ -119,19 +120,8 @@ export function livePose(train: Train, measured: Pose, now: number): Pose {
     current && !current.skipped && rail.offsets[current.index] > offset ? current : next
   if (!approaching || approaching.skipped) return measured
   const stop = rail.offsets[approaching.index]
-  const remaining = Math.min(300, stop - offset)
-  if (!(remaining > 0)) return measured
-  // Slow near the next platform or the end of the prediction window. Freeze
-  // there until a new measurement arrives, including after a dropped update.
-  const age = Math.min(46, now - fix.time)
-  const elapsed = age <= 12 ? age : 12 + (age - 12) * 0.75 * (1 - (age - 12) / 68)
-  const projected = elapsed * Math.min(fix.speed, 20)
-  const braking = Math.min(65, remaining / 2, fix.speed * 3)
-  const cruise = remaining - braking
-  if (projected <= cruise) return onRail(rail, offset + projected)
-  // Reach the exact platform with zero speed so drawing can stop.
-  const rest = Math.max(0, 1 - (projected - cruise) / (2 * braking))
-  return onRail(rail, Math.min(stop, offset + 300) - braking * rest * rest)
+  const travel = coastDistance({ speed: fix.speed, limit: stop - offset }, now - fix.time)
+  return travel > 0 ? onRail(rail, offset + travel) : measured
 }
 
 export type Drawing = {

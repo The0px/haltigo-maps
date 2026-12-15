@@ -72,6 +72,23 @@ const translate = (t?: Translation) => translated(t, 'fr') || t?.translation?.[0
 const date = (d?: string) => (d ? isoDay(d) : undefined)
 const distinct = (a: string[]) => [...new Set(a)].sort()
 
+// The TEC JSON positions feed reports km/h. Both maps use metres per second.
+export function tecSpeed(speed?: number) {
+  return typeof speed === 'number' && speed >= 0 && speed <= 100 ? speed / 3.6 : undefined
+}
+
+export function confirmedSegment(
+  seq: number | undefined,
+  stop: string | undefined,
+  ids: string[],
+  sequences: number[],
+) {
+  if (!stop || seq == null) return
+  const i = ids.indexOf(stop)
+  if (i <= 0 || ids.lastIndexOf(stop) !== i) return
+  if (seq === sequences[i] || (seq === i && sequences[i] === i + 1)) return i
+}
+
 export function createDecoder(network: Network) {
   const trips = new Map(network.trips.map((t) => [t.id, network.patterns[t.pattern]]))
   const route = (r?: string) => r && (network.routes[r] || network.routes['gr:tec:' + r])
@@ -90,9 +107,7 @@ export function createDecoder(network: Network) {
       return
     // Some TEC vehicle reports count from zero while the published trips count
     // from one. Never shift a sequence without confirming the actual platform.
-    const i = pattern.stops.indexOf(v.stopId)
-    if (i <= 0 || pattern.stops.lastIndexOf(v.stopId) !== i) return
-    if (seq === pattern.sequences[i] || (seq === i && pattern.sequences[i] === i + 1)) return i
+    return confirmedSegment(seq, v.stopId, pattern.stops, pattern.sequences)
   }
   let lastStopped = new Map<string, number>()
   function vehicles(payload: Payload): Observation[] {
@@ -124,11 +139,7 @@ export function createDecoder(network: Network) {
         time,
         unchangedSince,
         bearing: pos.bearing,
-        // The TEC JSON feed reports km/h. Only the renderer uses this speed, in m/s.
-        speed:
-          typeof pos.speed === 'number' && pos.speed >= 0 && pos.speed <= 100
-            ? pos.speed / 3.6
-            : undefined,
+        speed: tecSpeed(pos.speed),
         stop: v.stopId,
         status: v.currentStatus,
         segmentEnd: segmentEnd(v, line),
@@ -290,7 +301,7 @@ export function liveService(network: Network, source = tec, observe?: Observer) 
   const alerts = feed(source, 'alert', decoder.alerts, 'alerts', observe)
   let previous: Live | undefined
   let revision = ''
-  return async (): Promise<Live & LiveStatus> => {
+  const readLive = async (): Promise<Live & LiveStatus> => {
     const plan = source.status()
     const [v, t, a] = await Promise.all([positions.read(plan), trips.read(plan), alerts.read(plan)])
     if (v !== previous?.vehicles || t !== previous.updates || a !== previous.alerts) {
@@ -305,6 +316,15 @@ export function liveService(network: Network, source = tec, observe?: Observer) 
     const nextPollMs = Math.max(500, Math.min(60_000, due - source.now()))
     return { ...previous, published: network.published, revision, nextPollMs, polling }
   }
+  // A multi-megabyte trip update or alert feed should not delay a position.
+  // All readers still share the same requests, cache and rolling quota.
+  async function map() {
+    const plan = source.status()
+    const fixes = positions.read(plan)
+    void Promise.all([trips.read(plan), alerts.read(plan)]).catch(() => {})
+    await fixes
+  }
+  return Object.assign(readLive, { map })
 }
 
 export function liveReply(data: Live & LiveStatus, revision: string | null) {

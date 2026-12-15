@@ -27,6 +27,7 @@ import { LineBadge, operatorLabel, stopIcon } from './common'
 import { ChevronRight, Signpost } from 'lucide-react'
 import { Modal, useModal } from '../components/Modal'
 import { clock } from '../../shared/time'
+import { positionLabel } from './live'
 
 export interface Segment extends AreaTrack {
   dashed?: boolean
@@ -49,7 +50,6 @@ export interface TransitDisplay {
   tracks?: AreaTrack[]
   at?: number
   selected?: string
-  you?: Coord
   locate: () => void
   reset: () => void
   choose: (stop: TransitStop) => void
@@ -97,13 +97,7 @@ function drawSource(map: GlMap, segments: Segment[], background = false) {
   }
 }
 function vehicleLabel(v: MovingService) {
-  const source =
-    v.source === 'gps'
-      ? tr('Position transmise')
-      : v.source === 'network'
-        ? tr('Position du réseau')
-        : tr('Position estimée')
-  return v.line.name + ' · ' + v.destination + ' · ' + source
+  return v.line.name + ' · ' + v.destination + ' · ' + positionLabel(v.source, !!v.trace?.coast)
 }
 
 function pinName(stop: TransitStop) {
@@ -259,17 +253,15 @@ export function TransitLayer({
         el,
         coord: [+el.dataset.x!, +el.dataset.y!] as Coord,
         v: el.dataset.vehicle != null ? view.vehicles[+el.dataset.vehicle] : undefined,
-        priority: el.hasAttribute('data-force')
-          ? 3
-          : el.hasAttribute('data-vehicle')
-            ? 2
-            : el.hasAttribute('data-selected')
-              ? 1.5
-              : el.hasAttribute('data-central')
-                ? 1.2
-                : el.hasAttribute('data-rail')
-                  ? 1
-                  : 0,
+        priority: el.hasAttribute('data-vehicle')
+          ? 2
+          : el.hasAttribute('data-selected')
+            ? 1.5
+            : el.hasAttribute('data-central')
+              ? 1.2
+              : el.hasAttribute('data-rail')
+                ? 1
+                : 0,
         w: el.offsetWidth,
         h: el.offsetHeight,
       }))
@@ -344,8 +336,14 @@ export function TransitLayer({
           box.y > h - box.h / 2 ||
           occupied.some((o) => intersects(box, o))
         // Keep a small tap target if the label would overlap a neighbouring stop.
-        const compact = !!point && !v && width > 35 && overlaps()
-        if (compact) box.w = 36
+        const compact = !!point && ((!v && width > 35) || (!!v && !options)) && overlaps()
+        if (compact) {
+          if (v) {
+            box.w = 25
+            box.h = 25
+            box.y = (p?.y ?? 0) - lift
+          } else box.w = 36
+        }
         const hidden = !point || overlaps()
         if (el.hidden !== hidden) el.hidden = hidden
         if (hidden) continue
@@ -354,7 +352,10 @@ export function TransitLayer({
         if (v) {
           if (p && (v.line.mode !== 'bus' || view.selected)) platforms.push(p)
           if (el.hasAttribute('data-mesh') !== !!shape) el.toggleAttribute('data-mesh', !!shape)
-          if (lift) box.y -= lift * 0.55
+          if (lift && !compact) box.y -= lift * 0.55
+          const projected = !!v.trace?.coast && time > v.time
+          if (el.hasAttribute('data-projected') !== projected)
+            el.toggleAttribute('data-projected', projected)
           const animate = !shape && move && movingAt(v, time)
           if (el.hasAttribute('data-moving') !== animate) el.toggleAttribute('data-moving', animate)
         }
@@ -406,7 +407,6 @@ export function TransitLayer({
     view.anchors,
     view.at,
     view.selected,
-    view.you,
     view.segments.length,
     suspended,
     labels,
@@ -417,7 +417,6 @@ export function TransitLayer({
     : view.stops
   return createPortal(
     <div ref={ref} className="be-layer">
-      {view.you && <span className="be-you" data-force="" data-x={view.you[0]} data-y={view.you[1]} />}
       {view.vehicles.map((v, i) => (
         <button
           data-vehicle={i}

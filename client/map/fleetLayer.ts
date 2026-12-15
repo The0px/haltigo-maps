@@ -5,7 +5,7 @@ import { clamp } from '../../shared/geo'
 import { legAt } from './trackLeg'
 import { VehicleCanvas } from './vehicleCanvas'
 import { groupVehicles, mapScale, type Slot } from './spacing'
-import { fleetFor, fleetZoom, stock } from './fleet'
+import { fleetFor, fleetZoom, stock, modelCapacity } from './fleet'
 import { proportions } from './dimensions'
 import { FleetModels } from './fleetModels'
 import { locateService, solveConsist, type Placement, type UnitPose } from './convoy'
@@ -13,7 +13,7 @@ import { bounds, includeTram } from './surface'
 
 type Item = {
   run: MovingService
-  previous?: { start: number; from: number; to: number; duration: number }
+  previous?: { start: number; from: number; duration: number }
   last?: { offset: number; scale: number; parts: UnitPose }
 }
 export class FleetLayer extends VehicleCanvas {
@@ -41,9 +41,8 @@ export class FleetLayer extends VehicleCanvas {
     if (prev && pose?.path && !this.reduced) {
       const t = clamp((now - prev.start) / prev.duration, 0, 1)
       if (t < 1) {
-        // Catch up between two actual reports on this service. Never
-        // predict past the new fix while waiting for the next one.
-        pose.offset = prev.from + (prev.to - prev.from) * t * (2 - t)
+        // Blend into a moving target, not a second frozen copy of the fix.
+        pose.offset = prev.from + (pose.offset - prev.from) * t * (2 - t)
         pose.coord = pose.path.at(pose.offset)
         pose.heading = legAt(pose.path, pose.offset).heading(pose.offset)
       } else item.previous = undefined
@@ -55,10 +54,16 @@ export class FleetLayer extends VehicleCanvas {
     const slots: Slot[] = []
     const zoom = this.map.getZoom()
     const px = 1 / (this.unit * 512 * 2 ** zoom)
+    const center = this.map.project(this.map.getCenter())
+    const priority = new Map<MovingService, number>()
     for (const run of runs) {
       const item = this.items.find((i) => i.run === run)
       const pose = item ? this.pose(item, now) : locateService(run, now)
       if (!pose) continue
+      const { x, y } = this.map.project(pose.coord)
+      const outside = Math.max(-x, -y, x - this.width, y - this.height)
+      if (outside > 80 || !Number.isFinite(outside)) continue
+      priority.set(run, Math.hypot(x - center.x, y - center.y) + (outside > 0 ? 10000 : 0))
       const c = this.coordinate.fromLngLat(pose.coord)
       slots.push({
         run,
@@ -70,7 +75,9 @@ export class FleetLayer extends VehicleCanvas {
     }
     const { groups, owners } = groupVehicles(slots, this.owners)
     this.owners = owners
-    return groups
+    return groups.length <= modelCapacity
+      ? groups
+      : groups.sort((a, b) => priority.get(a.run)! - priority.get(b.run)!).slice(0, modelCapacity)
   }
   update(runs: MovingService[], reduced: boolean, focus: boolean, now: number) {
     if (this.failed) return
@@ -82,7 +89,7 @@ export class FleetLayer extends VehicleCanvas {
       now - this.shownAt < (reduced ? 4 : 1)
     )
       return
-    const items = runs.slice(0, 24).map((run): Item => {
+    const items = runs.slice(0, modelCapacity).map((run): Item => {
       const old = this.items.find((i) => hasRun(i.run, run))
       if (old?.run === run) return old
       if (
@@ -92,19 +99,18 @@ export class FleetLayer extends VehicleCanvas {
         run.time - old.run.time < 46 &&
         (run.source === 'gps' || run.source === 'network')
       ) {
-        const from = this.pose(old, Math.min(now, old.run.time + 30))
+        const from = this.pose(old, now)
         const target = locateService(run, now)
         if (from && target?.path) {
           const hit = target.path.project(from.coord)
           const travel = target.offset - hit.offset
-          if (hit.distance < 20 && travel > 1 && travel < 300) {
+          if (hit.distance < 20 && Math.abs(travel) > 1 && travel > -45 && travel < 300) {
             return {
               run,
               previous: {
                 start: now,
                 from: hit.offset,
-                to: target.offset,
-                duration: clamp(travel / 22, 0.55, 3.8),
+                duration: clamp(Math.abs(travel) / 22, 0.45, 2.2),
               },
             }
           }

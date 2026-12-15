@@ -137,6 +137,9 @@ export function fleetFor(line: Pick<LineInfo, 'operator' | 'mode' | 'name'>): Fl
   return line.operator === 'tec' ? 'urbos' : line.operator === 'stib' ? 'tng' : 'albatros'
 }
 export const fleetZoom = 11.6
+// Bound GPU work independently of the number of nearby reports. Overflow
+// stays selectable as map pins, and off-screen vehicles use no model slots.
+export const modelCapacity = 36
 export function footprint(name: Fleet, zoom: number, phone: boolean, focus: boolean) {
   const def = stock[name]
   const long = def.kind === 'train' || name === 'brussels'

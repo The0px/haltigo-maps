@@ -21,6 +21,8 @@ import type { Map as GlMap, MapMouseEvent } from 'maplibre-gl'
 import './map.css'
 import { CabDialog } from '../cab/CabDialog'
 import { TransitLayer, type TransitDisplay } from '../transit/TransitLayer'
+import { RiderMarker } from './RiderMarker'
+import type { Fix } from '../../shared/tracking'
 import { cityStyle, vectorView } from './style'
 import type { CityLayer } from './cityLayer'
 import { watchViewport } from './basemapHealth'
@@ -56,11 +58,13 @@ export type Focus = {
   instant?: boolean
   home?: boolean
   tracking?: boolean
+  rider?: boolean
 }
 export type Pin = { coord: Coord; kind: 'start' | 'end' | 'you' | 'target'; label?: string }
 type Props = Layout & {
   startCenter: Coord
   transit?: TransitDisplay | null
+  rider?: Fix
   onFirstMap?: () => void
   settings: MapSettings
   setView: (threeD: boolean) => void
@@ -854,6 +858,9 @@ export function MetroMap(props: Props) {
           </div>,
           map.getCanvasContainer(),
         )}
+      {map && props.rider && !visit && !props.pinMode && (
+        <RiderMarker map={map} fix={props.rider} reduced={settings.reduceMotion} />
+      )}
       {props.transit?.cabin && (
         <CabDialog
           session={props.transit.cabin}
@@ -1037,8 +1044,9 @@ export function MetroMap(props: Props) {
         <button
           className={'isolate gps-btn' + (props.follow ? ' following' : '')}
           onClick={props.transit?.locate ?? props.onLocate}
-          aria-label={tr('Me localiser')}
-          title={tr('Me localiser')}
+          aria-label={tr(focus?.rider && !props.rider ? 'Recherche du signal GPS…' : 'Me localiser')}
+          title={tr(focus?.rider && !props.rider ? 'Recherche du signal GPS…' : 'Me localiser')}
+          aria-busy={!!focus?.rider && !props.rider}
         >
           {props.follow ? <LocateFixed /> : <Crosshair />}
         </button>

@@ -6,7 +6,7 @@ import { cities, isHomeCity, localMap } from './regions'
 import { charleroi } from './transit/filtering'
 import { NetworkLines, type TripDraft } from './transit/Filters'
 import type { TransitFilter } from '../shared/transit'
-import { distance, normalize } from '../shared/geo'
+import { distance, inBelgium, normalize } from '../shared/geo'
 import { useFavourites } from './transit/useFavourites'
 import { localStop } from './transit/favorites'
 import { HomeIdentity, SourceLink, TopControls } from './components/HomeControls'
@@ -78,7 +78,7 @@ import { useRoutes } from './routing'
 import { footPoint } from './city/access'
 import type { OpenWalk, WalkPlan } from './walk/course'
 import { WalkNavigation } from './walk/WalkNavigation'
-import { asPlace, locate, useLocation, useReroute } from './location'
+import { asPlace, useLocation, useReroute } from './location'
 import { Startup } from './components/Startup'
 import './panels.css'
 
@@ -213,7 +213,6 @@ function Home({
   const [walking, setWalking] = useState(false)
   const [walkOrigin, setWalkOrigin] = useState<Place>()
   const [following, follow] = useState(false)
-  const [located, setLocated] = useState<Place>()
   const [pinBackup, setPinBackup] = useState<Focus>()
   const reduced = useReducedMotion(settings.reduceMotion)
   const sidebar = useSlide<HTMLElement>(history.length)
@@ -256,9 +255,20 @@ function Home({
       ? ride.run.key
       : undefined
   const wantsFix = walking || !!personal || !!walkPlan?.live
-  const location = useLocation(wantsFix && !device?.tracking)
-  const fix = device?.tracking && wantsFix ? tripState?.fix : location.fix
+  const mapLocation = !onboard && !walkPlan && !(regional && atlas?.cabin) && !showSettings
+  const location = useLocation(wantsFix, mapLocation, device)
+  const { fix, point } = location
   const { error: gpsError, retry } = location
+  useEffect(() => {
+    if (!focus?.rider || !point || screen === 'panel' || point.accuracy > 100) return
+    // Panning replaces this focus, but the independent blue dot keeps moving.
+    setFocus((prev) =>
+      prev?.rider &&
+      distance(prev.points[0], point.coord) >= Math.max(2, Math.min(point.accuracy * 0.25, 8))
+        ? { points: [point.coord], tracking: true, rider: true }
+        : prev,
+    )
+  }, [point, focus?.rider, screen])
   const routeFields = walking && walkOrigin ? { ...fields, origin: walkOrigin } : fields
   const earliest = arriveBy == null ? (preview ?? now) : now
   const state = useRoutes(
@@ -444,7 +454,6 @@ function Home({
       setLine(settings.homeLine || undefined)
       setStationId(settings.homeStation)
       setFields({})
-      setLocated(undefined)
     }
   }
   function planFromHome() {
@@ -616,12 +625,12 @@ function Home({
     if (requesting) return
     setRequesting(true)
     try {
-      const pos = await locate()
+      const pos = await location.current()
+      if (!inBelgium(pos.coord)) throw Error(tr('Aucun arrêt à proximité.'))
       const p = asPlace(pos)
       if (field) choose(field, p)
       else {
-        setLocated(p)
-        setFocus({ points: [p.coord], zoom: 16.3 })
+        setFocus({ points: [p.coord], zoom: 16.3, rider: true })
         const near = tt.closest(p.coord, line)[0]
         if (near) setStationId(near.id)
         setNotice(tr(pos.accuracy > 50 ? 'Position approximative' : 'Position trouvée'))
@@ -786,7 +795,6 @@ function Home({
     if (!continueTrip) setArriveBy(undefined)
     home()
     setStationId(stop.id)
-    setLocated(undefined)
     setFocus(stationFocus(stop))
     const origin = stationPlace(stop)
     setFields({ origin, destination: continueTrip ? fields.destination : undefined })
@@ -905,30 +913,16 @@ function Home({
         list.push({ coord: progress.coord, kind: 'you' })
       return list
     }
-    if (located && homePage) list.push({ coord: located.coord, kind: 'you' })
     if (homePage || current === 'routes') {
       if (fields.origin && !fields.origin.station) {
-        const livePosition = walking && fix && state.walkState?.source === 'gps'
-        list.push({
-          coord: livePosition ? fix.coord : fields.origin.coord,
-          kind: livePosition || fields.origin.source === 'gps' ? 'you' : 'start',
-        })
+        if (fields.origin.source !== 'gps' || current === 'routes')
+          list.push({ coord: fields.origin.coord, kind: 'start' })
       }
       if (fields.destination && !fields.destination.station)
         list.push({ coord: fields.destination.coord, kind: 'end' })
     }
     return list
-  }, [
-    located,
-    current,
-    fields,
-    walking,
-    fix,
-    state.walkState?.source,
-    progress?.source,
-    progress?.coord[0],
-    progress?.coord[1],
-  ])
+  }, [current, fields, progress?.source, progress?.coord[0], progress?.coord[1]])
   const highlights = useMemo(() => {
     const paths: Highlight[] = []
     if (tracked) {
@@ -1139,6 +1133,7 @@ function Home({
             <MetroMap
               startCenter={country ? localMap(networks, settings.homeCity) : cities.charleroi.coord}
               transit={regional ? atlas : undefined}
+              rider={point}
               onFirstMap={onFirstMap}
               tunnel={tunnelMap}
               tt={tt}
@@ -1161,9 +1156,10 @@ function Home({
               onLocate={() => void gps()}
               highlights={highlights}
               pins={regional ? undefined : markers}
-              follow={following}
+              follow={following || !!focus?.rider}
               onPan={() => {
                 follow(false)
+                if (focus?.rider) setFocus(undefined)
                 if (regional) atlas?.pan()
               }}
               pinMode={!!picking}
@@ -1240,6 +1236,7 @@ function Home({
           showSettings={showSettings}
           settings={() => setShowSettings(true)}
           focus={setFocus}
+          location={location}
           publish={publish}
           walk={launchWalk}
           feedback={setNotice}
@@ -1328,7 +1325,8 @@ function Home({
                             })
                           }}
                           onPlan={() => {
-                            setLocated(undefined)
+                            if (point && fields.origin?.source === 'gps')
+                              setFields({ ...fields, origin: asPlace(point) })
                             push('routes')
                           }}
                           requesting={requesting}

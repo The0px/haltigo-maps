@@ -24,7 +24,7 @@ export class NationalService {
   private snapshots = new Map<Channel, Uint8Array>()
   private sent = new WeakSet<Uint8Array>()
   constructor(
-    private live: () => Promise<unknown>,
+    private live: (map: boolean) => Promise<unknown>,
     private refreshMetro: (archive: string, published: number) => Promise<void>,
   ) {}
   remember = (channel: Channel, bytes: Uint8Array) => {
@@ -69,7 +69,7 @@ export class NationalService {
     const agencies = networksFor(query, now)
     if (this.pending.size >= 24) throw unavailable()
     if (agencies.includes('tec')) {
-      await Promise.race([this.live().catch(() => {}), Bun.sleep(1850)])
+      await Promise.race([this.live(query.action === 'area').catch(() => {}), Bun.sleep(1850)])
       for (const [channel, bytes] of this.snapshots) {
         if (this.sent.has(bytes)) continue
         this.send({ kind: 'tec', channel, bytes })

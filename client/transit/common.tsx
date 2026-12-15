@@ -28,6 +28,7 @@ import {
   type ServiceTime,
 } from '../../shared/transit'
 import { relatedAreas } from './coverage'
+import { pollAfter } from './live'
 import { api } from '../api'
 
 export const modesUI = { train: TrainFront, bus: BusFront, tram: TramFront, metro: TrainFrontTunnel }
@@ -249,6 +250,8 @@ export function useTransit<K extends TransitAction>(
     async function load() {
       window.clearTimeout(timer)
       if (document.hidden || stop.signal.aborted || running) return
+      const start = performance.now()
+      let failed = false
       running = true
       try {
         const value = await transit(
@@ -262,6 +265,7 @@ export function useTransit<K extends TransitAction>(
           set({ key, value, area, lang })
         }
       } catch {
+        failed = true
         if (!stop.signal.aborted)
           set((old) => ({
             key,
@@ -276,7 +280,7 @@ export function useTransit<K extends TransitAction>(
       } finally {
         running = false
         if (interval && !stop.signal.aborted && !document.hidden)
-          timer = window.setTimeout(load, interval)
+          timer = window.setTimeout(load, pollAfter(interval, performance.now() - start, failed))
       }
     }
     timer = window.setTimeout(load, debounce)

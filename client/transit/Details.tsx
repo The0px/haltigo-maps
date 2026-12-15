@@ -20,6 +20,7 @@ import {
   Route,
 } from 'lucide-react'
 import { tr } from '../../shared/i18n'
+import { positionLabel } from './live'
 import { clock, dayLabel, duration, meters, today } from '../../shared/time'
 import {
   serviceProgress,
@@ -238,13 +239,13 @@ export function JourneyStops({
           ? tr('Cette course est terminée.')
           : later
             ? tr('Départ') + ' · ' + dayLabel(today(first), now)
-            : current.source === 'gps'
-              ? tr('Position transmise')
-              : current.source === 'network'
-                ? tr('Position du réseau')
-                : current.source === 'updated'
-                  ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
-                  : tr('D’après les horaires')
+            : (current.source === 'gps' || current.source === 'network') && trip.vehicle
+              ? positionLabel(current.source, !!current.coast) +
+                ' · ' +
+                tr('Signal il y a {0} s', Math.max(0, now - trip.vehicle.time))
+              : current.source === 'updated'
+                ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
+                : tr('D’après les horaires')
   return (
     <>
       <LineSummary
@@ -475,12 +476,7 @@ export function Proposal({
                 <span>
                   {tr('Voir le véhicule')}
                   <small>
-                    {leg.vehicle.source === 'gps'
-                      ? tr('Position transmise')
-                      : leg.vehicle.source === 'network'
-                        ? tr('Position du réseau')
-                        : tr('Position estimée')}{' '}
-                    · {leg.vehicle.next}
+                    {positionLabel(leg.vehicle.source, !!leg.vehicle.trace?.coast)} · {leg.vehicle.next}
                   </small>
                 </span>
                 <ChevronRight size={16} />

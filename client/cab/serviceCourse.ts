@@ -6,6 +6,7 @@ import {
   serviceWindow,
   vehicleAt,
   locateObservation,
+  presentationOffset,
   type TripResult,
 } from '../../shared/transit'
 import { passageAt } from '../../shared/passage'
@@ -14,7 +15,7 @@ import { tripSection, type SegmentChoice } from '../transit/segment'
 import { fleetFor, stock } from '../map/fleet'
 
 // Geometry is shared for the lifetime of a trip, even when the network
-// replaces the timetable predictions. Readings are never extrapolated.
+// replaces the timetable predictions. Keep the raw fix separate from the camera.
 export function serviceCourse(trip: TripResult, selection: SegmentChoice = {}) {
   const path = courseOf(trip.path)
   const { first, last, departure: start, arrival: end, playable } = tripSection(trip, selection)
@@ -88,17 +89,21 @@ export function cabPosition(course: ServiceCourse, trip: TripResult, at: number,
   const a = course.stops[prior],
     b = course.stops[index]
   const observed = fix && vehicleAt(trip, at, window)?.time === fix.time ? fix : undefined
-  const offset = observed?.offset ?? a + (b - a) * t
+  const offset = observed ? presentationOffset(observed, at) : a + (b - a) * t
   const next = observed?.index ?? index
-  const atStop = observed?.atStop ?? t === 1
+  const atStop = observed
+    ? observed.atStop || (!!observed.coast && Math.abs(offset - course.stops[next]) < 0.1)
+    : t === 1
   return {
     offset,
     index: next,
     atStop,
     remaining: Math.max(0, course.stops[next] - offset),
     source: observed?.source,
+    projected: !!observed?.coast && offset > observed.offset,
+    moving: !!observed?.coast && presentationOffset(observed, at + 0.2) > offset,
     waiting: window.waiting,
-    done: window.done,
+    done: window.done && !observed,
   }
 }
 export type CabPosition = NonNullable<ReturnType<typeof cabPosition>>

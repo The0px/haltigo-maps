@@ -39,11 +39,12 @@ type Props = {
 }
 const rates = [1, 5, 20, 60]
 type Playback = { live: boolean; play: boolean; speed: number; start: number }
-function initial(course: ServiceCourse, at?: number): Playback {
+function initial(course: ServiceCourse, trip: TripResult, at?: number): Playback {
   const now = nowSeconds()
-  const live = at == null && now >= course.start && now < course.end
+  const late = now >= course.end && course.last === trip.calls.length - 1 && !!cabFix(course, trip, now)
+  const live = at == null && now >= course.start && (now < course.end || late)
   const start = live ? now : clamp(at ?? course.start, course.start, course.end)
-  return { start, live, play: start < course.end, speed: live ? 1 : 5 }
+  return { start, live, play: live || start < course.end, speed: live ? 1 : 5 }
 }
 
 type PlaybackProps = Props & { course: ServiceCourse; localWorld?: typeof cabWorld }
@@ -79,7 +80,7 @@ function PlaybackView({
   local,
   localWorld,
 }: PlaybackProps) {
-  const [mode, change] = useState(() => initial(course, at))
+  const [mode, change] = useState(() => initial(course, trip, at))
   const [sample, show] = useState({ time: mode.start, dark: false })
   const [turned, turn] = useState(false)
   const [simple, simplified] = useState(!localWorld && (!map || trip.schematic))
@@ -152,10 +153,11 @@ function PlaybackView({
         const changed = previous !== mode
         previous = mode
         const { atStop, index, source, remaining, offset } = progress
-        const end = time >= course.end
+        const end = time >= course.end && (!source || course.last !== trip.calls.length - 1)
         // Smooth a fresh network report only towards the reported point.
         // Never keep extrapolating a GPS fix past the stop.
-        if (!source || changed || atStop || reduced) movement = undefined
+        if (!source || changed || atStop || reduced || progress.moving || progress.projected)
+          movement = undefined
         else if (movement?.to !== offset) movement = advance(movement, offset, stamp, 1400, false)
         const s = movement ? interpolate(movement, stamp) : offset
         const dark = world.draw(
@@ -172,13 +174,13 @@ function PlaybackView({
         )
         if (changed || end || dark !== wasDark || stamp - last > 190) {
           last = stamp
-          show({ time: Math.min(course.end, time), dark })
+          show({ time: end ? course.end : time, dark })
           wasDark = dark
         }
         if (!mode.play || end) return false
         if (!mode.live) return true
         if (movement) return stamp < movement.start + movement.duration
-        return !atStop && !source && !reduced
+        return !atStop && (!source || progress.moving) && !reduced
       },
     )
     viewer.current = view
@@ -190,22 +192,24 @@ function PlaybackView({
   }, [map, trip.path, reduced, tunnels, localWorld, local?.rail])
 
   const { start, end } = course
-  const time = clamp(sample.time, start, end)
+  const time = mode.live ? sample.time : clamp(sample.time, start, end)
   const progress = cabPosition(course, trip, time, fix)
   if (!progress) return null
   const { index, atStop, remaining, source } = progress
   const stop = trip.calls[index].stop
-  const finished = time >= end
+  const finished = time >= end && (!source || course.last !== trip.calls.length - 1)
   const playing = mode.play && !finished
   const sourceLabel = finished
     ? tr('Fin du trajet')
     : !mode.live
       ? tr('Aperçu')
-      : source === 'gps'
-        ? tr('Position transmise')
-        : source === 'network'
-          ? tr('Position du réseau')
-          : tr('Position estimée')
+      : progress.projected
+        ? tr('Position estimée')
+        : source === 'gps'
+          ? tr('Position transmise')
+          : source === 'network'
+            ? tr('Position du réseau')
+            : tr('Position estimée')
   const anchor = atStop ? passageAt(trip.calls, index, served) : time
   const before = adjacentStop(trip, anchor, -1)
   const next = adjacentStop(trip, anchor, 1)
@@ -285,7 +289,7 @@ function PlaybackView({
                 type="button"
                 className="service-join"
                 aria-label={tr('Revenir au direct')}
-                onClick={() => change(initial(course))}
+                onClick={() => change(initial(course, trip))}
               >
                 {tr('Direct')}
               </button>

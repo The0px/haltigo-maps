@@ -3,21 +3,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { Fix, Notice } from '../shared/tracking'
 import { distance } from '../shared/geo'
 import type { Coord, Place } from '../shared/types'
-import { android, isAndroid } from './android'
+import { android, isAndroid, type useAndroid } from './android'
 import { nowSeconds } from '../shared/time'
 
-function fixFor(p: GeolocationPosition): Fix {
-  return {
-    coord: [p.coords.longitude, p.coords.latitude],
-    accuracy: p.coords.accuracy,
-    speed: p.coords.speed ?? undefined,
-    time: Math.floor(p.timestamp / 1000),
-  }
-}
-function reason(e: GeolocationPositionError) {
-  if (e.code === 1)
+import { acceptFix, fixFor, mapReading, watchLocation } from './mapPosition'
+
+function reason(code: number) {
+  if (code === 1)
     return tr('Localisation refusée. Autorise-la dans les réglages du site ou indique une adresse.')
-  if (e.code === 3) return tr('Le GPS ne répond pas. Réessaie à ciel ouvert.')
+  if (code === 3) return tr('Le GPS ne répond pas. Réessaie à ciel ouvert.')
   return tr('Position indisponible sur cet appareil.')
 }
 export const asPlace = (fix: Fix): Place => ({
@@ -32,16 +26,49 @@ export function locate() {
       return reject(new Error(tr('Position indisponible sur cet appareil.')))
     navigator.geolocation.getCurrentPosition(
       (p) => resolve(fixFor(p)),
-      (e) => reject(new Error(reason(e))),
+      (e) => reject(new Error(reason(e.code))),
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 14000 },
     )
   })
 }
 
-export function useLocation(enabled: boolean) {
+// Querying permission never prompts. A rider can still request a fresh fix
+// explicitly on browsers without a Permissions API.
+function useMapPermission(native: boolean | undefined) {
+  const [allowed, allow] = useState(false)
+  useEffect(() => {
+    if (native !== undefined || !navigator.permissions?.query) return
+    let disposed = false
+    let status: PermissionStatus | undefined
+    const update = () => allow(status?.state === 'granted')
+    void navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((value) => {
+        if (disposed) return
+        status = value
+        update()
+        status.addEventListener('change', update)
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+      status?.removeEventListener('change', update)
+    }
+  }, [native])
+  return { allowed: native ?? allowed, allow }
+}
+
+export function useLocation(guidance: boolean, map: boolean, device?: ReturnType<typeof useAndroid>) {
   const [fix, setFix] = useState<Fix>()
   const [error, setError] = useState('')
   const [retry, inc] = useState(0)
+  const { allowed, allow } = useMapPermission(device?.locate)
+  const native = !!device?.tracking
+  const enabled = !native && (guidance || (map && allowed))
+  const receive = (next: Fix) => {
+    setFix((prev) => (acceptFix(prev, next, nowSeconds()) ? next : prev))
+    setError('')
+  }
   useEffect(() => {
     if (!enabled) {
       setFix(undefined)
@@ -53,36 +80,41 @@ export function useLocation(enabled: boolean) {
       return
     }
     setError('')
-    let watch: number | undefined
-    let alive = true
-    function start() {
-      if (watch != null) navigator.geolocation.clearWatch(watch)
-      watch = undefined
-      if (document.hidden) return
-      watch = navigator.geolocation.watchPosition(
-        (pos) => {
-          if (!alive) return
-          const next = fixFor(pos)
-          setFix((prev) => (!prev || prev.time <= next.time ? next : prev))
-          setError('')
-        },
-        (e) => {
-          if (!alive) return
-          if (e.code === 1) setFix(undefined)
-          setError(reason(e))
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 16000 },
-      )
-    }
-    start()
-    document.addEventListener('visibilitychange', start)
-    return () => {
-      alive = false
-      if (watch != null) navigator.geolocation.clearWatch(watch)
-      document.removeEventListener('visibilitychange', start)
-    }
+    return watchLocation(navigator.geolocation, receive, (code) => {
+      if (code === 1) {
+        allow(false)
+        setFix(undefined)
+      }
+      setError(reason(code))
+    })
   }, [enabled, retry])
-  return { fix, error, retry: () => inc((n) => n + 1) }
+  const active = native ? device?.trip?.fix : fix
+  // Expire the marker even when the map clock is idle.
+  const [, redraw] = useState(0)
+  useEffect(() => {
+    if (!active) return
+    const ms = (active.time + 21) * 1000 - Date.now()
+    if (ms <= 0) return
+    const timer = window.setTimeout(() => redraw((n) => n + 1), ms + 20)
+    return () => window.clearTimeout(timer)
+  }, [active?.time])
+  async function current() {
+    const at = nowSeconds()
+    if (active && mapReading(active, at) && at - active.time <= 4 && active.accuracy <= 60) return active
+    const position = await locate()
+    if (!acceptFix(undefined, position, nowSeconds()))
+      throw Error(tr('Le GPS ne répond pas. Réessaie à ciel ouvert.'))
+    allow(true)
+    if (!native) receive(position)
+    return position
+  }
+  return {
+    fix: guidance ? active : undefined,
+    point: map && (allowed || native || guidance) ? mapReading(active, nowSeconds()) : undefined,
+    current,
+    error,
+    retry: () => inc((n) => n + 1),
+  }
 }
 
 export function useReroute(

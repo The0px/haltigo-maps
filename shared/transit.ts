@@ -2,7 +2,8 @@ import type { RouteShape } from './routeShape'
 import type { Coord } from './types'
 import { legTimes, neighbour, passageWindow } from './passage'
 import type { Language } from './i18n'
-import { clamp, distance, mix, track, projectVehicle, type Track } from './geo'
+import { clamp, distance, mix, track, projectVehicle, turnAngle, type Track } from './geo'
+import { coastDistance, validObservation, type Coast } from './vehicleMotion'
 
 export const operators = ['sncb', 'tec', 'stib', 'delijn'] as const
 export type Operator = (typeof operators)[number]
@@ -115,6 +116,10 @@ export interface VehiclePoint {
   coord: Coord
   time: number
   source: 'gps' | 'network'
+  day?: string
+  speed?: number
+  bearing?: number
+  segmentEnd?: number
 }
 export interface TripResult extends Realtime, RunInfo, RouteShape {
   calls: Call[]
@@ -190,7 +195,7 @@ export interface MovingService extends RunInfo {
   samples?: Coord[]
   // Relative microdegrees on a short stretch of the actual route, plus
   // (seconds, metres) knots. Never transmit a city's full set of shapes.
-  trace?: { points: number[]; motion: number[] }
+  trace?: { points: number[]; motion: number[]; coast?: Coast }
   until?: number
 }
 export type AreaTrack = { path: Coord[]; color: string; offset?: number }
@@ -256,11 +261,14 @@ export function vehicleAt(
   window: NonNullable<ReturnType<typeof serviceWindow>>,
 ) {
   const { vehicle, calls } = trip
+  // A dated location remains useful for a late bus even when the last
+  // scheduled arrival has passed. Never attach it to tomorrow's trip.
+  const assigned = vehicle?.source === 'gps' && vehicle.day === trip.day
   return vehicle &&
-    now - vehicle.time < (vehicle.source === 'gps' ? 36 : 90) &&
-    vehicle.time <= now + 15 &&
-    !window.done &&
-    now >= calls[window.origin].departure - 90
+    (!vehicle.day || vehicle.day === trip.day) &&
+    validObservation(vehicle.source, vehicle.time, now) &&
+    (!window.done || (assigned && now <= calls[window.index].departure + 5400)) &&
+    now >= calls[window.origin].departure - (assigned ? 1800 : 90)
     ? vehicle
     : undefined
 }
@@ -276,13 +284,29 @@ export function locateObservation(
 ) {
   const fix = vehicleAt(trip, now, window)
   if (!fix || !course.total || stops.length !== trip.calls.length) return
-  const hit = projectVehicle(course, stops, fix.coord, window.index)
+  const end =
+    fix.segmentEnd && fix.segmentEnd < stops.length && fix.segmentEnd > 0 ? fix.segmentEnd : undefined
+  const hit = projectVehicle(course, stops, fix.coord, end ?? window.index)
   if (hit.distance > 120) return
-  const radius = hit.distance > 40 ? 0 : 13
+  const rolling = fix.speed != null && fix.speed >= 0.6
+  const radius = hit.distance > 40 || rolling ? 0 : 13
   const closest = stops.findIndex((s, i) => s >= hit.offset - radius && served(trip.calls[i]))
   const index = closest < 0 ? trip.calls.findLastIndex(served) : closest
   if (index < 0 || !Number.isFinite(stops[index])) return
   const atStop = radius > 0 && Math.abs(stops[index] - hit.offset) <= radius
+  // A bearing alone cannot establish motion. Only animate an aligned,
+  // moving observation on a real shape, up to the next served platform.
+  let coast: Coast | undefined
+  if (
+    rolling &&
+    !trip.schematic &&
+    hit.distance <= (trip.line.mode === 'bus' ? 17 : 32) &&
+    (fix.bearing == null || Math.abs(turnAngle(fix.bearing, course.bearingAt(hit.offset, 8))) <= 85)
+  ) {
+    const target = stops.findIndex((s, i) => s > hit.offset + 0.5 && served(trip.calls[i]))
+    const arriving = end != null && served(trip.calls[end]) && Math.abs(hit.offset - stops[end]) < 4
+    if (target >= 0 && !arriving) coast = { speed: fix.speed!, limit: stops[target] - hit.offset }
+  }
   return {
     index,
     atStop,
@@ -290,8 +314,16 @@ export function locateObservation(
     segment: atStop ? trip.offsets[index] : Math.max(0, hit.index - 1),
     time: fix.time,
     source: fix.source,
+    coast,
   }
 }
+export function presentationOffset(
+  progress: { offset: number; coast?: Coast; time: number },
+  at: number,
+) {
+  return progress.offset + (progress.coast ? coastDistance(progress.coast, at - progress.time) : 0)
+}
+
 export function serviceProgress(trip: TripResult, now: number) {
   const { calls, offsets, path } = trip
   const window = serviceWindow(calls, now)
@@ -307,7 +339,8 @@ export function serviceProgress(trip: TripResult, now: number) {
       source: located.source,
       atStop: located.atStop,
       routeOffset: located.offset,
-      done,
+      coast: located.coast,
+      done: false,
       waiting,
     }
   const first = calls[index]
@@ -330,21 +363,21 @@ export function serviceProgress(trip: TripResult, now: number) {
     segment,
     routeOffset: observed || !Number.isFinite(routeOffset) ? undefined : routeOffset,
     source: observed?.source ?? (first.status === 'updated' ? 'updated' : 'planned'),
-    done,
+    done: done && !observed,
     waiting,
     atStop: t === 1 && (!observed || distance(observed.coord, coord) < 75),
   }
 }
 
-// A small strip of future schedule samples keeps the map moving between
-// refreshes. Never extrapolate a reported fix or silently change its source.
+// Keep the raw coordinate and timestamp intact. Only the display trace can
+// advance a short distance when a moving vehicle has a credible speed.
 const stepSeconds = 5
 export function movingService(
   trip: TripResult,
   now: number,
   pos = serviceProgress(trip, now),
 ): MovingService | undefined {
-  if (!pos || pos.done || pos.waiting) return
+  if (!pos || pos.done || (pos.waiting && pos.source !== 'gps')) return
   const { line, ref, day, destination, number } = trip
   const next = trip.calls[pos.index]
   const observed = pos.source === 'gps' || pos.source === 'network'
@@ -409,7 +442,8 @@ export function movingService(
       points.push(Math.round((c[0] - item.coord[0]) * 1e6), Math.round((c[1] - item.coord[1]) * 1e6))
     }
     for (let i = 1; i < knots.length; i += 2) knots[i] = Math.round((knots[i] - start) * 10) / 10
-    if (points.length >= 4 && points.length <= 1024) item.trace = { points, motion: knots }
+    if (points.length >= 4 && points.length <= 1024)
+      item.trace = { points, motion: knots, coast: pos.coast }
   }
   return item
 }
@@ -439,6 +473,7 @@ export function traceOf(v: MovingService) {
 export function tracedOffset(v: MovingService, time: number) {
   const a = v.trace!.motion
   const t = time - v.time
+  if (v.trace?.coast) return a[1] + coastDistance(v.trace.coast, t)
   for (let i = 2; i < a.length; i += 2) {
     if (t > a[i]) continue
     return a[i - 1] + (a[i + 1] - a[i - 1]) * clamp((t - a[i - 2]) / (a[i] - a[i - 2]), 0, 1)
@@ -449,17 +484,24 @@ export function movingAt(v: MovingService, time: number) {
   const a = v.trace?.motion
   if (!a) return !!v.samples?.length
   const t = time - v.time
+  if ((v.source === 'gps' || v.source === 'network') && !validObservation(v.source, v.time, time))
+    return false
+  if (v.trace?.coast)
+    return t >= 0 && coastDistance(v.trace.coast, t + 0.25) > coastDistance(v.trace.coast, t)
   for (let i = 2; i < a.length; i += 2) if (t < a[i]) return t >= 0 && a[i - 1] !== a[i + 1]
   return false
 }
 export function displayedCoord(v: MovingService, now: number): Coord | undefined {
   const age = now - v.time
   if (
-    age > (v.source === 'gps' ? 35 : v.source === 'network' ? 90 : 45) ||
+    (v.source === 'gps' || v.source === 'network'
+      ? !validObservation(v.source, v.time, now)
+      : age > 45) ||
     (v.until != null && now > v.until)
   )
     return
-  if (age > 0 && v.trace && v.trace.motion.length > 2) return traceOf(v)!.at(tracedOffset(v, now))
+  if (age > 0 && v.trace && (v.trace.coast || v.trace.motion.length > 2))
+    return traceOf(v)!.at(tracedOffset(v, now))
   if (age <= 0 || !v.samples?.length) return v.coord
   const i = Math.floor(age / stepSeconds)
   if (i >= v.samples.length) return v.samples.at(-1)

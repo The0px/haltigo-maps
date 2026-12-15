@@ -66,7 +66,7 @@ export async function serve(port: number, dev = false) {
   const bundle = new BundleCache()
   let state: ReturnType<typeof prepare>
   const transit = new NationalService(
-    () => state.live(),
+    (map) => (map ? state.live.map() : state.live()),
     async (path, published) => {
       await refresh(path, published)
       const next = await loadNetwork(transit.remember)

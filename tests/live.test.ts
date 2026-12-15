@@ -57,6 +57,25 @@ function service(scope: 'local' | 'vps' = 'vps') {
 }
 
 describe('Relevés du TEC mutualisés', () => {
+  test('la carte et les pages utilisent le même relevé sans multiplier les appels', async () => {
+    const s = service()
+    try {
+      await Promise.all([s.live.map(), s.live.map(), s.live(), s.live.map()])
+      expect(s.calls).toHaveLength(3)
+      s.at(5000)
+      await Promise.all([s.live.map(), s.live.map()])
+      expect(s.calls.map((c) => c.name)).toEqual([
+        'vehicle-position',
+        'trip-update',
+        'alert',
+        'vehicle-position',
+      ])
+      expect((await s.live()).vehicles.timestamp).toBe(morning)
+      expect(s.calls).toHaveLength(4)
+    } finally {
+      s.close()
+    }
+  })
   test('un appel par flux à échéance pour les pages et le suivi embarqué, aucun rattrapage après absence', async () => {
     const s = service()
     const start = await Promise.all(Array.from({ length: 30 }, () => s.live()))

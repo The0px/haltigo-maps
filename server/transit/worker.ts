@@ -91,7 +91,8 @@ self.onmessage = async ({ data }: MessageEvent<Task>) => {
       // Some cancellations appear only in the alerts feed. Route searches
       // must use the same notices as the board, even on a cold worker.
       .map((a) => a.rt!.refresh())
-    if (refresh.length) await Promise.race([Promise.all(refresh), Bun.sleep(2350)])
+    if (refresh.length)
+      await Promise.race([Promise.all(refresh), Bun.sleep(query.action === 'area' ? 450 : 2350)])
     if (Date.now() > until) throw Error('Expired')
     const value = answer(query)
     self.postMessage({ id, value })
