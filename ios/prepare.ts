@@ -41,6 +41,14 @@ await meta(accent, {
         components: { red: '0.047', green: '0.342', blue: '0.845', alpha: '1.0' },
       },
     },
+    {
+      idiom: 'universal',
+      appearances: [{ appearance: 'luminosity', value: 'dark' }],
+      color: {
+        'color-space': 'srgb',
+        components: { red: '0.650', green: '0.825', blue: '1.000', alpha: '1.0' },
+      },
+    },
   ],
 })
 // Package the existing launcher artwork at Apple's universal asset size.

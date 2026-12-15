@@ -8,13 +8,13 @@
 
 **Deutsch** · Finde Bahnhöfe, Haltestellen und Linien in Belgien. Plane deine Fahrt mit Zug, Bus, Straßenbahn oder U-Bahn von SNCB, TEC, STIB und De Lijn. Die Sprache wählst du unter **Einstellungen → Reisen → Sprache**.
 
-Sur ton téléphone ou ton Mac, ouvre [Haltigo Maps](https://haltigo.app/) sans compte. Le site et les données de transport sont publics. L’[APK Android](https://github.com/The0px/haltigo-maps/releases/latest) est disponible sans compte et les mises à jour se téléchargent dans Haltigo Maps. La [version pour iPhone et iPad](ios/README.md) est destinée aux essais avec Xcode.
+Sur ton téléphone ou ton Mac, ouvre [Haltigo Maps](https://haltigo.app/) sans compte. Le site et les données de transport sont publics. L’[APK Android](https://github.com/The0px/haltigo-maps/releases/latest) est disponible sans compte et les mises à jour se téléchargent dans Haltigo Maps. La [version pour iPhone et iPad](ios/README.md) est en bêta privée sur TestFlight.
 
 ## Première ouverture
 
 Choisis d’abord ta langue, puis ta région et l’une des 18 villes proposées. C’est là que la carte s’ouvre. Tu peux ensuite parcourir toute la Belgique. La localisation et les notifications sont facultatives. Android propose aussi de reconnaître la marche. Utilise **Continuer** pour avancer sans accorder un accès.
 
-Sur le site, retrouve le guide dans **Paramètres → Trajets → Comment ça marche ?** et choisis la **Ville à l’ouverture**. Dans les applications Android et iPhone, ouvre **Paramètres → Ville de départ**. Ces choix restent sur l’appareil.
+Sur le site, retrouve le guide dans **Paramètres → Trajets → Comment ça marche ?** et choisis la **Ville à l’ouverture**. Dans les applications Android et iPhone, ouvre **Paramètres → Ville de départ**. Ces choix restent sur l’appareil. Le tutoriel reste accessible dans **Paramètres → Revoir le tutoriel** et les mises à jour conservent tes préférences.
 
 ### Choisir une langue
 
@@ -22,13 +22,13 @@ Choisis **Français**, **Nederlands** ou **Deutsch** dans **Paramètres → Lang
 
 ## Voyager en Belgique
 
-1. Sur l’accueil, touche un réseau ou un mode dans **Transports**. Les lignes du métro léger apparaissent à Charleroi. Touche à nouveau ton choix pour le retirer ou sélectionne **Tout afficher**. **Paramètres → Trajets → Réseau à l’ouverture** mémorise ton réseau préféré.
+1. Sur Android, la barre du bas donne accès à la carte, aux horaires, aux favoris et aux transports. Ouvre **Transports** (ou **Filtres** sur petit écran), choisis par exemple **TEC → Métro → M2**, puis **Appliquer**. Sur le site, touche un réseau ou un mode dans **Transports**. Les lignes du métro léger apparaissent à Charleroi. Touche à nouveau ton choix pour le retirer ou sélectionne **Tout afficher**. **Paramètres → Trajets → Réseau à l’ouverture** mémorise ton réseau préféré.
 2. Ouvre **Horaires** sur l’accueil. Essaie **Bruxelles-Midi** ou **Brussel-Zuid**, **Gent Sint-Pietersstation**, **Arts-Loi** ou le bus **A1** à Charleroi. Sélectionne une course pour parcourir ses arrêts, ses horaires, ses quais et les changements annoncés.
 3. Sur ordinateur, utilise le formulaire d’accueil. Sur le site mobile, ouvre **Itinéraire**. Dans les applications, touche **Où vas-tu ?**. Choisis deux arrêts, adresses ou lieux. Pour un trajet avec plusieurs opérateurs, enlève les filtres. Par exemple, essaie **Waterloo** du métro de Charleroi vers **Arts-Loi** à Bruxelles avec une arrivée en semaine à 9 h 30. Le calcul tient compte de la marge de correspondance et de la marche finale. Les durées de marche sont estimées. Ouvre une étape à pied pour demander le chemin détaillé et vérifier le temps nécessaire.
 4. Utilise l’étoile d’un arrêt pour retrouver ses prochains départs même en cas de coupure. Seuls les horaires prévus de la liste non filtrée sont conservés, au maximum 32 départs pendant 24 heures. Les suppressions, retards et voies doivent être revérifiés après la reconnexion.
 5. Sur Android ou iPhone, ouvre la course et vérifie tes arrêts de montée et de descente avant de démarrer. À chaque correspondance, vérifie la course suivante avant de la suivre. Sur le site, garde la page ouverte pour consulter la progression sur la carte nationale.
 
-Le point vert d’un véhicule signale une observation récente de l’opérateur. Les autres positions sont estimées. À Bruxelles, le métro de la STIB et le tram ont des symboles distincts. Les lignes M de Charleroi appartiennent au métro léger.
+Sur le site, le point vert indique une observation récente de l’opérateur. Sur Android, le signe **≈** indique une estimation. Sur la carte en direct, un véhicule du TEC disparaît si son dernier relevé date de 36 secondes ou plus. Tu peux toujours consulter les horaires prévus et les aperçus. Si plusieurs véhicules sont trop proches, touche leur étiquette commune pour choisir celui que tu veux suivre. À Bruxelles, le métro de la STIB et le tram ont des symboles distincts. Les lignes M de Charleroi appartiennent au métro léger.
 
 Zoome sur le quartier pour voir les véhicules en 3D. Les silhouettes et les couleurs représentent les familles de matériel de chaque réseau. Le modèle exact, le nombre de voitures et la voie parcourue par un train restent indicatifs. Les rames articulées utilisent le tracé disponible. En cas d’indisponibilité de la 3D, les étiquettes restent accessibles. Une course à venir propose un **Aperçu du trajet** avec un curseur. L’aperçu ne lance aucune alerte.
 
@@ -75,13 +75,15 @@ Pour être guidé à bord, vérifie **Départ** et **Descendre à**, puis touche
 
 ### S’entraider pendant le trajet
 
-À bord, active **Partager pour ce trajet** sur Android ou **Aider les voyageurs de cette rame** sur iPhone. Le partage est facultatif. Tu peux l’arrêter à tout moment. Il s’arrête automatiquement à la fin de la course. Chaque téléphone communique son avancement approximatif entre deux arrêts. Le service vérifie que les informations correspondent à la même course et ignore les indications trop anciennes. Quand tu retrouves un signal fiable, ta propre position reprend la priorité.
+Sur Android et iPhone, ouvre **Paramètres → Aide entre voyageurs → Participer au prochain trajet**. Tu peux aussi activer **Partager pour ce trajet** une fois à bord. Par défaut, le partage est désactivé. Le choix vaut pour une seule course. Tu peux l’arrêter à tout moment. Il s’arrête automatiquement à la fin de la course. Chaque téléphone communique son avancement approximatif entre deux arrêts. Le service vérifie que les informations correspondent à la même course et ignore les indications trop anciennes. Quand tu retrouves un signal fiable, ta propre position reprend la priorité.
 
 Sur Android, si tu autorises les appareils à proximité et que ton téléphone le permet, une liaison Bluetooth peut prendre le relais après une première connexion au serveur. Le nombre de participants détectés à proximité inclut les voyageurs d’autres courses. Seuls les messages correspondant à ta course aident le suivi. L’affichage dépend de la portée radio et des autorisations, et ne mesure pas le nombre de passagers. Sur iPhone, l’entraide utilise le serveur.
 
 ### Retrouver la version iOS
 
-Ouvre [GitHub Actions → iOS build](https://github.com/The0px/haltigo-maps/actions/workflows/ios.yml), puis la dernière compilation réussie. Le résumé propose l’IPA non signé et l’archive Xcode pendant 30 jours. Pour installer une version bêta sur iPhone, utilise l’invitation TestFlight dès qu’elle est disponible.
+Pour installer Haltigo, les testeurs invités ouvrent l’invitation privée sur leur iPhone ou iPad dans [TestFlight](https://testflight.apple.com/). Les mises à jour sont proposées dans TestFlight.
+
+Pour récupérer les fichiers de développement, ouvre [GitHub Actions → iOS build](https://github.com/The0px/haltigo-maps/actions/workflows/ios.yml), puis la dernière compilation réussie. Le résumé propose l’IPA non signé et l’archive Xcode pendant 30 jours. Ces fichiers nécessitent une signature Apple pour être installés sur un appareil.
 
 ### Installer sur iPhone ou iPad avec Xcode
 
@@ -230,6 +232,8 @@ Les horaires, arrêts, lignes, quais et parcours proviennent des archives GTFS d
 | De Lijn     | Bus et trams                                 | Modifications d’horaire et alertes. Position estimée.                                                                         |
 
 Le serveur télécharge une archive à la fois, prépare un index SQLite privé par opérateur dans `.cache/gtfs/` et remplace chaque fichier après validation. Les données restent sur le volume `mytec-data`. Prévoir de la place pour les fichiers courants (environ 430 Mio lors de l’import initial), la nouvelle archive et l’index en construction. Le serveur vérifie chaque jeu après 20 h et conserve la dernière copie exploitable si le fournisseur est indisponible. Le même téléchargement TEC alimente la carte détaillée du métro. Les horaires de la Belgique entière restent sur le serveur. Le téléphone demande uniquement les vues utiles, puis les changements pour la course ouverte.
+
+Pour la STIB, chaque trajet est rattaché à sa date de service. Les travaux peuvent modifier le tracé et le quai ce jour-là. Le rapprochement avec l’export précédent conserve les favoris quand les quais ou les noms et la position permettent de reconnaître un arrêt sans ambiguïté.
 
 Les sections ferroviaires adaptées des [Lijnsecties d’Infrabel](https://opendata.infrabel.be/explore/dataset/lijnsecties/) (CC0) servent à relier les gares quand la SNCB ne fournit pas de géométrie. Les aiguillages et la voie effectivement empruntée peuvent différer. Pour reconstruire le jeu léger, enregistre l’export GeoJSON avec les champs `label`, `ptcarfrom`, `ptcarfromname`, `ptcarto`, `ptcartoname` et `geo_shape` dans `.cache/rail-infra.geojson`, puis lance `python3 server/extract_infrabel.py .cache/rail-infra.geojson`.
 

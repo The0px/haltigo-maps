@@ -301,7 +301,7 @@ struct VehiclePanel: View {
                 Chip(text: lang.text("Tout le trajet"), symbol: "map") { store.move(.fit(item.path)); store.level = .small }
                 if active {
                     Chip(text: lang.text(store.focus == .driver ? "Suivre" : "Vue du conducteur"),
-                         symbol: store.focus == .driver ? "scope" : "steeringwheel", selected: true) {
+                         symbol: store.focus == .driver ? "scope" : "steeringwheel", prominent: true) {
                         store.followVehicle(driver: store.focus != .driver)
                     }
                 }
@@ -379,7 +379,7 @@ struct RidePanel: View {
             ProgressView(value: ride.fraction(progress.offset))
             if store.trackedPosition != nil {
                 Chip(text: lang.text(store.focus == .driver ? "Suivre" : "Vue du conducteur"),
-                     symbol: store.focus == .driver ? "scope" : "steeringwheel", selected: true) {
+                     symbol: store.focus == .driver ? "scope" : "steeringwheel", prominent: true) {
                     store.followVehicle(driver: store.focus != .driver)
                 }
             }
@@ -398,19 +398,34 @@ struct SharingPreference: View {
     var body: some View {
         let lang = store.language
         let riding = store.ride != nil
+        let title = lang.text("Aide entre voyageurs")
+        let detail = lang.text(riding ? "Partager pour ce trajet" : "Participer au prochain trajet")
+        let enabled = Binding(
+            get: { riding ? store.sharing != nil : store.shareNextRide },
+            set: { enable in
+                if riding {
+                    if enable != (store.sharing != nil) { store.toggleSharing() }
+                } else { store.shareNextRide = enable }
+            }
+        )
         VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: Binding(
-                get: { riding ? store.sharing != nil : store.shareNextRide },
-                set: { enable in
-                    if riding {
-                        if enable != (store.sharing != nil) { store.toggleSharing() }
-                    } else { store.shareNextRide = enable }
+            HStack(spacing: 0) {
+                Button { enabled.wrappedValue.toggle() } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(title, systemImage: "person.2.wave.2").font(.headline)
+                        Text(detail).font(.subheadline)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .padding(.trailing, 8).contentShape(.rect)
                 }
-            )) {
-                Label(lang.text("Aide entre voyageurs"), systemImage: "person.2.wave.2")
-                    .font(.headline)
-                Text(lang.text(riding ? "Partager pour ce trajet" : "Participer au prochain trajet"))
-                    .font(.subheadline)
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+                Toggle(title, isOn: enabled)
+                    .labelsHidden()
+                    .accessibilityLabel(title)
+                    .accessibilityHint(detail)
+                    .accessibilityIdentifier("assistance.enable")
+                    .frame(minHeight: 48)
             }
             Text(lang.text("Pendant ce trajet, partage uniquement ta progression entre les arrêts, sans nom ni coordonnées GPS."))
                 .font(.footnote).foregroundStyle(.secondary)

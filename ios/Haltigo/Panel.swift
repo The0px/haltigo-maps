@@ -97,16 +97,19 @@ struct Chip: View {
     let text: String
     var symbol: String?
     var selected = false
-    var tint = Color.nightInk
+    var prominent = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let symbol { Image(systemName: symbol) }
-                Text(text).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }.foregroundStyle(selected ? .white : Color.primary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(selected ? tint : Color.secondary.opacity(0.10), in: .rect(cornerRadius: 16))
+                if selected { Image(systemName: "checkmark").font(.footnote.bold()).accessibilityHidden(true) }
+                else if let symbol { Image(systemName: symbol) }
+                Text(text).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(selected ? .nightInk : Color.primary)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(selected ? .sunflower : prominent ? Color.accentColor.opacity(0.17) : Color.secondary.opacity(0.10), in: .rect(cornerRadius: 16))
         }.buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -247,7 +250,11 @@ struct HomePanel: View {
             }
         }
         Text(lang.text("Arrêts à proximité")).font(.headline).padding(.top, 4)
-        StopList(stops: store.suggestions, empty: store.offline ? "Hors connexion" : "Aucun arrêt à proximité")
+        if store.lastQuery == nil && !store.offline {
+            ProgressView().frame(maxWidth: .infinity, minHeight: 44)
+        } else {
+            StopList(stops: store.suggestions, empty: store.offline ? "Hors connexion" : "Aucun arrêt à proximité")
+        }
     }
 }
 
@@ -326,6 +333,8 @@ struct SettingsPanel: View {
                     }
                 }
         }
+        SharingPreference()
+        Divider()
         Toggle(lang.text("Bâtiments 3D"), isOn: $store.preferences.pitch)
         Toggle(lang.text("Véhicules 3D"), isOn: $store.preferences.models)
         Divider()
@@ -341,8 +350,6 @@ struct SettingsPanel: View {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
         }
-        Divider()
-        SharingPreference()
         Divider()
         Text(lang.text("Vitesse de marche")).font(.headline)
         Picker(lang.text("Vitesse de marche"), selection: $store.preferences.pace) {

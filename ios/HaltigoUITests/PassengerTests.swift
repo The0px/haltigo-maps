@@ -58,6 +58,28 @@ final class PassengerTests: XCTestCase {
         try tap("Appliquer")
         capture("M2")
     }
+    func testOptionalRiderAssistanceIsVisibleBeforeBoarding() throws {
+        try launch()
+        try tap("Paramètres")
+        let toggle = app.switches["assistance.enable"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 4))
+        XCTAssertTrue(toggle.isHittable)
+        XCTAssertEqual(toggle.value as? String, "0")
+        capture("Partage")
+        let label = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: -105, dy: 0))
+        func verify(_ value: String) {
+            let state = NSPredicate(format: "value == %@", value)
+            let changed = XCTNSPredicateExpectation(predicate: state, object: toggle)
+            wait(for: [changed], timeout: 3)
+        }
+        label.tap()
+        verify("1")
+        capture("Participation")
+        toggle.tap()
+        verify("0")
+    }
+
     func testStationAndTrain() async throws {
         try launch()
         try tap("Horaires")

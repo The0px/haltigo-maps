@@ -118,7 +118,7 @@ final class Dashboard {
     @ObservationIgnored var tripTask: Task<Void, Never>?
     @ObservationIgnored var boardTask: Task<Void, Never>?
     @ObservationIgnored var sharingTask: Task<Void, Never>?
-    @ObservationIgnored var lastQuery: Geo?
+    private(set) var lastQuery: Geo?
     @ObservationIgnored var lastRadius = 0
     @ObservationIgnored var lastArea = 0
     @ObservationIgnored var lastTrip = 0
@@ -269,10 +269,13 @@ final class Dashboard {
     func changeViewport(_ point: Geo, _ zoom: Float) {
         center = point
         self.zoom = zoom
-        if let lastQuery, lastQuery.distance(center) < Double(lastRadius) * 0.34, lastRadius == queryRadius { return }
+        if let lastQuery, matchesViewport(lastQuery, radius: lastRadius) { return }
         refreshArea()
     }
     var queryRadius: Int { zoom < 11 ? 14000 : zoom < 13 ? 6500 : zoom < 15 ? 3200 : 1400 }
+    func matchesViewport(_ point: Geo, radius: Int) -> Bool {
+        radius == queryRadius && center.areaCenter.distance(point) <= Double(radius) * 0.34
+    }
     func invalidateArea() {
         lastArea = 0
         lastQuery = nil
@@ -286,8 +289,7 @@ final class Dashboard {
     func refreshArea() {
         guard visible, welcomed, areaTask == nil else { return }
         let point = center.areaCenter, radius = queryRadius
-        let reload = lastQuery.map { $0.distance(point) > Double(radius) * 0.34 } ?? true
-        let requestTracks = reload || lastRadius != radius
+        let requestTracks = lastQuery.map { !matchesViewport($0, radius: lastRadius) } ?? true
         var q = TransitQuery("area", language, filter)
         q.center = point
         q.radius = radius
@@ -298,6 +300,13 @@ final class Dashboard {
             do {
                 var response = try await Network.send(.transit, q, as: Area.self)
                 guard let self, !Task.isCancelled else { return }
+                // A zoom or pan may finish before the response. Keep the current
+                // overlay until we have the matching stops, tracks and vehicles.
+                guard self.matchesViewport(point, radius: radius) else {
+                    self.areaTask = nil
+                    self.refreshArea()
+                    return
+                }
                 if !requestTracks { response.tracks = self.area.tracks }
                 else {
                     self.lastQuery = point
@@ -309,11 +318,11 @@ final class Dashboard {
                 self.fleetVersion += 1
                 self.offline = false
             } catch {
-                if !Task.isCancelled { self?.offline = true }
+                guard let self, !Task.isCancelled else { return }
+                self.offline = true
             }
             guard let self, !Task.isCancelled else { return }
             self.areaTask = nil
-            if self.center.distance(point) > Double(radius) * 0.34 || radius != self.queryRadius { self.refreshArea() }
         }
     }
     func filterChanged() {

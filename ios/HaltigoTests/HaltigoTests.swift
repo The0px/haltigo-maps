@@ -58,6 +58,30 @@ final class HaltigoTests: XCTestCase {
         XCTAssertNil(journey.path(from:to, to:run.calls[0].stop.point))
     }
 
+    @MainActor func testViewportAndRiderChoicesAfterAnUpdate() throws {
+        let suite = "app.haltigo.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = Dashboard(defaults: defaults)
+        first.center = a
+        first.zoom = 16
+        XCTAssertTrue(first.matchesViewport(b.areaCenter, radius: 1400))
+        XCTAssertFalse(first.matchesViewport(c.areaCenter, radius: 1400))
+        first.zoom = 12
+        XCTAssertFalse(first.matchesViewport(a.areaCenter, radius: 1400))
+
+        first.enter()
+        first.shareNextRide = true
+        defaults.set("previous", forKey: "news.edition")
+        let updated = Dashboard(defaults: defaults)
+        XCTAssertTrue(updated.welcomed)
+        XCTAssertTrue(updated.hasNews)
+        XCTAssertFalse(updated.shareNextRide)
+        XCTAssertNil(updated.sharing)
+        updated.markNewsRead()
+        XCTAssertFalse(Dashboard(defaults: defaults).hasNews)
+    }
+
     @MainActor func testRollingDirectionsQuota() throws {
         let name = "app.haltigo.tests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName:name))
