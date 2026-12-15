@@ -502,25 +502,20 @@ private fun GuidanceSign(model: NativeDashboard, modifier: Modifier) {
     val bus = model.run?.service.takeIf { frame?.stage != Stage.WALK }
     val display = model.run?.display
     val time = model.time
-    val call = display?.index?.let { model.run?.calls?.getOrNull(it) }
-    val stop = if (frame == null && call != null) display.stopLabel(time) else null
+    val stop = if (frame == null) model.run?.stopSign(time) else null
     val top =
         when {
             model.inTunnel -> tr("Dans le tunnel")
             frame != null -> frame.warning ?: frame.source.label ?: frame.detail
-            else -> listOfNotNull(stop, display?.label(time)).joinToString(" · ")
+            else -> stop?.caption ?: display?.label(time).orEmpty()
         }
     val title =
         when {
             frame != null -> frame.title
-            stop != null && call != null -> call.stop.pin
+            stop != null -> stop.name
             else -> bus?.destination ?: tr("Mon trajet")
         }
-    val at =
-        if (frame != null) frame.eta
-        else if (call != null && stop != null) {
-            if (display.index == 0) call.time.departure else call.time.arrival
-        } else null
+    val at = if (frame != null) frame.signTime else stop?.at
     Surface(
         modifier.widthIn(max = 510.dp).fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
@@ -544,7 +539,7 @@ private fun GuidanceSign(model: NativeDashboard, modifier: Modifier) {
                 if (top.isNotBlank())
                     Text(
                         top,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium,

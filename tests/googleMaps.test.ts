@@ -4,7 +4,8 @@ import { GoogleMapsService, googleWalk, googleKeys } from '../server/googleMaps'
 import { pathSteps } from '../shared/foot'
 import { walk, walkSeconds } from '../server/places'
 import { destinations } from '../shared/destinations'
-import { distance, move } from '../shared/geo'
+import { distance, move, transitBounds } from '../shared/geo'
+import { placeList } from '../client/google/placeSearch'
 import { connections } from '../shared/journey'
 import type { MapUse } from '../shared/mapBudget'
 import type { Walk } from '../shared/types'
@@ -15,6 +16,48 @@ import { forward } from '../client/cab/look'
 import { recoverGround, savedPlan } from '../client/map/savedPlan'
 import { access, at, morning, station, tt } from './network'
 import { scenery } from './scenery'
+
+test('Places search sends one bounded request and renders the name and address in the Google template', () => {
+  class Element {
+    children: Element[] = []
+    constructor(readonly options: unknown) {}
+    append(...items: Element[]) {
+      this.children.push(...items)
+    }
+  }
+  class Request extends Element {}
+  class Content extends Element {
+    slot = ''
+    content = new Element(undefined)
+  }
+  class List extends Element {
+    ownerDocument = { createElement: (tag: string) => new Content(tag) }
+  }
+  class Name extends Element {}
+  class Address extends Element {}
+  const lib = {
+    PlaceSearchElement: List,
+    PlaceTextSearchRequestElement: Request,
+    PlaceNameElement: Name,
+    PlaceAddressElement: Address,
+  } as unknown as Parameters<typeof placeList>[0]
+  const widget = placeList(lib, 'Rive Gauche Charleroi') as unknown as Element
+  expect(widget.options).toMatchObject({ selectable: true })
+  expect(widget.children).toHaveLength(2)
+  const [request, content] = widget.children
+  expect(request).toBeInstanceOf(Request)
+  expect(request.options).toEqual({
+    textQuery: 'Rive Gauche Charleroi',
+    maxResultCount: 4,
+    locationRestriction: transitBounds,
+  })
+  expect(content).toBeInstanceOf(Content)
+  expect(content).toMatchObject({ options: 'template', slot: 'details-item' })
+  const fields = (content as Content).content.children
+  expect(fields).toHaveLength(2)
+  expect(fields[0]).toBeInstanceOf(Name)
+  expect(fields[1]).toBeInstanceOf(Address)
+})
 
 const sample = (kind: string) => ['AI', 'za', kind.repeat(35)].join('')
 const keys = { web: sample('a'), routes: sample('b') }

@@ -265,12 +265,13 @@ struct Display: Decodable {
         guard let motion, position(at: Double(now)) != nil else { return "D’après les horaires" }
         return motion.label
     }
+    var observed: Bool { motion?.source == "gps" || motion?.source == "network" }
     func stopDescription(at now: Seconds) -> String? {
         guard current(at: now), done != true else { return nil }
         if waiting == true || pending == true { return "Départ" }
         guard position(at: Double(now)) != nil else { return nil }
         guard stopped == true else { return "Prochain arrêt" }
-        return motion?.source == "gps" || motion?.source == "network" ? "À l’arrêt" : "Arrêt estimé"
+        return observed ? "À l’arrêt" : "Arrêt estimé"
     }
 }
 struct Trip: Decodable, Service {

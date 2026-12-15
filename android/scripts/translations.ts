@@ -3,6 +3,7 @@ import { messages } from '../../shared/messages'
 // The native screens and the background service read the same catalogue.
 // Keep shared labels in the main catalogue.
 const native = {
+  'Départ estimé': ['Geschat vertrek', 'Geschätzte Abfahrt'],
   'Les favoris et les réglages restent sur ton téléphone. Pour calculer un trajet, Haltigo reçoit les points de départ et d’arrivée. La carte et certains itinéraires à pied utilisent Google Maps.':
     [
       'Je favorieten en instellingen blijven op je telefoon. Om je reis te plannen ontvangt Haltigo de vertrek- en aankomstpunten. De kaart en sommige wandelroutes gebruiken Google Maps.',

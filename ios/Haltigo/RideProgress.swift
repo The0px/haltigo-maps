@@ -74,6 +74,48 @@ struct ProgressReading {
     var confirmed: Bool { source == .device || source == .network }
 }
 
+struct StopSign {
+    let stop: Stop
+    let caption: [String]
+    let at: Seconds
+}
+
+extension Trip {
+    // The clock follows the station named in the banner, including at a
+    // lengthy intermediate stop. Keep the rider's destination ETA separate.
+    func stopSign(at now: Seconds, progress: ProgressReading? = nil, destination: Int? = nil) -> StopSign? {
+        guard let index = progress?.index ?? display?.index, calls.indices.contains(index) else { return nil }
+        let call = calls[index]
+        let label: String
+        let source: String
+        let stopped: Bool
+        let awaitingDeparture: Bool
+        let confirmed: Bool
+        if let progress {
+            guard progress.source != .stale else { return nil }
+            awaitingDeparture = false
+            confirmed = progress.confirmed
+            stopped = progress.stopped
+            label = stopped ? (confirmed ? "À l’arrêt" : "Arrêt estimé") : "Prochain arrêt"
+            source = progress.source.description
+        } else {
+            guard let display, let stop = display.stopDescription(at: now) else { return nil }
+            awaitingDeparture = display.waiting == true || display.pending == true
+            confirmed = display.observed
+            label = stop
+            stopped = display.stopped == true
+            source = display.quality(at: now)
+        }
+        let departing = index < (destination ?? calls.count - 1) && (index == 0 || stopped || awaitingDeparture)
+        let caption: [String]
+        if awaitingDeparture { caption = [source] }
+        else if departing { caption = confirmed ? ["À l’arrêt", "Départ"] : ["Départ estimé"] }
+        else if stopped { caption = [label] }
+        else { caption = [label, source] }
+        return StopSign(stop: call.stop, caption: caption, at: departing ? call.departure : call.arrival)
+    }
+}
+
 struct RideRoute {
     let course: Course
     let offsets: [Double]

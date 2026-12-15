@@ -152,6 +152,23 @@ final class HaltigoTests: XCTestCase {
         XCTAssertEqual(display("updated").quality(at: 1246), "Position indisponible")
         XCTAssertFalse(run.underground(90))
     }
+    func testStationClockChangesAfterArrivalAndKeepsTheRiderDestination() {
+        var source = trip()
+        func reading(_ stopped: Bool, _ quality: GuidanceSource) -> ProgressReading {
+            ProgressReading(offset: 220, index: 1, stopped: stopped, source: quality, at: 1120, sample: nil)
+        }
+        XCTAssertEqual(source.stopSign(at: 1120, progress: reading(false, .network))?.at, 1120)
+        XCTAssertEqual(source.stopSign(at: 1120, progress: reading(true, .network))?.at, 1135)
+        XCTAssertEqual(source.stopSign(at: 1120, progress: reading(true, .prediction))?.caption, ["Départ estimé"])
+        XCTAssertEqual(source.stopSign(at: 1120, progress: reading(true, .device), destination: 1)?.at, 1120)
+        XCTAssertNil(source.stopSign(at: 1120, progress: reading(false, .stale)))
+        source.display = Display(at: 1120, family: "desiro", index: 1, stopped: true, waiting: false,
+                                 pending: true, done: false, offset: 220, motion: nil)
+        XCTAssertEqual(source.stopSign(at: 1121)?.at, 1135)
+        XCTAssertEqual(source.stopSign(at: 1121)?.caption, ["Départ à confirmer"])
+        XCTAssertNil(source.stopSign(at: 1180))
+    }
+
     func testMotionStopsAndReversals() throws {
         let motion = Motion(points: [0,0,500,0], motion: [0,0,4,10,12,10,18,30], coast: nil)
         XCTAssertEqual(motion.offset(6), 10)

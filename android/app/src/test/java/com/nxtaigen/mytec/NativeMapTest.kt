@@ -124,6 +124,29 @@ class NativeMapTest {
     }
 
     @Test
+    fun driverClockShowsDepartureDuringAnIntermediateDwellAndArrivalOnApproach() {
+        val data = service()
+        val display = data.getJSONObject("display").put("at", 2220).put("index", 1)
+        display.put(
+            "motion",
+            service().put("coord", b.json()).put("time", 2220).put("source", "updated"),
+        )
+        fun sign() = MapRun.read(data).stopSign(2220)
+        assertEquals(2220L, sign()?.at)
+        display.put("stopped", true)
+        assertEquals(2250L, sign()?.at)
+        assertEquals(tr("Départ estimé"), sign()?.caption)
+        display.put("pending", true)
+        assertEquals(2250L, sign()?.at)
+        assertEquals(tr("Départ à confirmer"), sign()?.caption)
+        display.put("pending", false).put("index", 2)
+        assertEquals(2340L, sign()?.at)
+        assertNull(MapRun.read(data).stopSign(2400))
+        display.put("done", true)
+        assertNull(sign())
+    }
+
+    @Test
     fun onlyActualWalkingLinksMoveTheDepartureAndArrivalDeadlines() {
         val run = MapRun.read(service())
         val first = Leg(train, run.calls[0], run.calls[1], 0, 1, listOf(a, b), false, 50, 15)

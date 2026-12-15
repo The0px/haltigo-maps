@@ -191,6 +191,7 @@ internal fun Frame.assisted(
             if (near != null) tr("Prochain arrêt · {0}", station) else tr("Estimation partagée"),
         index = previous,
         current = near,
+        signTime = if (near != null) timing.depart(near) else timing.arrive(next),
         tunnel = r.pattern.tunnels.any { position in it },
         assistedStep = signal.step,
         assistedAt = signal.at,

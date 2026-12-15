@@ -137,6 +137,9 @@ class JourneyTest {
             val stamp = ride.arrival(i)
             val result = n.tick(stamp, gps(i))
             assertEquals(ride.stops[i].station.name, result.ride!!.stops[result.current!!].station.name)
+            val drift = result.eta!! - ride.arrive
+            assertEquals(if (i == ride.to) result.eta else ride.departure(i) + drift, result.signTime)
+            assertEquals(result.eta + end.duration, result.destinationTime)
             assertTrue(result.late)
             val notices = n.takeNotices()
             assertEquals(1, notices.count { it.title == ride.stops[i].station.name })

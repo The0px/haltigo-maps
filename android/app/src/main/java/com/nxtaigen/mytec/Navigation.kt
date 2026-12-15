@@ -10,7 +10,8 @@ data class Frame(
     val index: Int? = null, val current: Int? = null, val action: String? = null,
     val warning: String? = null, val tunnel: Boolean = false, val short: String? = null,
     val destinationTime: Long? = eta, val deadline: Long? = null, val away: Boolean = false,
-    val tracking: Tracking? = null, val assistedStep: Int? = null, val assistedAt: Long? = null
+    val tracking: Tracking? = null, val assistedStep: Int? = null, val assistedAt: Long? = null,
+    val signTime: Long? = eta
 ) {
     val liveText get() = listOfNotNull(detail, source.label).joinToString(" · ")
     val late get() = deadline != null && destinationTime != null && destinationTime > deadline
@@ -262,7 +263,14 @@ class Navigation(plan: Plan, val started: Long) {
             else -> "${r.line} · ${clock(p.nextTime)} · " +
                 if (remaining > 1) tr("{0} arrêts restants", remaining) else tr("{0} arrêt restant", remaining)
         }
+        val signTime = when {
+            p.away || t.disrupted -> null
+            atDestination -> p.eta
+            current == null -> p.nextTime
+            else -> t.depart(current) + (p.eta - t.arrive(r.to))
+        }
         return Frame(stage, title, detail, p.source, p.eta, progress, markers, r, p.previous, current,
+            signTime = signTime,
             action = if (stage == Stage.ALIGHT) leaving else null,
             warning = if (t.disrupted) tr("Service perturbé. Vérifie les annonces à bord.") else null,
             tunnel = p.tunnel, away = p.away, tracking = p, short = if (atDestination) r.line else minutes(p.eta - at))

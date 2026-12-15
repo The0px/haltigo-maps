@@ -42,6 +42,9 @@ class SignalsTest {
         assertTrue(estimate.canShare)
         val fixed = estimate.assisted(peer, Movement(), Timing(first), time)
         assertEquals(Source.PEERS, fixed.source)
+        assertEquals(estimate.eta, fixed.eta)
+        val here = fixed.current
+        assertEquals(if (here == null) first.arrival(fixed.index!! + 1) else first.departure(here), fixed.signTime)
         assertTrue(fixed.progress > estimate.progress)
         assertNull(RideSignal.own(fixed, null, Movement(), time))
         assertEquals(Stage.RIDE, fixed.stage)

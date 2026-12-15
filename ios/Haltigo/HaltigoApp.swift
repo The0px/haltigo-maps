@@ -224,26 +224,20 @@ private struct GuidanceSign: View {
             } else if let trip = store.trip {
                 let info = trip.display
                 let progress = store.progress
-                let index = progress?.index ?? info?.index ?? -1
-                let label = progress.map {
-                    $0.source == .stale ? nil : $0.stopped ? ($0.confirmed ? "À l’arrêt" : "Arrêt estimé") : "Prochain arrêt"
-                } ?? info?.stopDescription(at: store.now)
+                let sign = trip.stopSign(at: store.now, progress: progress, destination: store.ride?.to)
                 LineBadge(line: trip.line, badge: trip.badge)
                 VStack(alignment: .leading, spacing: 3) {
                     let source = progress?.source.description ?? info?.quality(at: store.now) ?? "Position indisponible"
-                    let context = store.underground ? "Dans le tunnel" : source
-                    if let label, trip.calls.indices.contains(index) {
-                        Text(lang.text(label) + " · " + lang.text(context)).font(.caption).foregroundStyle(.secondary)
-                        Text(trip.calls[index].stop.label(lang))
+                    if let sign {
+                        let caption = store.underground ? ["Dans le tunnel"] : sign.caption
+                        Text(caption.map { lang.text($0) }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                        Text(sign.stop.label(lang))
                     } else {
-                        Text(lang.text(context))
+                        Text(lang.text(store.underground ? "Dans le tunnel" : source))
                     }
                 }
                 Spacer(minLength: 0)
-                if label != nil, trip.calls.indices.contains(index) {
-                    let call = trip.calls[index]
-                    Text(clock(index == 0 ? call.departure : call.arrival)).monospacedDigit()
-                }
+                if let sign { Text(clock(sign.at)).monospacedDigit() }
             }
         }
         .font(.headline).lineLimit(2).minimumScaleFactor(0.8)

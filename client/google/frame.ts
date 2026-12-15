@@ -10,6 +10,7 @@ import {
   type Start,
 } from './channel'
 import { transitBounds } from '../../shared/geo'
+import { placeList } from './placeSearch'
 
 const root = document.querySelector<HTMLElement>('#google')!
 type Report = (data: Update) => void
@@ -205,18 +206,11 @@ async function mapFrame(start: Camera, report: Report) {
   }
 }
 async function searchFrame(initial: string, report: Report) {
-  const { PlaceSearchElement, PlaceTextSearchRequestElement, PlaceAddressElement } =
-    (await google.maps.importLibrary('places')) as google.maps.PlacesLibrary
+  const places = (await google.maps.importLibrary('places')) as google.maps.PlacesLibrary
   let observer: ResizeObserver | undefined
   function lookup(query: string, id: number) {
     observer?.disconnect()
-    const list = new PlaceSearchElement({ selectable: true, orientation: 'VERTICAL' })
-    const request = new PlaceTextSearchRequestElement({
-      textQuery: query,
-      maxResultCount: 4,
-      locationRestriction: transitBounds,
-    })
-    list.append(request, new PlaceAddressElement())
+    const list = placeList(places, query)
     list.addEventListener('gmp-error', () => report({ type: 'results', id, height: 0 }))
     list.addEventListener('gmp-select', (e) => {
       const p = e.place.location
@@ -229,7 +223,7 @@ async function searchFrame(initial: string, report: Report) {
           type: 'results',
           id,
           height: list.places.length
-            ? Math.min(350, Math.max(108, Math.ceil(list.scrollHeight) + 4))
+            ? Math.min(350, Math.max(128, Math.ceil(list.scrollHeight) + 4))
             : 0,
         })
       size()

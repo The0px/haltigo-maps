@@ -389,6 +389,8 @@ internal data class LineRoute(val line: Line, val variants: List<Branch>, val al
     )
 }
 
+internal data class StopSign(val name: String, val caption: String, val at: Long)
+
 internal data class MapRun(
     val service: PublicService,
     val calls: List<Call>,
@@ -403,6 +405,31 @@ internal data class MapRun(
 ) {
     val key
         get() = service.id
+
+    // The clock belongs to the stop in the banner, even during a long
+    // intermediate dwell or while waiting for confirmation of departure.
+    fun stopSign(time: Long): StopSign? {
+        val d = display ?: return null
+        val i = d.index ?: return null
+        val call = calls.getOrNull(i) ?: return null
+        val label = d.stopLabel(time) ?: return null
+        val departure = i < calls.lastIndex && (i == 0 || d.stopped || d.pending || d.waiting)
+        val caption =
+            when {
+                d.pending || d.waiting -> d.label(time)
+                departure ->
+                    if (d.motion?.source in listOf("gps", "network"))
+                        tr("À l’arrêt") + " · " + tr("Départ")
+                    else tr("Départ estimé")
+                d.stopped -> label
+                else -> label + " · " + d.label(time)
+            }
+        return StopSign(
+            call.stop.pin,
+            caption,
+            if (departure) call.time.departure else call.time.arrival,
+        )
+    }
 
     fun inTunnel(time: Long): Boolean {
         val offset = display?.offset ?: return false
