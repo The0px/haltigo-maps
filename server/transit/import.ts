@@ -3,6 +3,7 @@ import { parse } from 'csv-parse/sync'
 import { mkdir, rename, unlink } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { privateDatabase } from '../storage'
+import { keepStibFavourites } from './stib'
 import { distance, normalize } from '../../shared/geo'
 import { isoDay, plusDay } from '../../shared/time'
 import { operatorColor, operators, type Operator, type Mode } from '../../shared/transit'
@@ -504,6 +505,7 @@ export async function buildFeed(
         'PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-8192; CREATE TABLE metadata(data TEXT); CREATE TABLE trips(p INTEGER,idx INTEGER,ref TEXT,number TEXT, PRIMARY KEY(p,idx)) WITHOUT ROWID; CREATE TABLE times(id INTEGER PRIMARY KEY,bytes BLOB); CREATE TABLE shapes(id TEXT PRIMARY KEY,points BLOB) WITHOUT ROWID',
       )
       await timetable(zip, data, db)
+      if (operator === 'stib') await keepStibFavourites(dest, data)
       db.run('INSERT INTO metadata VALUES(?)', [JSON.stringify(data)])
       await shapes(zip, db)
     } finally {

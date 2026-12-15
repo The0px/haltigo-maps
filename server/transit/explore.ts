@@ -1,6 +1,6 @@
 import type { Language } from '../../shared/i18n'
 import { distance, normalize } from '../../shared/geo'
-import { nowSeconds } from '../../shared/time'
+import { nowSeconds, today } from '../../shared/time'
 import {
   tileCenter,
   movingService,
@@ -212,7 +212,8 @@ export function timetable(
 export function lineView(route: Route, at: number, lang: Language): LineResult {
   const { agency } = route
   const days = agency.window(at, at + 86400 * 2)
-  const candidates = new Map<string, { run: Run; score: number }>()
+  const selectedDay = today(at)
+  const candidates = new Map<string, { run: Run; score: number; onDate: boolean }>()
   for (const p of route.patterns)
     for (const day of days) {
       for (let row = 0; row < p.data.length; row += p.width) {
@@ -222,12 +223,16 @@ export function lineView(route: Route, at: number, lang: Language): LineResult {
         if (last < at || dep(run, 0) > at + 2 * 86400) continue
         const destination = head(p, lang)
         const score = p.nodes.length * 150 - Math.abs(dep(run, 0) - at)
-        if ((candidates.get(destination)?.score ?? -Infinity) < score)
-          candidates.set(destination, { run, score })
+        // A shorter, diverted STIB service can be the last one today.
+        // Tomorrow's longer route is only a fallback for that destination.
+        const onDate = agency.id === 'stib' && day.date <= selectedDay
+        const prior = candidates.get(destination)
+        if (!prior || (onDate !== prior.onDate ? onDate : score > prior.score))
+          candidates.set(destination, { run, score, onDate })
       }
     }
   const variants = [...candidates.values()]
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => Number(b.onDate) - Number(a.onDate) || b.score - a.score)
     .slice(0, 6)
     .map(({ run }) => {
       const { ref, destination, day } = info(run, lang)

@@ -63,7 +63,11 @@ function text(t: NonNullable<Entity['alert']>['headerText']): Names {
     de: translated(t, 'de'),
   }
 }
-const point = (key: string) => key.replace(/[a-z]$/i, '').padStart(4, '0')
+// Permanent bay letters can be missing from the live feed. A temporary
+// Z stop has a different location and cannot inherit the original's times.
+function point(key: string) {
+  return key.replace(/[a-z]$/i, '').padStart(4, '0') + (/z$/i.test(key) ? 'Z' : '')
+}
 function key(p: Pattern, i: number) {
   return p.route.line.name + '/' + point(p.agency.book.platforms[p.stops[i]].id)
 }

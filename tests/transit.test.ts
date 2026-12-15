@@ -150,6 +150,118 @@ afterAll(() => {
 })
 
 describe('Horaires belges', () => {
+  test('STIB v3 · 14 jours, identifiants renouvelés, déviation et quai provisoire', async () => {
+    const dest = join(root, 'stib-changes.sqlite')
+    const data = archive('stib')
+    data.routes += '\nbus,3,18,Test 18,447788'
+    data.stops =
+      'stop_id,stop_name,stop_lon,stop_lat,parent_station,platform_code\n' +
+      '0012,Gare du Midi,4.337,50.8355,A,\n1040F,Porte de Hal,4.343,50.833,B,\n0014,Arts-Loi,4.369,50.845,C,'
+    data.stop_times = data.stop_times.replace('0013', '1040F')
+    await buildFeed('stib', stream(data), now, dest)
+    const days = Array.from({ length: 14 }, (_, i) => '202701' + (18 + i))
+    const ref = (date: string) => '133342845335284001' + date
+    const temporary: [number, number] = [4.344, 50.8336]
+    // A real export can reuse a station identifier for a different station.
+    data.stops =
+      data.stops.replace(',A,', ',X,').replace(',C,', ',A,').replace(',B,', ',C,') +
+      '\n1040Z,Porte de Hal,4.344,50.8336,C,'
+    data.routes = data.routes.replace('metro,1', 'changed,1').replace('bus,3', 'metro,3')
+    delete data.calendar
+    data.calendar_dates = [
+      'service_id,date,exception_type',
+      ...days.map((d) => 'work' + d + ',' + d + ',1'),
+    ].join('\n')
+    data.trips = [
+      data.trips.split('\n')[0],
+      ...days.map(
+        (d, i) =>
+          'changed,work' + d + ',' + ref(d) + ',Arts-Loi,' + (i === 0 ? 'detour' : 'shape') + ',',
+      ),
+    ].join('\n')
+    data.stop_times = [
+      data.stop_times.split('\n')[0],
+      ...days.map((d, i) =>
+        calls.stib.replaceAll('first', ref(d)).replace('0013', i === 0 ? '1040Z' : '1040F'),
+      ),
+    ].join('\n')
+    data.shapes +=
+      '\ndetour,50.8355,4.337,1\ndetour,50.8336,4.344,2\ndetour,50.834,4.352,3\ndetour,50.845,4.369,4'
+    data.feed_info = 'feed_version\n3_20270118_060000'
+    const summary = await buildFeed('stib', stream(data), now + 86400, dest)
+    expect(summary).toMatchObject({ trips: 14, first: '2027-01-18', last: '2027-01-31' })
+    const next = new Schedule('stib', dest)
+    try {
+      const t = localTime('2027-01-18', '09:19')
+      const run = next.find(ref(days[0]), '2027-01-18')!
+      expect(next.find(ref(days[0]), '2027-01-19')).toBeUndefined()
+      expect(next.day('2027-02-01')).toBeUndefined()
+      const v = viewTrip(run, 'fr', t)
+      expect(v.calls.map((c) => c.stop.id)).toEqual(['stib:A', 'stib:B', 'stib:C'])
+      expect(v.line.id).toBe('stib:metro')
+      expect(next.byRoute.get('changed')?.line.id).toBe(v.line.id)
+      expect(next.byRoute.get('metro')?.line.id).not.toBe(v.line.id)
+      expect(v.calls[1].stop.coord).toEqual(temporary)
+      const dayView = lineView(run.pattern.route, t, 'fr').variants[0]
+      expect(dayView.ref).toBe(ref(days[0]))
+      expect(dayView.path).toContainEqual([4.352, 50.834])
+      expect(dayView.stops[1].coord).toEqual(temporary)
+      const regular = next.find(ref(days[1]), '2027-01-19')!
+      expect(viewTrip(regular, 'fr', t).calls[1].stop.coord).toEqual([4.343, 50.833])
+      const live = new RealtimeFeed(next, undefined, () => t)
+      const times = (pointid: string, delta: number) => ({
+        lineid: '6',
+        pointid,
+        passingtimes: JSON.stringify([
+          { expectedArrivalTime: new Date((t + delta) * 1000).toISOString() },
+        ]),
+      })
+      live.stib('updates', { results: [times('1040', 60), times('1040Z', 180)] }, t)
+      expect(viewTrip(run, 'fr', t).calls[1].arrival).toBe(t + 180)
+    } finally {
+      next.close()
+    }
+  })
+  test('STIB · une nouvelle version répare un ancien index illisible', async () => {
+    const dest = join(root, 'stib-damaged.sqlite')
+    await Bun.write(dest, 'index incomplet')
+    const result = await buildFeed('stib', stream(archive('stib')), now, dest)
+    expect(result.trips).toBe(1)
+    const fresh = new Schedule('stib', dest)
+    try {
+      expect(fresh.find('first', day)?.pattern.nodes[0].stop.name).toBe('Gare du Midi')
+    } finally {
+      fresh.close()
+    }
+  })
+  test('STIB · la dernière course déviée garde son trajet à l’approche de minuit', async () => {
+    const dest = join(root, 'stib-midnight.sqlite')
+    const data = archive('stib')
+    delete data.calendar
+    data.calendar_dates = 'service_id,date,exception_type\nworks,20270118,1\nregular,20270119,1'
+    data.trips =
+      data.trips.split('\n')[0] + '\nmetro,works,detour,Arts-Loi,,\nmetro,regular,normal,Arts-Loi,shape,'
+    data.stop_times = [
+      data.stop_times.split('\n')[0],
+      'detour,1,0012,23:59:00',
+      'detour,2,0014,24:09:00',
+      'normal,1,0012,00:01:00',
+      'normal,2,0013,00:04:00',
+      'normal,3,0014,00:11:00',
+    ].join('\n')
+    await buildFeed('stib', stream(data), now, dest)
+    const next = new Schedule('stib', dest)
+    try {
+      const line = next.byRoute.get('metro')!
+      const before = lineView(line, localTime('2027-01-18', '23:58'), 'fr').variants[0]
+      expect(before.ref).toBe('detour')
+      expect(before.stops.map((s) => s.name)).toEqual(['Gare du Midi', 'Arts-Loi'])
+      const after = lineView(line, localTime('2027-01-19', '00:02'), 'fr').variants[0]
+      expect(after.ref).toBe('normal')
+    } finally {
+      next.close()
+    }
+  })
   test('le plan récupère une zone publique puis uniquement un arrêt du réseau choisi', () => {
     const tile = stopTile([4.3367, 50.8355])
     expect(tile).toEqual(stopTile([4.343, 50.838]))

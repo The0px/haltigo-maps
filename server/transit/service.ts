@@ -69,7 +69,11 @@ export class NationalService {
     const agencies = networksFor(query, now)
     if (this.pending.size >= 24) throw unavailable()
     if (agencies.includes('tec')) {
-      await Promise.race([this.live(query.action === 'area').catch(() => {}), Bun.sleep(1850)])
+      const map = query.action === 'area'
+      // The first TEC map has no previous observations to draw while the
+      // national position feed downloads. Do not retry or charge a second call.
+      const waitMs = map && !this.snapshots.has('positions') ? 3200 : 1850
+      await Promise.race([this.live(map).catch(() => {}), Bun.sleep(waitMs)])
       for (const [channel, bytes] of this.snapshots) {
         if (this.sent.has(bytes)) continue
         this.send({ kind: 'tec', channel, bytes })
