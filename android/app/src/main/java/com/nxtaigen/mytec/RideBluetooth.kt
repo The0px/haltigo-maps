@@ -54,8 +54,11 @@ internal class RideBluetooth(
     private var closed = false
     private var signing: RideTag? = null
     private var reading: RideTag? = null
+    var receipt = RadioReceipt()
+        private set
+
     val enabled
-        get() = !closed && scanner != null
+        get() = !closed && (scanner != null || gatt?.ready == true)
 
     fun count(at: Long) = nearby.count(at)
 
@@ -68,6 +71,7 @@ internal class RideBluetooth(
         nextSend = 0
         nextPacket = 0
         packet = null
+        receipt = RadioReceipt()
         signing = RideTag(key)
         reading = RideTag(key)
         recent.clear()
@@ -103,14 +107,23 @@ internal class RideBluetooth(
         recent.entries.removeAll { at - it.value > 16 }
         if (id in recent || recent.size >= 96) return
         recent[id] = at
+        val off = context.getSystemService(PowerManager::class.java)?.isInteractive == false
         val around = expected
         busy = true
         decoder.execute {
             val match = runCatching { matcher.match(bytes, around, at) }.getOrNull()
             handler.post {
                 busy = false
-                if (enabled && reading === matcher && match != null && nearby.record(bytes, now()))
+                if (
+                    enabled &&
+                        reading === matcher &&
+                        match != null &&
+                        now() - at in 0L..16L &&
+                        nearby.record(bytes, at)
+                ) {
+                    receipt = receipt.record(match, at, off)
                     match.sample?.let(receive)
+                }
             }
         }
     }
@@ -124,6 +137,7 @@ internal class RideBluetooth(
             close()
             return
         }
+        receipt = receipt.recent(at)
         expected = step
         val time = SystemClock.elapsedRealtime()
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
@@ -248,6 +262,7 @@ internal class RideBluetooth(
         nextScan = 0L
         legacyOnly = false
         failures = 0
+        receipt = RadioReceipt()
         nearby.clear()
         recent.clear()
     }

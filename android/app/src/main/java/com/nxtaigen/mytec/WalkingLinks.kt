@@ -3,7 +3,13 @@ package com.nxtaigen.mytec
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class FootLink(val index: Int, val start: Place, val end: Place, val next: Leg?)
+internal data class FootLink(
+    val index: Int,
+    val start: Place,
+    val end: Place,
+    val next: Leg?,
+    val measured: Boolean,
+)
 
 // Walk on a leg means the access or transfer. Walk on a journey means the
 // last leg only. Never route back from the platform to the same station pin.
@@ -14,7 +20,15 @@ internal fun Journey.link(index: Int, from: Place?, to: Place?): FootLink? {
     val start = legs.getOrNull(index - 1)?.to?.stop ?: from ?: return null
     val end = next?.from?.stop ?: to ?: return null
     if (start.id == end.id || start.point.distance(end.point) < 15) return null
-    return FootLink(index, start, end, next)
+    val exit = access?.takeIf { next == null }?.let { start.copy(point = it) } ?: start
+    val entry = next?.access?.let { end.copy(point = it) } ?: end
+    return FootLink(
+        index,
+        exit,
+        entry,
+        next,
+        if (next == null) access != null else next.access != null,
+    )
 }
 
 internal val Journey.walkingSeconds
@@ -22,7 +36,7 @@ internal val Journey.walkingSeconds
 internal val Journey.walkingMetres
     get() = metres + legs.sumOf { it.metres }
 internal val Journey.leaveAt
-    get() = paths[0]?.let { legs.first().from.time.departure - it.foot.duration } ?: departure
+    get() = paths[0]?.let { departure + legs.first().walk - it.foot.duration } ?: departure
 internal val Journey.arriveAt
     get() = paths[legs.size]?.let { legs.last().to.time.arrival + it.foot.duration } ?: arrival
 

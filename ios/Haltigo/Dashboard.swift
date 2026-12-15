@@ -5,7 +5,7 @@ enum Page: Equatable {
     case home, planner, search, filters, favorites, board, line, journeys, itinerary, vehicle, walking, ride, alerts, settings
 }
 enum Selection { case departure, arrival, timetable, line }
-enum Focus { case free, rider, vehicle, driver, pedestrian }
+enum Focus { case free, rider, vehicle, pedestrian }
 enum Viewport {
     case point(Geo, Float)
     case fit([Geo])
@@ -382,7 +382,7 @@ final class Dashboard {
     }
 
     func show(_ next: Page, _ detent: Level = .middle) {
-        if page == .filters { pendingMetro = nil; metroFailed = false }
+        if showsLineChoices { pendingMetro = nil; metroFailed = false }
         if next != .home { stopLocating() }
         contentTask?.cancel()
         searchTask?.cancel()
@@ -428,7 +428,7 @@ final class Dashboard {
     }
     func back() {
         if active && (page == .ride || page == .walking) { level = .small; return }
-        if page == .filters { pendingMetro = nil; metroFailed = false }
+        if showsLineChoices { pendingMetro = nil; metroFailed = false }
         let to = history.popLast() ?? .home
         if page == .vehicle {
             tripTask?.cancel()

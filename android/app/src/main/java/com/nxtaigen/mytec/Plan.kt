@@ -3,7 +3,12 @@ package com.nxtaigen.mytec
 import java.time.LocalDate
 import org.json.JSONObject
 
-data class Cue(val offset: Double, private val fallback: String, private val labels: Map<String, String> = emptyMap()) {
+data class Cue(
+    val offset: Double,
+    private val fallback: String,
+    private val labels: Map<String, String> = emptyMap(),
+    val direction: String? = null,
+) {
     val text: String get() = labels[AppLanguages.phrases.language] ?: fallback
 }
 data class Foot(val path: Path, val duration: Int, val cues: List<Cue>) {
@@ -62,7 +67,7 @@ data class Plan(
                 }.orEmpty()
                 val d = it.getDouble("at")
                 require(d in 0.0..path.total + 4)
-                Cue(d, text, labels)
+                Cue(d, text, labels, it.optString("direction").take(22))
             }
             return Foot(path, duration, steps.sortedBy { it.offset })
         }

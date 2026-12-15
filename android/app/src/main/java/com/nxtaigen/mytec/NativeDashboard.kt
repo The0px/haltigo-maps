@@ -46,7 +46,6 @@ internal enum class Follow {
     USER,
     HEADING,
     VEHICLE,
-    DRIVER,
     GUIDE,
 }
 
@@ -84,13 +83,22 @@ internal data class AppStatus(
     )
 }
 
-internal data class Helpers(val network: Boolean, val radio: Boolean, val count: Int?) {
+internal data class Helpers(
+    val network: Boolean,
+    val radio: Boolean,
+    val count: Int?,
+    val receipt: RadioReceipt?,
+    val ready: Boolean,
+) {
     constructor(
         v: JSONObject,
+        receipt: RadioReceipt?,
     ) : this(
         v.optBoolean("connected"),
         v.optBoolean("radio"),
         v.optInt("nearby", -1).takeIf { it >= 0 },
+        receipt,
+        v.optBoolean("ready"),
     )
 }
 
@@ -521,7 +529,10 @@ internal class NativeDashboard(val activity: MainActivity) {
         val completed = plan?.transit?.takeIf { stopped && frame?.stage == Stage.DONE }
         plan = TripSession.plan
         frame = TripSession.frame
-        helpers = TripSession.active?.sharingState?.let(::Helpers)
+        helpers =
+            TripSession.active?.let { active ->
+                active.sharingState?.let { Helpers(it, active.receipt) }
+            }
         if (starting) showCurrent()
         shareOnBoarding()
         if (stopped) {
@@ -643,10 +654,6 @@ internal class NativeDashboard(val activity: MainActivity) {
             sheet = Sheet.PARTIAL
             return
         }
-        if (follow == Follow.DRIVER) {
-            followVehicle(false)
-            return
-        }
         cancelAction()
         unfollow()
         val previousPage = previous.removeLastOrNull()
@@ -655,7 +662,7 @@ internal class NativeDashboard(val activity: MainActivity) {
         canClose = previous.size > 1
         when (page) {
             Page.VEHICLE -> {
-                if (run == null && selected != null) refreshRun() else followVehicle(false)
+                if (run == null && selected != null) refreshRun() else followVehicle()
             }
             Page.BOARD -> {
                 selectedStop?.let { focus(it.point, 17.6f) }
@@ -789,8 +796,11 @@ internal class NativeDashboard(val activity: MainActivity) {
         }
     }
 
+    private val showsLineChoices: Boolean
+        get() = page == Page.FILTERS || page == Page.PLANNER || page == Page.HOME
+
     fun pickMetro(name: String) {
-        if (page != Page.FILTERS || name !in charleroiLines) return
+        if (!showsLineChoices || name !in charleroiLines) return
         if (filter.line?.name == name && pendingMetro == null) {
             chooseFilter(filter.copy(line = null))
             return
@@ -803,7 +813,7 @@ internal class NativeDashboard(val activity: MainActivity) {
 
     private fun resolveMetro(finished: Boolean) {
         val name = pendingMetro ?: return
-        if (page != Page.FILTERS) return
+        if (!showsLineChoices) return
         val line = metroLines[name]
         if (line != null) chooseFilter(filter.line(line))
         else if (finished) {
@@ -899,7 +909,12 @@ internal class NativeDashboard(val activity: MainActivity) {
         val filter = if (selection == Pick.LINE) filter.copy(line = null) else MapFilter()
         val q =
             transitQuery("search", filter).put("query", input).put("near", center.coarse().json())
-        val geocode = selection in listOf(Pick.FROM, Pick.TO) && input.length >= 3
+        val endpoint = selection == Pick.FROM || selection == Pick.TO
+        if (endpoint) {
+            q.put("stopsOnly", true)
+            this.filter.line?.let { q.put("preferredLine", it.id) }
+        }
+        val geocode = endpoint && input.length >= 3
         request(tr("Recherche indisponible")) {
             delay(340)
             coroutineScope {
@@ -1062,6 +1077,7 @@ internal class NativeDashboard(val activity: MainActivity) {
             back()
             if (selection == Pick.LINE) {
                 chooseFilter(filter.line(value))
+                if (page == Page.HOME) sheet = Sheet.FULL
                 return
             }
         }
@@ -1083,6 +1099,7 @@ internal class NativeDashboard(val activity: MainActivity) {
     }
 
     fun planRoutes() {
+        if (pendingMetro != null) return
         val start = origin
         val end = to
         if (start == null || end == null) {
@@ -1131,7 +1148,7 @@ internal class NativeDashboard(val activity: MainActivity) {
                                     link.start.point,
                                     link.end,
                                     pace,
-                                    reserveWalk(),
+                                    !link.measured && reserveWalk(),
                                     link.next,
                                 )
                         currentCoroutineContext().ensureActive()
@@ -1153,13 +1170,16 @@ internal class NativeDashboard(val activity: MainActivity) {
         val link = journey.link(routeIndex, origin, to)
         val leg = journey.legs.getOrNull(routeIndex)
         when {
-            link != null -> openWalk(link.start, link.end, link.next)
+            link != null -> openWalk(link)
             leg != null -> openRun(leg.service.id, leg.start, leg)
             else -> home()
         }
     }
 
-    fun openWalk(start: Place? = origin, end: Place? = to, next: Leg? = null) {
+    fun openWalk(link: FootLink? = null) {
+        val start = link?.start ?: origin
+        val end = link?.end ?: to
+        val next = link?.next
         if (start == null || end == null) {
             problem =
                 if (useGPS && start == null) tr("Recherche du signal GPS…")
@@ -1170,7 +1190,13 @@ internal class NativeDashboard(val activity: MainActivity) {
             val known = route?.takeIf { page == Page.ROUTE }?.path(start, end)
             val path =
                 known?.copy(destination = end, next = next)
-                    ?: walking(start.point, end, pace, reserveWalk(), next)
+                    ?: walking(
+                        start.point,
+                        end,
+                        pace,
+                        link?.measured != true && reserveWalk(),
+                        next,
+                    )
             pedestrian = path
             show(Page.WALK, Sheet.PARTIAL)
             fit(path.foot.path.points)
@@ -1202,7 +1228,7 @@ internal class NativeDashboard(val activity: MainActivity) {
                     ?: result.calls
                         .indexOfLast { it.time.alight && !it.time.cancelled }
                         .coerceAtLeast(boarding + 1)
-            if (result.display?.motion != null) followVehicle(false)
+            if (result.display?.motion != null) followVehicle()
             else if (start != null && start in result.calls.indices)
                 focus(result.calls[start].stop.point, 17.8f)
             else fit(result.path.points)
@@ -1238,22 +1264,16 @@ internal class NativeDashboard(val activity: MainActivity) {
         }
     }
 
-    fun followVehicle(driver: Boolean) {
+    fun followVehicle(compact: Boolean = false) {
         val trip = run ?: return
         val current = trip.display?.motion?.pose(System.currentTimeMillis() / 1000.0)
         if (current == null) {
             fit(trip.path.points)
             return
         }
-        follow = if (driver) Follow.DRIVER else Follow.VEHICLE
-        target =
-            ViewTarget(
-                current.point,
-                if (driver) 19.5f else 17.8f,
-                bearing = if (driver) current.heading()?.toFloat() ?: 0f else 0f,
-                tilt = if (driver) 68f else if (tilt) 46f else 0f,
-            )
-        sheet = if (driver) Sheet.COMPACT else Sheet.PARTIAL
+        follow = Follow.VEHICLE
+        target = ViewTarget(current.point, 17.8f, tilt = if (tilt) 46f else 0f)
+        if (compact) sheet = Sheet.COMPACT
     }
 
     fun showCurrent() {

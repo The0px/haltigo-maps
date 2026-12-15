@@ -5,6 +5,7 @@ import { Belgium, Schedule } from './network'
 import { RealtimeFeed, type Channel } from './realtime'
 import { publicStops, area, lineView, searchNetwork, timetable, viewTrip, tripProgress } from './explore'
 import { connections } from './router'
+import { localFootGraph, type FootGraph } from '../foot'
 import { feedPath } from './schema'
 import { nativeArea, nativeDisplay } from './mobile'
 import { clearGeometry } from './geometry'
@@ -35,7 +36,7 @@ function open(id: Operator) {
   clearGeometry()
   previous?.close()
 }
-function answer(q: TransitQuery) {
+function answer(q: TransitQuery, graph?: FootGraph) {
   const now = nowSeconds()
   switch (q.action) {
     case 'sources':
@@ -69,7 +70,7 @@ function answer(q: TransitQuery) {
       return q.native ? nativeArea(local) : local
     }
     case 'plan':
-      return connections(net, q, q.language, now)
+      return connections(net, q, q.language, now, graph)
   }
 }
 self.onmessage = async ({ data }: MessageEvent<Task>) => {
@@ -98,7 +99,14 @@ self.onmessage = async ({ data }: MessageEvent<Task>) => {
     if (refresh.length)
       await Promise.race([Promise.all(refresh), Bun.sleep(query.action === 'area' ? 450 : 2350)])
     if (Date.now() > until) throw Error('Expired')
-    const value = answer(query)
+    const graph =
+      query.action === 'plan' &&
+      (query.line?.startsWith('tec:') ||
+        (query.mode === 'metro' && (!query.operator || query.operator === 'tec')))
+        ? await localFootGraph()
+        : undefined
+    if (Date.now() > until) throw Error('Expired')
+    const value = answer(query, graph)
     self.postMessage({ id, value })
   } catch {
     self.postMessage({ id, error: true })

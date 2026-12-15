@@ -335,7 +335,6 @@ function details(train: Train, drawing: Drawing) {
       back: action,
       board: action,
       chooseRide: action,
-      cabin: action,
       testVoice: action,
       focus: action,
     }),

@@ -107,6 +107,10 @@ export function searchNetwork(
       }
     }
     if (score < 0) continue
+    // A selected line breaks ties between namesakes. Other stops remain
+    // valid endpoints for the walks at either end of a journey.
+    if (input.preferredLine && !query && score >= 76 && serves(n, { line: input.preferredLine }))
+      score += 32
     score += Math.min(16, Math.log2(1 + n.services.length) * 1.3)
     if (n.stop.modes.includes('train')) score += 7
     if (n.stop.modes.includes('metro')) score += 3

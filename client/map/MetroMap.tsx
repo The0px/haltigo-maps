@@ -22,7 +22,6 @@ import {
 } from 'lucide-react'
 import type { Map as GlMap, MapMouseEvent } from 'maplibre-gl'
 import './map.css'
-import { CabDialog } from '../cab/CabDialog'
 import { TransitLayer, type TransitDisplay } from '../transit/TransitLayer'
 import { RiderMarker } from './RiderMarker'
 import type { Fix } from '../../shared/tracking'
@@ -159,7 +158,7 @@ export function MetroMap(props: Props) {
     highlights = empty,
   } = props
   const regional = props.transit !== undefined
-  const tunnel = regional ? (props.transit?.cabin ? undefined : props.transit?.tunnel) : props.tunnel
+  const tunnel = regional ? props.transit?.tunnel : props.tunnel
   const beneath = !!tunnel
   const title = regional
     ? tr('Carte des transports en Belgique')
@@ -918,14 +917,7 @@ export function MetroMap(props: Props) {
       {map && props.rider && !visit && !props.pinMode && (
         <RiderMarker map={map} fix={props.rider} reduced={settings.reduceMotion} />
       )}
-      {props.transit?.cabin && (
-        <CabDialog
-          session={props.transit.cabin}
-          map={local?.style ? undefined : map}
-          settings={settings}
-        />
-      )}
-      {map && props.transit && !props.transit.cabin && (
+      {map && props.transit && (
         <TransitLayer
           map={map}
           view={props.transit}

@@ -15,6 +15,7 @@
 		1A3F8CAED2D808C842572715 /* HaltigoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1794772B59AD5F5155A414BD /* HaltigoTests.swift */; };
 		214AC0896AE4C63D8ECD5803 /* fleet.json in Resources */ = {isa = PBXBuildFile; fileRef = E339749CE9AD06AA142EC628 /* fleet.json */; };
 		27188ACEBB2949078126920C /* SettingsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F493C936896BCBA40BE11B /* SettingsPanel.swift */; };
+		28886E7ED7BC6EC81ADC5748 /* RouteComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B1D43514404052A09F4099 /* RouteComposer.swift */; };
 		30DF58F175CAFCC9922F3FD8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */; };
 		3C25B92EBA7FC004D50E5798 /* LiveGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD541C7454F4C6E85C3C1CAF /* LiveGuide.swift */; };
 		4E1694AF9FC787C3D169BEB5 /* Fleet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7425C66DB1F261C3213F776A /* Fleet.swift */; };
@@ -91,6 +92,7 @@
 /* Begin PBXFileReference section */
 		065C1A619A796AF10D69FA20 /* JourneyLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyLive.swift; sourceTree = "<group>"; };
 		0782A04C6BB80278D79D547A /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		08B1D43514404052A09F4099 /* RouteComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteComposer.swift; sourceTree = "<group>"; };
 		153DFA3316AA64638A7D06D3 /* Dashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dashboard.swift; sourceTree = "<group>"; };
 		1794772B59AD5F5155A414BD /* HaltigoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaltigoTests.swift; sourceTree = "<group>"; };
 		1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -189,6 +191,7 @@
 				1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */,
 				2FEC2701ADDF574D5EB519F0 /* RideProgress.swift */,
 				3EA3FE133B8A7A26DC70E8F3 /* RideRadio.swift */,
+				08B1D43514404052A09F4099 /* RouteComposer.swift */,
 				D9F493C936896BCBA40BE11B /* SettingsPanel.swift */,
 				248DF39DB19E4E702FDE7099 /* Transit.swift */,
 				C9C285F8FE1C3A14EDDBEF16 /* TransitDock.swift */,
@@ -447,6 +450,7 @@
 				0044DE53F2608A52F2973BB5 /* Planner.swift in Sources */,
 				E4E376043AD75B6C20BED8EC /* RideProgress.swift in Sources */,
 				530DE3CE144C6F6DF0D95096 /* RideRadio.swift in Sources */,
+				28886E7ED7BC6EC81ADC5748 /* RouteComposer.swift in Sources */,
 				27188ACEBB2949078126920C /* SettingsPanel.swift in Sources */,
 				FCC2A30143A9CDC4385E5EFA /* Transit.swift in Sources */,
 				C86F41F5979B8AB46DE2C153 /* TransitDock.swift in Sources */,

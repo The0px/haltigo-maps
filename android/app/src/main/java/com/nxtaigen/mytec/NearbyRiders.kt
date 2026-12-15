@@ -2,6 +2,24 @@ package com.nxtaigen.mytec
 
 import java.security.SecureRandom
 
+// A timestamp is evidence of a matching Bluetooth frame, not of a GPS fix.
+// A foreground packet must not erase the last screen-off receipt.
+internal data class RadioReceipt(val received: Long? = null, val screenOff: Long? = null) {
+    fun record(match: RadioReading?, at: Long, off: Boolean): RadioReceipt =
+        if (match == null) this
+        else
+            RadioReceipt(
+                maxOf(received ?: at, at),
+                if (off) maxOf(screenOff ?: at, at) else screenOff,
+            )
+
+    fun recent(at: Long) =
+        RadioReceipt(
+            received?.takeIf { at - it in 0..300L },
+            screenOff?.takeIf { at - it in 0..300L },
+        )
+}
+
 // Approximate number of nearby volunteers. Only read an app-specific BLE
 // payload. Never ask for a Bluetooth name, MAC address or a list of devices.
 // The short-lived random value is deliberately not the HTTPS member ID.

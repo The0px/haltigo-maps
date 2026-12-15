@@ -25,6 +25,21 @@ export const riderGuide = {
   ],
   notes: [
     {
+      id: 'planner-on-the-map',
+      title: 'Ton trajet dès l’accueil',
+      android: [
+        'Tu peux vérifier si un message est arrivé par Bluetooth pendant que l’écran était éteint.',
+      ],
+      ios: [
+        'Tu peux vérifier si un message Bluetooth est arrivé pendant que l’app était en arrière-plan.',
+      ],
+      lines: [
+        'Ouvre le panneau de la carte pour choisir ton départ, ton arrivée, l’heure et ta ligne au même endroit.',
+        'Tu peux rejoindre ta ligne à pied même si un autre arrêt est plus proche. Suis les pointillés bleus jusqu’à l’entrée.',
+        'La carte suit mieux tes mouvements quand tu tournes le téléphone.',
+      ],
+    },
+    {
       id: 'travel-dock',
       title: 'Du bout du doigt',
       android: [

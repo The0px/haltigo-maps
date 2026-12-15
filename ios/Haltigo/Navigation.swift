@@ -92,7 +92,7 @@ extension Dashboard {
     func goToNextLeg() {
         guard let item = itinerary else { return }
         if let link = item.link(itineraryIndex, origin: resolvedOrigin, destination: destination) {
-            previewWalk(from: link.from, to: link.to, then: link.next)
+            previewWalk(link)
         } else if item.legs.indices.contains(itineraryIndex) {
             let leg = item.legs[itineraryIndex]
             openTrip(leg.run, leg: leg)

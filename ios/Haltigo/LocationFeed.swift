@@ -51,6 +51,8 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     private(set) var heading: Double?
+    private var byCourse = false
+    private var lastHeadingTime = Date.distantPast
     private var lastStep = 0
     private var stepCount = 0
     private var visible = false
@@ -68,7 +70,7 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
         permission = manager.authorizationStatus
         precise = manager.accuracyAuthorization == .fullAccuracy
         manager.delegate = self
-        manager.headingFilter = 0.5
+        manager.headingFilter = 0.25
         manager.activityType = .otherNavigation
         manager.showsBackgroundLocationIndicator = true
     }
@@ -120,7 +122,13 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
         sync()
     }
 
+    func orient(_ direction: CLDeviceOrientation) {
+        guard direction != manager.headingOrientation else { return }
+        manager.headingOrientation = direction
+        heading = nil
+    }
     func direction(_ now: Int) -> Double? {
+        if !byCourse, let heading { return heading }
         if let reading, reading.valid(now, maximum: 30), Double(now) - reading.time < 4,
            reading.speed >= 1.15, (0...360).contains(reading.bearing) { return reading.bearing }
         return heading
@@ -151,6 +159,7 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
         } else {
             manager.stopUpdatingHeading()
             heading = nil
+            byCourse = false
         }
         let count = run && guiding && CMPedometer.isStepCountingAvailable()
         if count == moving { return }
@@ -188,6 +197,7 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
                               speed: p.speed, bearing: p.course)
             guard fix.displayable(at: now), fix.time >= (lastFix?.time ?? 0) else { continue }
             if let lastFix, fix.time == lastFix.time && lastFix.accuracy <= fix.accuracy { continue }
+            byCourse = travelCourse(wasDriving: byCourse, speed: fix.speed)
             lastFix = fix
             failed = false
             onNewFix?()
@@ -204,6 +214,8 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
     func locationManager(_ manager: CLLocationManager, didUpdateHeading next: CLHeading) {
         guard headingEnabled, visible, allowed, next.headingAccuracy >= 0, next.headingAccuracy < 40 else { return }
+        guard next.timestamp > lastHeadingTime, next.timestamp.timeIntervalSinceNow > -1 else { return }
+        lastHeadingTime = next.timestamp
         let angle = next.trueHeading >= 0 ? next.trueHeading : next.magneticHeading
         if angle.isFinite { heading = angle }
     }

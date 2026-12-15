@@ -2,7 +2,7 @@ import { tr } from '../../shared/i18n'
 import { bearing, clamp, turnAngle, type Track } from '../../shared/geo'
 import { stepText } from '../../shared/journey'
 import { meters } from '../../shared/time'
-import type { Coord, Line, Step, Walk } from '../../shared/types'
+import type { Coord, Line, Walk } from '../../shared/types'
 import { walkCourse, walkReading, type WalkCourse } from '../../shared/walking'
 import { location } from '../city/space'
 import { entryAt, shoppingDoor } from '../city/access'
@@ -160,13 +160,7 @@ export function streets(walk: Walk) {
   return { roads: pairs(walk.streets?.roads), paths: pairs(walk.streets?.paths) }
 }
 
-export function stepHeading(step?: Step) {
-  if (!step || step.type === 'arrive') return 'end'
-  if (step.type.includes('roundabout')) return 'roundabout'
-  if (step.modifier === 'uturn') return 'uturn'
-  if (step.type === 'new name') return 'straight'
-  return step.modifier ?? 'straight'
-}
+export { stepHeading } from '../../shared/walking'
 
 export function nextStep(course: WalkCourse, offset: number, backward = false) {
   const target = backward

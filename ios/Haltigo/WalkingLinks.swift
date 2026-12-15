@@ -1,5 +1,26 @@
 import Foundation
 
+extension Language {
+    func rideDay(_ time: Seconds, relativeTo now: Seconds) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = brusselsTime
+        let day = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(time)))
+        let today = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(now)))
+        if day == today { return text("Aujourd’hui") }
+        if day == calendar.date(byAdding: .day, value: 1, to: today) { return text("Demain") }
+        return day.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, timeZone: brusselsTime))
+    }
+    func walkDistance(_ metres: Double) -> String {
+        if metres < 1000 { return "\(Int(metres.rounded())) m" }
+        return String(format: "%.1f km", locale: locale, metres / 1000)
+    }
+    func arrivalMargin(_ seconds: Seconds) -> String {
+        if seconds < 0 { return "\((59 - seconds) / 60) min " + text("de retard") }
+        if seconds < 60 { return text("Aucune marge à l’arrivée") }
+        return "\(seconds / 60) min " + text("d’avance")
+    }
+}
+
 // Only request pavement geometry when the rider opens one itinerary.
 // The scheduled distance belongs to the link before each leg. The outer
 // walk field is just the final walk. A different platform coordinate
@@ -9,6 +30,7 @@ struct FootLink {
     let from: Place
     let to: Place
     let next: Leg?
+    let measured: Bool
 }
 
 extension Journey {
@@ -21,7 +43,13 @@ extension Journey {
         let start = i == 0 ? origin : legs[i-1].to.stop.point
         guard (leg?.walk ?? walk) > 0, let start, let end = leg?.from.stop.point ?? destination,
               start.id != end.id, start.coord.distance(end.coord) >= 15 else { return nil }
-        return FootLink(index: i, from: start, to: end, next: leg)
+        func street(_ place: Place, _ access: Geo?) -> Place {
+            guard let access else { return place }
+            return Place(name: place.name, detail: place.detail, coord: access, stop: place.stop)
+        }
+        return FootLink(index: i, from: street(start, leg == nil ? access : nil),
+                        to: street(end, leg?.access), next: leg,
+                        measured: leg == nil ? access != nil : leg?.access != nil)
     }
 
     func links(origin: Place?, destination: Place?) -> [FootLink] {
@@ -36,7 +64,7 @@ extension Journey {
 
     var leaveAt: Seconds {
         guard let leg = legs.first, let route = paths[0] else { return departure }
-        return leg.from.departure - route.duration
+        return departure + Int(leg.walk) - route.duration
     }
     var arriveAt: Seconds {
         guard let leg = legs.last, let route = paths[legs.count] else { return arrival }
@@ -82,7 +110,7 @@ extension Dashboard {
                     continue
                 }
                 do {
-                    let path = try await Network.walk(link.from.coord, link.to.coord, lang, pace: pace)
+                    let path = try await Network.walk(link.from.coord, link.to.coord, lang, pace: pace, measured: link.measured)
                     guard let self, !Task.isCancelled, self.itinerary?.id == trip.id, self.page == .itinerary else { return }
                     self.itinerary?.paths[link.index] = path
                     self.routeVersion += 1

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Check, ChevronDown, ChevronRight, Pencil, ScanEye } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, ChevronRight, Pencil, ListOrdered } from 'lucide-react'
 import { tr } from '../../shared/i18n'
 import { arrivalMinute, clock, dayLabel, duration, today } from '../../shared/time'
 import { JourneyTime, type TimeChoice } from './JourneyTime'
@@ -8,8 +8,8 @@ import './trip-options.css'
 export function LegDetails() {
   return (
     <span className="leg-details">
-      <ScanEye size={16} />
-      {tr('Arrêts et cabine')}
+      <ListOrdered size={16} />
+      {tr('Arrêts et horaires')}
       <ChevronRight size={15} />
     </span>
   )

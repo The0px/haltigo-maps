@@ -204,8 +204,9 @@ struct Journey: Decodable, Identifiable {
     let walk, metres: Double
     let legs: [Leg]
     let alerts: [Warning]?
+    var access: Geo? = nil
     // Detailed footpaths are resolved locally after opening this journey.
-    private enum CodingKeys: String, CodingKey { case departure, arrival, walk, metres, legs, alerts }
+    private enum CodingKeys: String, CodingKey { case departure, arrival, walk, metres, legs, alerts, access }
     var paths = [Int: Walk]()
     var id: String { "\(departure)|" + legs.map(\.id).joined(separator: ":") }
 }
@@ -219,6 +220,7 @@ struct Leg: Decodable, Identifiable, Service {
     let schematic: Bool
     let gaps: [[Int]]?
     let walk, metres: Double
+    var access: Geo? = nil
     var id: String { "\(run.id)|\(start)|\(end)" }
 }
 
@@ -345,6 +347,21 @@ struct Walk: Decodable {
         let at: Double
         let text: String
         let labels: [String: String]?
+        var direction: String? = nil
+
+        var symbol: String {
+            switch direction {
+            case "left", "sharp left": "arrow.turn.up.left"
+            case "right", "sharp right": "arrow.turn.up.right"
+            case "slight left": "arrow.up.left"
+            case "slight right": "arrow.up.right"
+            case "straight": "arrow.up"
+            case "roundabout": "arrow.counterclockwise"
+            case "uturn": "arrow.uturn.down"
+            case "end": "flag.checkered"
+            default: "figure.walk"
+            }
+        }
     }
     let path: [Geo]
     let cues: [Cue]

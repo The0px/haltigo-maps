@@ -42,7 +42,8 @@ struct TransitDock: View {
         GeometryReader { geo in
             let slot = geo.size.width / CGFloat(entries.count)
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.sunflower)
+                Capsule().fill(Color.sunflower.gradient)
+                    .overlay { Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.8) }
                     .frame(width: slot)
                     .scaleEffect(hovered == nil ? 1 : 1.04)
                     .offset(x: CGFloat(highlighted) * slot)
@@ -54,12 +55,20 @@ struct TransitDock: View {
                         let label = store.language.text(entry.title)
                         Button { store.openTab(entry.id) } label: {
                             VStack(spacing: 4) {
-                                Image(systemName: entry.icon)
-                                    .font(.system(size: 19, weight: .semibold))
+                                Image(systemName: selected ? entry.icon : entry.icon.replacingOccurrences(of: ".fill", with: ""))
+                                    .font(.system(size: 20, weight: selected ? .semibold : .medium))
+                                    .contentTransition(.symbolEffect(.replace))
                                     .frame(height: 22)
                                     .overlay(alignment: .topTrailing) {
                                         if entry.id == .filters && store.filter != Filter() {
-                                            Circle().fill(.red).frame(width: 7, height: 7).offset(x: 6, y: -1)
+                                            if let line = store.filter.line?.name, line.count <= 4 {
+                                                Text(line).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                                                    .padding(.horizontal, 4).frame(height: 15)
+                                                    .background(Color.nightInk, in: .capsule)
+                                                    .fixedSize().offset(x: 19, y: -4)
+                                            } else {
+                                                Circle().fill(.blue).frame(width: 7, height: 7).offset(x: 6, y: -1)
+                                            }
                                         }
                                     }
                                 Text(entry.caption(in: store.language))

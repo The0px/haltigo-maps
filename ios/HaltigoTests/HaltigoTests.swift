@@ -116,6 +116,12 @@ final class HaltigoTests: XCTestCase {
         XCTAssertEqual(journey.links(origin: from, destination: to).map(\.index), [0,2])
         XCTAssertEqual(journey.walkingSeconds, 105)
         XCTAssertEqual(journey.walkingMetres, 110)
+        XCTAssertEqual(journey.link(2, origin: from, destination: to)?.measured, false)
+        journey.access = a
+        XCTAssertEqual(journey.link(2, origin: from, destination: to)?.measured, true)
+        XCTAssertEqual(journey.link(2, origin: from, destination: to)?.from.coord, a)
+        XCTAssertEqual(journey.legs.last?.to.stop.coord, c)
+        journey.access = nil
         journey.paths = [0: Walk(path:[c,a],cues:[],duration:120,distance:110,source:nil),
                          1: Walk(path:[b,c],cues:[],duration:100,distance:100,source:nil),
                          2: Walk(path:[c,b],cues:[],duration:120,distance:110,source:nil)]
@@ -165,6 +171,15 @@ final class HaltigoTests: XCTestCase {
         XCTAssertNotNil(DirectionsBudget.limits)
     }
 
+    func testJourneyDetailsAtMidnight() {
+        let justBefore = 23 * 3600 - 20  // CET
+        XCTAssertEqual(Language.fr.rideDay(justBefore, relativeTo: justBefore), "Aujourd’hui")
+        XCTAssertEqual(Language.fr.rideDay(justBefore + 60, relativeTo: justBefore), "Demain")
+        XCTAssertEqual(Language.fr.arrivalMargin(305), "5 min d’avance")
+        XCTAssertEqual(Language.fr.arrivalMargin(-1), "1 min de retard")
+        XCTAssertEqual(Language.fr.walkDistance(399.2), "399 m")
+    }
+
     func testCoordinatesAndBrusselsTime() throws {
         let data = try JSONEncoder().encode(a)
         let pair = try JSONDecoder().decode([Double].self, from: data)
@@ -209,6 +224,25 @@ final class HaltigoTests: XCTestCase {
         let stale = try XCTUnwrap(ride.progress(source, now: 1260, fix: atPlatform, stepping: false, prior: observed, hint: nil))
         XCTAssertEqual(stale.source, .stale)
         XCTAssertNil(stale.sample)
+    }
+    func testRadioReceiptAfterUnlockRequiresThisTripAndExpires() throws {
+        let tag = try XCTUnwrap(RideTag(String(repeating: "fa", count: 32)))
+        let other = try XCTUnwrap(RideTag(String(repeating: "ba", count: 32)))
+        let off = 1_700_000_010
+        let packet = tag.packet(nil, at: off, radio: 0xbabcde)
+        var receipt = RadioReceipt()
+        receipt.record(other.match(packet, expected: 64, at: off), at: off, inBackground: true)
+        receipt.record(tag.match(packet, expected: 64, at: off+19), at: off+19, inBackground: true)
+        XCTAssertEqual(receipt, RadioReceipt())
+        receipt.record(tag.match(packet, expected: 64, at: off), at: off, inBackground: true)
+        let next = tag.packet(.init(step: 72, at: off+5), at: off+5, radio: 0xbabcde)
+        receipt.record(tag.match(next, expected: 64, at: off+5), at: off+5, inBackground: false)
+        XCTAssertEqual(receipt.background, off)
+        XCTAssertEqual(receipt.received, off+5)
+        receipt.expire(at: off+301)
+        XCTAssertNil(receipt.background)
+        receipt.expire(at: off+306)
+        XCTAssertEqual(receipt, RadioReceipt())
     }
     func testAndroidAndIosUseIdenticalRideAndRadioFrames() throws {
         let session = Assistance(RunID(ref: "demo-M2", day: "2026-12-15", agency: "tec"), count: 13)
@@ -323,6 +357,15 @@ final class HaltigoTests: XCTestCase {
         XCTAssertEqual(joints[3].y, 0, accuracy: 0.01)
         XCTAssertEqual(joints[6].y - joints[0].y, 76.5, accuracy: 0.1)
     }
+    func testWalkingManeuverDoesNotDependOnTranslatedText() throws {
+        let decoder = JSONDecoder()
+        let left = try decoder.decode(Walk.Cue.self, from: Data(#"{"at":15,"text":"Linksaf","direction":"left"}"#.utf8))
+        let right = Walk.Cue(at: 35, text: "Rechts abbiegen", labels: nil, direction: "right")
+        XCTAssertEqual(left.symbol, "arrow.turn.up.left")
+        XCTAssertEqual(right.symbol, "arrow.turn.up.right")
+        let older = try decoder.decode(Walk.Cue.self, from: Data(#"{"at":40,"text":"Traverse"}"#.utf8))
+        XCTAssertEqual(older.symbol, "figure.walk")
+    }
     func testBadLocationPausesWalking() {
         let route = Walk(path: [a,b], cues: [], duration: 200, distance: a.distance(b), source: nil)
         var guide = WalkProgress(route)
@@ -333,6 +376,30 @@ final class HaltigoTests: XCTestCase {
         guide.update(Reading(point: b, time: 1002, accuracy: 6, speed: 0, bearing: 0), now: 1002)
         XCTAssertTrue(guide.arrived)
     }
+    func testWalkingCompassIgnoresCourseNoiseAndDelayedCameraFrames() {
+        XCTAssertFalse(travelCourse(wasDriving: false, speed: 1.65))
+        XCTAssertFalse(travelCourse(wasDriving: false, speed: 2.5))
+        XCTAssertTrue(travelCourse(wasDriving: false, speed: 3.2))
+        XCTAssertTrue(travelCourse(wasDriving: true, speed: 2.5))
+        XCTAssertFalse(travelCourse(wasDriving: true, speed: 1.9))
+        for hz in [30, 60, 120] {
+            var motion = BearingMotion()
+            var before = 358.0, shown = 358.0
+            for i in 0...(2 * hz) {
+                let t = Double(i) / Double(hz)
+                let goal = (358 + min(t, 0.6) * 150).truncatingRemainder(dividingBy: 360)
+                let next = motion.sample(current: before, goal: goal, time: t, animate: true)
+                XCTAssertGreaterThanOrEqual(turn(shown, next), -0.001)
+                XCTAssertLessThanOrEqual(turn(shown, next), 520 / Double(hz) + 0.001)
+                before = shown
+                shown = next
+            }
+            XCTAssertEqual(turn(shown, 88), 0, accuracy: 0.15)
+            XCTAssertEqual(motion.sample(current: 320, goal: nil, time: 4, animate: true), 320)
+            XCTAssertEqual(motion.sample(current: 320, goal: 20, time: 5, animate: false), 20)
+        }
+    }
+
     func testRiderMotionDoesNotRestartOnRepeatedReportsOrPredictIndefinitely() throws {
         var rider = RiderMotion()
         let fix = Reading(point: a, time: 100, accuracy: 3, speed: 20, bearing: 90)

@@ -62,6 +62,8 @@ class NavigationService : Service() {
     private var radioType = false
     val sharingState get() = sharing?.state(now())
 
+    internal val receipt get() = sharing?.receipt
+
     private fun radioMode(enabled: Boolean): Boolean {
         if (enabled == radioType) return enabled
         if (Build.VERSION.SDK_INT >= 29) {

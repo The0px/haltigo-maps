@@ -14,9 +14,10 @@ export function crossings(journey: Connection, origin?: Coord, end?: Coord) {
     if (prev && seconds > 0 && distance(prev, to) >= 15) links.push({ index, from: prev, to })
   }
   journey.legs.forEach((leg, i) => {
-    add(i, leg.from.stop.coord, leg.walk)
+    add(i, leg.access ?? leg.from.stop.coord, leg.walk)
     prev = leg.to.stop.coord
   })
+  prev = journey.access ?? prev
   if (end) add(journey.legs.length, end, journey.walk)
   return links
 }
@@ -38,7 +39,7 @@ export function refineJourney(base: Connection, walks: Map<number, Walk>, margin
       ? {
           ...base,
           legs,
-          departure: legs[0].from.departure - legs[0].walk,
+          departure: base.departure + base.legs[0].walk - legs[0].walk,
           arrival: legs.at(-1)!.to.arrival + walk,
           walk,
           metres: final?.distance ?? base.metres,
@@ -65,12 +66,12 @@ export function useJourneyWalks(
   const [revision, notify] = useReducer((n: number) => n + 1, 0)
   const pool = useMemo(() => {
     const entries = new Map<string, Result>()
-    function get(from: Coord, to: Coord, retry = false) {
+    function get(from: Coord, to: Coord, measured: boolean, retry = false) {
       const id = key(from, to)
       const prior = entries.get(id)
       if (prior && (!retry || !prior.failed)) return prior.task
       const controller = new AbortController()
-      const task = route(from, to, controller.signal, pace)
+      const task = route(from, to, controller.signal, pace, measured)
       const result: Result = { controller, task }
       entries.set(id, result)
       task.then(
@@ -102,13 +103,27 @@ export function useJourneyWalks(
     () => (scope && base ? crossings(base, origin, end) : []),
     [scope, base, origin, end],
   )
+  const get = useMemo(
+    () =>
+      (from: Coord, to: Coord, retry = false) => {
+        const id = key(from, to)
+        const link = links.find((l) => key(l.from, l.to) === id)
+        const measured = !!(
+          base &&
+          link &&
+          (link.index === base.legs.length ? base.access : base.legs[link.index].access)
+        )
+        return pool.get(from, to, measured, retry)
+      },
+    [links, base, pool],
+  )
   useEffect(() => {
     if (!links.length) return
     const handle = setTimeout(() => {
-      for (const { from, to } of links) pool.get(from, to)
+      for (const { from, to } of links) get(from, to)
     }, 360)
     return () => clearTimeout(handle)
-  }, [links, pool])
+  }, [links, get])
   return useMemo(() => {
     const walks = new Map<number, Walk>()
     let failed = false
@@ -122,6 +137,6 @@ export function useJourneyWalks(
     const notice = mapped.length
       ? { ...mapped[0], warnings: [...new Set(mapped.flatMap((w) => w.warnings ?? []))] }
       : undefined
-    return { walks, failed, notice, get: pool.get, journey: result?.journey, atRisk: result?.atRisk }
-  }, [base, links, pool, margin, revision, google])
+    return { walks, failed, notice, get, journey: result?.journey, atRisk: result?.atRisk }
+  }, [base, links, pool, margin, revision, google, get])
 }

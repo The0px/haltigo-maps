@@ -171,7 +171,7 @@ export function QuickGuide() {
       MapPin,
       tr('Consulte les horaires'),
       tr(
-        'Choisis un arrêt dans « Horaires » ou sur la carte. Touche un véhicule pour voir ses arrêts et la vue en cabine.',
+        'Choisis un arrêt dans « Horaires » ou sur la carte. Touche un véhicule pour voir ses arrêts et ses horaires.',
       ),
     ],
     [

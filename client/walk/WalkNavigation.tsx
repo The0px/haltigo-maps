@@ -368,7 +368,7 @@ export function WalkNavigation({
                   : partial
                     ? tr('Décor partiel')
                     : tr('Reconstitution 3D')}{' '}
-                · <CityCredits cab={!map} />
+                · <CityCredits landscape={!map} />
               </>
             )}
           </div>

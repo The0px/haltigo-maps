@@ -7,6 +7,8 @@ extension Dashboard {
             && (filter.mode == nil || filter.mode == .metro)
     }
 
+    var showsLineChoices: Bool { page == .filters || page == .planner || page == .home }
+
     var mainTab: Page? {
         guard !active, page == .home || history == [.home] else { return nil }
         switch page {
@@ -59,7 +61,7 @@ extension Dashboard {
     }
 
     func pickMetro(_ name: String) {
-        guard page == .filters, offersMetroShortcuts, Self.charleroiLines.contains(name) else { return }
+        guard showsLineChoices, offersMetroShortcuts, Self.charleroiLines.contains(name) else { return }
         metroFailed = false
         if filter.line?.name == name && pendingMetro == nil {
             filter.line = nil
@@ -72,7 +74,7 @@ extension Dashboard {
     }
 
     func resolveMetro() {
-        guard let name = pendingMetro, page == .filters, offersMetroShortcuts else { return }
+        guard let name = pendingMetro, showsLineChoices, offersMetroShortcuts else { return }
         guard let line = metroLines[name] else {
             if metroTask == nil {
                 metroFailed = true

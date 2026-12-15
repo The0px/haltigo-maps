@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 @Composable
@@ -51,17 +50,17 @@ internal fun MapScreen(model: NativeDashboard) {
         val tab = model.mainTab?.takeIf { keyboard == 0.dp && available >= 195.dp }
         val textScale = density.fontScale.coerceIn(1f, 1.6f)
         val menuHeight = if (tab == null) 0.dp else 82.dp + 10.dp * (textScale - 1f)
-        val guiding = model.follow == Follow.DRIVER || open == Page.GUIDANCE
+        val guiding = open == Page.GUIDANCE
         val banner = if (open == Page.HOME || guiding) 70.dp else 0.dp
         val requested =
             if (wide || expanded) available
             else if (compact) {
-                105.dp + menuHeight + 66.dp * (textScale - 1f)
+                (if (open == Page.HOME) 154.dp else 105.dp) + menuHeight + 66.dp * (textScale - 1f)
             } else {
                 val partial =
-                    if (open == Page.HOME) 214.dp + menuHeight + 164.dp * (textScale - 1f)
+                    if (open == Page.HOME) 234.dp + menuHeight + 200.dp * (textScale - 1f)
                     else 350.dp
-                minOf(partial, available * (0.49f + 0.28f * (textScale - 1f)))
+                minOf(partial, available * (0.51f + 0.36f * (textScale - 1f)))
                     .coerceAtLeast(minOf(available, 110.dp + menuHeight))
             }
         val height = minOf(requested, available)
@@ -325,38 +324,35 @@ private fun rememberSheetScroll(model: NativeDashboard): NestedScrollConnection 
 @Composable
 private fun TopBar(model: NativeDashboard, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    Surface(
+        modifier = modifier.widthIn(max = 468.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceContainerLowest,
+        shadowElevation = 4.dp,
     ) {
-        Box(Modifier.weight(1f).padding(end = 14.dp)) {
-            Surface(
-                Modifier.widthIn(max = 212.dp),
-                color = colors.surfaceContainerLowest,
-                shape = CircleShape,
-                shadowElevation = 3.dp,
-            ) {
-                Brand(
-                    model.city.name,
-                    Modifier.padding(start = 9.dp, end = 16.dp, top = 7.dp, bottom = 7.dp),
-                )
-            }
-        }
-        Surface(
-            shape = CircleShape,
-            color = colors.surfaceContainerLowest,
-            shadowElevation = 3.dp,
+        Row(
+            Modifier.padding(start = 11.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Row(Modifier.padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    SymbolButton(R.drawable.ht_bell, tr("Perturbations")) {
-                        model.show(Page.ALERTS)
-                    }
-                    if (model.alerts.isNotEmpty())
-                        Badge(Modifier.align(Alignment.TopEnd).padding(end = 9.dp, top = 8.dp))
+            Brand(model.city.name, Modifier.weight(1f))
+            Box {
+                SymbolButton(R.drawable.ht_bell, tr("Perturbations")) {
+                    model.show(Page.ALERTS)
                 }
-                SymbolButton(R.drawable.ht_settings, tr("Paramètres")) { model.show(Page.SETTINGS) }
+                if (model.alerts.isNotEmpty())
+                    Badge(Modifier.align(Alignment.TopEnd).padding(end = 9.dp, top = 8.dp))
+            }
+            FilledTonalIconButton(
+                onClick = { model.show(Page.SETTINGS) },
+                shapes = IconButtonDefaults.shapes(),
+                colors =
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colors.surfaceContainerLow,
+                        contentColor = colors.onSurface,
+                    ),
+            ) {
+                Symbol(R.drawable.ht_settings, label = tr("Paramètres"))
             }
         }
     }
@@ -366,7 +362,7 @@ private fun TopBar(model: NativeDashboard, modifier: Modifier) {
 private fun MapDock(model: NativeDashboard, modifier: Modifier, tall: Boolean) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (tall) {
-            if (model.follow != Follow.DRIVER && model.follow != Follow.GUIDE)
+            if (model.follow != Follow.GUIDE)
                 CircleControl {
                     val along = model.follow == Follow.HEADING
                     FilledIconToggleButton(
@@ -391,27 +387,20 @@ private fun MapDock(model: NativeDashboard, modifier: Modifier, tall: Boolean) {
                         )
                     }
                 }
-            if (model.follow != Follow.DRIVER)
-                CircleControl {
-                    TextButton(
-                        onClick = { model.setOption("tilt", !model.tilt) },
-                        contentPadding = PaddingValues(0.dp),
-                    ) {
-                        Text(
-                            if (model.tilt) "2D" else "3D",
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-        }
-        if (model.follow == Follow.DRIVER) {
             CircleControl {
-                SymbolButton(R.drawable.ht_navigation, tr("Suivre sur la carte")) {
-                    model.followVehicle(false)
+                TextButton(
+                    onClick = { model.setOption("tilt", !model.tilt) },
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Text(
+                        if (model.tilt) "2D" else "3D",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
-        } else if (model.page == Page.GUIDANCE && model.follow != Follow.GUIDE) {
+        }
+        if (model.page == Page.GUIDANCE && model.follow != Follow.GUIDE) {
             CircleControl {
                 SymbolButton(R.drawable.ht_navigation, tr("Recentrer")) { model.showCurrent() }
             }
@@ -422,7 +411,7 @@ private fun MapDock(model: NativeDashboard, modifier: Modifier, tall: Boolean) {
         ) {
             CircleControl {
                 SymbolButton(R.drawable.ht_navigation, tr("Recentrer")) {
-                    model.followVehicle(false)
+                    model.followVehicle(compact = true)
                 }
             }
         } else {
@@ -550,11 +539,9 @@ private fun SheetHeader(model: NativeDashboard, compact: Boolean, headerApply: B
                     when (page) {
                         Page.VEHICLE ->
                             model.run?.let {
-                                if (model.follow == Follow.DRIVER) tr("Vue du conducteur")
-                                else
-                                    it.service.label +
-                                        " · " +
-                                        (it.display?.label(model.time) ?: tr("Prévu"))
+                                it.service.label +
+                                    " · " +
+                                    (it.display?.label(model.time) ?: tr("Prévu"))
                             }
                         Page.GUIDANCE -> model.frame?.detail
                         else -> null
@@ -621,24 +608,14 @@ internal fun HomeSheet(model: NativeDashboard) {
                     onClick = model::showCurrent,
                 )
             }
-        } else item("plan", "primary") { DestinationSearch { model.choose(Pick.TO) } }
-        if (model.filter != MapFilter() && model.plan == null) {
-            item("filter", "applied") {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = { model.openTab(Page.FILTERS) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Symbol(R.drawable.ht_sliders_horizontal, size = 18)
-                        Spacer(Modifier.width(6.dp))
-                        Text(model.filter.label(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    TextButton(onClick = { model.chooseFilter(MapFilter()) }) {
-                        Text(tr("Tout afficher"))
-                    }
-                }
+        } else
+            item("plan", "planner") {
+                PlannerSheet(model)
+                HorizontalDivider(
+                    Modifier.padding(top = 20.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
             }
-        }
         if (model.route != null && model.plan == null)
             item("return", "route") {
                 ListRow(
@@ -674,40 +651,6 @@ internal fun HomeSheet(model: NativeDashboard) {
             ) {
                 StarButton(model, place)
             }
-        }
-    }
-}
-
-@Composable
-private fun DestinationSearch(onClick: () -> Unit) {
-    val palette = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = onClick,
-        color = if (isSystemInDarkTheme()) palette.surfaceContainerHigh else Ink,
-        contentColor = Color.White,
-        shape = CircleShape,
-    ) {
-        Row(
-            Modifier.heightIn(min = 60.dp)
-                .padding(start = 9.dp, end = 19.dp, top = 8.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(44.dp).background(Sun, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Search, null, Modifier.size(26.dp), tint = Ink)
-            }
-            Text(
-                tr("Où vas-tu ?"),
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.4).sp,
-            )
-            Symbol(R.drawable.ht_arrow_up_right, size = 21, tint = Color.White)
         }
     }
 }

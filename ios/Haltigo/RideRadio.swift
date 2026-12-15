@@ -78,6 +78,24 @@ struct RideTag: Sendable {
     }
 }
 
+// Only an authenticated frame from this ride may update the receipt.
+// Keep the background time when the first foreground packet arrives.
+struct RadioReceipt: Equatable {
+    private(set) var received: Int?
+    private(set) var background: Int?
+
+    mutating func record(_ match: RideTag.Match?, at time: Int, inBackground: Bool) {
+        guard match != nil else { return }
+        received = max(received ?? time, time)
+        if inBackground { background = max(background ?? time, time) }
+    }
+
+    mutating func expire(at now: Int) {
+        if let received, !(0...300).contains(now - received) { self.received = nil }
+        if let background, !(0...300).contains(now - background) { self.background = nil }
+    }
+}
+
 struct NearbyPassengers {
     private var window = -1
     private var nonce = -1

@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -31,8 +32,8 @@ import androidx.core.graphics.toColorInt
 
 internal val Sun = Color(0xFFFFCF26)
 internal val Ink = Color(0xFF1C1D25)
-internal val Paper = Color(0xFFF5F4F2)
-internal val Ocean = Color(0xFF3D4F9B)
+internal val Paper = Color(0xFFF3F5F8)
+internal val Ocean = Color(0xFF2055BB)
 
 private val Light =
     lightColorScheme(
@@ -41,20 +42,20 @@ private val Light =
         primaryContainer = Color(0xFFDCE7FF),
         onPrimaryContainer = Color(0xFF103D87),
         secondary = Color(0xFF655319),
-        secondaryContainer = Color(0xFFFFECAC),
+        secondaryContainer = Color(0xFFFFF2C2),
         onSecondaryContainer = Color(0xFF433400),
         tertiary = Color(0xFF006B55),
         tertiaryContainer = Color(0xFFBDF5E0),
         onTertiaryContainer = Color(0xFF004635),
         background = Paper,
         onBackground = Ink,
-        surface = Color(0xFFFFFEFC),
+        surface = Color(0xFFFFFFFF),
         onSurface = Ink,
         surfaceContainerLowest = Color.White,
         surfaceContainerLow = Paper,
-        surfaceContainer = Color(0xFFEEEDEA),
-        surfaceContainerHigh = Color(0xFFE9E8E6),
-        surfaceContainerHighest = Color(0xFFE4E2DF),
+        surfaceContainer = Color(0xFFECF0F6),
+        surfaceContainerHigh = Color(0xFFE5EAF3),
+        surfaceContainerHighest = Color(0xFFDCE3EF),
         surfaceVariant = Color(0xFFE5E9F0),
         onSurfaceVariant = Color(0xFF595A62),
         outlineVariant = Color(0xFFDCE0EA),
@@ -168,8 +169,7 @@ internal fun Caption(value: String, modifier: Modifier = Modifier) {
 internal fun Brand(label: String, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
         val showName = maxWidth > 88.dp
-        val tight =
-            maxWidth < 178.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.18
+        val tight = maxWidth < 181.dp || LocalDensity.current.fontScale > 1.18
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -178,7 +178,19 @@ internal fun Brand(label: String, modifier: Modifier = Modifier) {
             if (showName)
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (tight) "Haltigo" else "Haltigo Maps",
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            append("Haltigo")
+                            if (!tight) {
+                                pushStyle(
+                                    androidx.compose.ui.text.SpanStyle(
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                )
+                                append(" Maps")
+                                pop()
+                            }
+                        },
                         fontSize = if (tight) 18.sp else 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.7).sp,
@@ -237,7 +249,10 @@ internal fun RowSymbol(@DrawableRes icon: Int, active: Boolean = false) {
     if (bg == Color.Transparent) {
         Symbol(icon, size = 23, tint = fg)
     } else {
-        Box(Modifier.size(42.dp).background(bg, CircleShape), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(42.dp).background(bg, RoundedCornerShape(15.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
             Symbol(icon, size = 23, tint = fg)
         }
     }
@@ -366,32 +381,31 @@ internal fun <T> ChoiceStrip(
     columns: Int = choices.size,
     allowClear: Boolean = false,
     icon: (@Composable (T, Boolean) -> Unit)? = null,
+    stackIcons: Boolean = false,
+    lineTint: ((T) -> Color?)? = null,
     onPick: (T) -> Unit,
 ) {
     val palette = MaterialTheme.colorScheme
     val scale = LocalDensity.current.fontScale
+    val dark = isSystemInDarkTheme()
     val spacing = ButtonGroupDefaults.ConnectedSpaceBetween
     val colors =
         ToggleButtonDefaults.colors(
             containerColor = palette.surfaceContainerLow,
             contentColor = palette.onSurface,
-            checkedContainerColor = Sun,
-            checkedContentColor = Ink,
+            checkedContainerColor = if (icon != null) palette.primaryContainer else Sun,
+            checkedContentColor = if (icon != null) palette.onPrimaryContainer else Ink,
         )
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxWidth.value / scale.coerceAtLeast(1f)
-        // The icon and padding keep their physical size when type grows.
-        // Reserve their actual width so M2, M3 and M4 stay together.
-        val shortCodes = icon != null && columns == 3 && choices.all { it.second.length <= 2 }
         val count =
             when {
-                shortCodes && maxWidth >= (34.dp + 24.dp * scale) * 3 + spacing * 2 -> 3
-                icon != null && columns == 2 && width < 180 -> 1
-                icon != null && columns == 3 && width < 183 -> 1
-                columns == 4 && width < 270 -> 2
+                width < 164 -> 1
+                columns == 4 && width < (if (icon != null) 274 else 260) -> 2
                 columns == 3 && width < 251 && choices.any { it.second.length > 4 } -> 1
                 else -> columns
             }
+        val stack = stackIcons && count > 2
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             choices.chunked(count).forEach { row ->
                 Row(
@@ -400,6 +414,26 @@ internal fun <T> ChoiceStrip(
                 ) {
                     row.forEachIndexed { index, (id, label) ->
                         val active = id == selected
+                        val tint = lineTint?.invoke(id)
+                        val buttonColors =
+                            if (tint != null) {
+                                val contrast = if (tint.luminance() > 0.30) Ink else Color.White
+                                ToggleButtonDefaults.colors(
+                                    containerColor =
+                                        tint
+                                            .copy(alpha = if (dark) 0.23f else 0.13f)
+                                            .compositeOver(palette.surface),
+                                    contentColor =
+                                        if (dark) Color.White.copy(alpha = .55f).compositeOver(tint)
+                                        else
+                                            Color.Black.copy(
+                                                    alpha = if (contrast == Ink) .44f else .26f,
+                                                )
+                                                .compositeOver(tint),
+                                    checkedContainerColor = tint,
+                                    checkedContentColor = contrast,
+                                )
+                            } else colors
                         ToggleButton(
                             checked = active,
                             onCheckedChange = { if (!active || allowClear) onPick(id) },
@@ -410,7 +444,7 @@ internal fun <T> ChoiceStrip(
                                     .semantics {
                                         role = if (allowClear) Role.Checkbox else Role.RadioButton
                                     },
-                            colors = colors,
+                            colors = buttonColors,
                             shapes =
                                 when {
                                     row.size == 1 -> ToggleButtonDefaults.shapesFor(48.dp)
@@ -421,27 +455,39 @@ internal fun <T> ChoiceStrip(
                                 },
                             contentPadding =
                                 PaddingValues(
-                                    horizontal =
-                                        when {
-                                            icon == null -> 4.dp
-                                            shortCodes -> 6.dp
-                                            else -> 12.dp
-                                        },
-                                    vertical = 10.dp,
+                                    horizontal = if (count >= 3) 4.dp else 9.dp,
+                                    vertical = 7.dp,
                                 ),
                         ) {
-                            if (icon != null) {
-                                icon(id, active)
-                                Spacer(Modifier.width(if (shortCodes) 4.dp else 8.dp))
+                            if (stack) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    icon?.invoke(id, active)
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight =
+                                            if (active) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                }
+                            } else {
+                                if (icon != null) {
+                                    icon(id, active)
+                                    Spacer(Modifier.width(5.dp))
+                                }
+                                Text(
+                                    label,
+                                    textAlign = TextAlign.Center,
+                                    style =
+                                        if (tint != null) MaterialTheme.typography.titleMedium
+                                        else MaterialTheme.typography.labelLarge,
+                                    fontWeight =
+                                        if (active || tint != null) FontWeight.Bold
+                                        else FontWeight.Medium,
+                                )
                             }
-                            Text(
-                                label,
-                                textAlign = TextAlign.Center,
-                                style =
-                                    if (icon == null) MaterialTheme.typography.labelLarge
-                                    else MaterialTheme.typography.titleSmall,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            )
                         }
                     }
                 }

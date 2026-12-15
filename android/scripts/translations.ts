@@ -3,6 +3,54 @@ import { messages } from '../../shared/messages'
 // The native screens and the background service read the same catalogue.
 // Keep shared labels in the main catalogue.
 const native = {
+  'Ton trajet dès l’accueil': ['Je reis vanaf het beginscherm', 'Deine Fahrt direkt auf der Startseite'],
+  'La carte suit mieux tes mouvements quand tu tournes le téléphone.': [
+    'De kaart volgt je bewegingen beter als je je telefoon draait.',
+    'Die Karte folgt deinen Bewegungen besser, wenn du dein Handy drehst.',
+  ],
+  'Tu peux vérifier si un message est arrivé par Bluetooth pendant que l’écran était éteint.': [
+    'Je ziet of er een Bluetooth-bericht is binnengekomen terwijl je scherm uit was.',
+    'Du siehst, ob bei ausgeschaltetem Bildschirm eine Bluetooth-Nachricht angekommen ist.',
+  ],
+  'Tu peux vérifier si un message Bluetooth est arrivé pendant que l’app était en arrière-plan.': [
+    'Je ziet of er een Bluetooth-bericht is binnengekomen terwijl de app op de achtergrond draaide.',
+    'Du siehst, ob eine Bluetooth-Nachricht angekommen ist, während die App im Hintergrund war.',
+  ],
+  'Ouvre le panneau de la carte pour choisir ton départ, ton arrivée, l’heure et ta ligne au même endroit.':
+    [
+      'Open het paneel op de kaart en kies op één plek je vertrekpunt, bestemming, tijd en lijn.',
+      'Öffne das Feld auf der Karte und wähle Start, Ziel, Uhrzeit und Linie an einem Ort.',
+    ],
+  'Tu peux rejoindre ta ligne à pied même si un autre arrêt est plus proche. Suis les pointillés bleus jusqu’à l’entrée.':
+    [
+      'Je kunt naar de lijn van je keuze wandelen, ook als er een andere halte dichterbij is. Volg de blauwe stippen naar de ingang.',
+      'Du kannst zu deiner Linie laufen, auch wenn eine andere Haltestelle näher liegt. Folge den blauen Punkten bis zum Eingang.',
+    ],
+  'Tester avec deux téléphones': ['Testen met twee telefoons', 'Mit zwei Handys testen'],
+  'Sur les deux téléphones, active l’aide et autorise le Bluetooth. Avec Internet, choisis le même départ et touche « Je suis à bord ».':
+    [
+      'Schakel op beide telefoons de hulp in en sta Bluetooth toe. Kies met internet dezelfde rit en tik op ‘Ik ben ingestapt’.',
+      'Aktiviere auf beiden Handys die Hilfe und erlaube Bluetooth. Wähle mit Internet dieselbe Fahrt und tippe auf „Ich bin eingestiegen“.',
+    ],
+  'Dans le suivi, attends « Message Bluetooth reçu » sur chaque téléphone. Coupe le Wi-Fi et les données mobiles des deux. Garde le Bluetooth activé.':
+    [
+      'Wacht in het ritoverzicht op ‘Bluetooth-bericht ontvangen’ op beide telefoons. Schakel dan op beide wifi en mobiele data uit. Laat Bluetooth aan.',
+      'Warte in der Fahrtansicht auf beiden Handys auf „Bluetooth-Nachricht um“. Schalte dann WLAN und mobile Daten auf beiden aus. Lass Bluetooth eingeschaltet.',
+    ],
+  'Note l’heure et verrouille les deux écrans une minute. Au retour, regarde sur chacun si un message a été reçu pendant cette minute.':
+    [
+      'Noteer de tijd en vergrendel beide schermen één minuut. Kijk daarna op beide telefoons of er in die minuut een bericht is ontvangen.',
+      'Merk dir die Uhrzeit und sperre beide Bildschirme für eine Minute. Prüfe danach auf beiden Handys, ob in dieser Minute eine Nachricht eingegangen ist.',
+    ],
+  'L’heure reste visible cinq minutes, tant que le partage est actif. Elle confirme l’échange, même sans signal GPS.':
+    [
+      'Het tijdstip blijft vijf minuten zichtbaar zolang je deelt. Het bevestigt de uitwisseling, ook zonder gps-signaal.',
+      'Die Uhrzeit bleibt während der Freigabe fünf Minuten sichtbar. Sie bestätigt den Austausch auch ohne GPS-Empfang.',
+    ],
+  'En attente d’un message de ce trajet…': [
+    'Wachten op een bericht van deze rit…',
+    'Warten auf eine Nachricht von dieser Fahrt …',
+  ],
   'En chemin': ['Onderweg', 'Unterwegs'],
   'Du bout du doigt': ['Met één veeg', 'Mit einem Wisch'],
   'Fais glisser ton doigt sur la barre du bas pour passer de la carte aux horaires, aux favoris ou aux transports.':
@@ -74,6 +122,18 @@ const native = {
   'Si tu refuses le Bluetooth, le partage passe uniquement par Internet.': [
     'Zonder bluetooth deel je alleen via internet.',
     'Ohne Bluetooth wird nur über das Internet geteilt.',
+  ],
+  'Message Bluetooth reçu à {0}': [
+    'Bluetooth-bericht ontvangen om {0}',
+    'Bluetooth-Nachricht um {0} empfangen',
+  ],
+  'Reçu écran éteint à {0}': [
+    'Met scherm uit ontvangen om {0}',
+    'Bei ausgeschaltetem Display um {0} empfangen',
+  ],
+  'Reçu en arrière-plan à {0}': [
+    'Op de achtergrond ontvangen om {0}',
+    'Im Hintergrund um {0} empfangen',
   ],
   'Aide entre voyageurs': ['Hulp van reizigers', 'Unterwegs einander helfen'],
   'Participer au prochain trajet': [
@@ -150,7 +210,6 @@ const native = {
   Confidentialité: ['Privacy', 'Datenschutz'],
   'Je ne suis pas à bord': ['Ik ben niet ingestapt', 'Ich bin nicht eingestiegen'],
   'Partir maintenant': ['Nu vertrekken', 'Jetzt abfahren'],
-  'Stations et cabines': ['Stations en bestuurderscabines', 'Stationen und Fahrerkabinen'],
   'Visite 3D': ['3D-verkenning', '3D-Rundgang'],
   Réseau: ['Vervoerder', 'Netz'],
   Agrandir: ['Vergroten', 'Vergrößern'],

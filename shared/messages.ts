@@ -4,7 +4,6 @@ export const messages = {
   'Recherche du signal GPS…': ['GPS-signaal zoeken…', 'GPS-Signal wird gesucht…'],
   'Suivre sur la carte': ['Volgen op de kaart', 'Auf der Karte folgen'],
   'Tout le trajet': ['Hele rit', 'Ganze Fahrt'],
-  'Vue du conducteur': ['Bestuurderszicht', 'Fahrersicht'],
   'Dans le tunnel': ['In de tunnel', 'Im Tunnel'],
   'La carte s’assombrit dans les tunnels.': [
     'De kaart wordt donker in tunnels.',
@@ -27,14 +26,13 @@ export const messages = {
   ],
   'Voir les {0} arrêts': ['Alle {0} haltes bekijken', 'Alle {0} Halte anzeigen'],
   'Revenir à mon trajet': ['Terug naar mijn reis', 'Zurück zu meiner Fahrt'],
-  'Arrêts et cabine': ['Haltes en cabine', 'Halte und Fahrerperspektive'],
-  'Choisis un arrêt dans « Horaires » ou sur la carte. Touche un véhicule pour voir ses arrêts et la vue en cabine.':
+  'Arrêts et horaires': ['Haltes en dienstregeling', 'Halte und Fahrplan'],
+  'Choisis un arrêt dans « Horaires » ou sur la carte. Touche un véhicule pour voir ses arrêts et ses horaires.':
     [
-      'Kies een halte bij ‘Dienstregeling’ of op de kaart. Tik op een voertuig voor de haltes en het zicht vanuit de cabine.',
-      'Wähle eine Haltestelle im Fahrplan oder auf der Karte. Tippe auf ein Fahrzeug für die Halte und die Fahrerperspektive.',
+      'Kies een halte bij ‘Dienstregeling’ of op de kaart. Tik op een voertuig voor de haltes en vertrektijden.',
+      'Wähle eine Haltestelle im Fahrplan oder auf der Karte. Tippe auf ein Fahrzeug für die Halte und Abfahrtszeiten.',
     ],
   'Revenir à la carte': ['Terug naar de kaart', 'Zurück zur Karte'],
-  'Préparation de la cabine…': ['De cabine wordt voorbereid…', 'Führerstand wird vorbereitet…'],
   'Décor simplifié': ['Vereenvoudigde omgeving', 'Vereinfachte Umgebung'],
   Tunnel: ['Tunnel', 'Tunnel'],
   'Revenir au direct': ['Terug naar live', 'Zurück zur Live-Ansicht'],
@@ -421,10 +419,6 @@ export const messages = {
   'À l’heure': ['Op tijd', 'Pünktlich'],
   'Réduire le panneau': ['Paneel verkleinen', 'Ansicht verkleinern'],
   'Afficher les détails': ['Details tonen', 'Details anzeigen'],
-  'Cabine indisponible. Vérifie ta connexion puis rouvre Haltigo Maps.': [
-    'De stuurpost is niet beschikbaar. Controleer je verbinding en open Haltigo Maps opnieuw.',
-    'Führerstand nicht verfügbar. Prüfe deine Verbindung und öffne Haltigo Maps erneut.',
-  ],
   'Carte indisponible. Les horaires restent accessibles.': [
     'Kaart niet beschikbaar. Je kunt de dienstregeling nog bekijken.',
     'Karte nicht verfügbar. Die Fahrpläne sind weiterhin verfügbar.',
@@ -458,13 +452,9 @@ export const messages = {
   'Détail du métro': ['Ritdetails', 'Fahrtdetails'],
   'Horaires de la station': ['Dienstregeling van de halte', 'Fahrplan der Haltestelle'],
   'Chargement de la carte…': ['Kaart laden…', 'Karte wird geladen…'],
-  'Ouverture de la cabine…': ['Stuurpost openen…', 'Führerstand wird geöffnet…'],
-  Cabine: ['Stuurpost', 'Führerstand'],
   Carte: ['Kaart', 'Karte'],
   Souterrain: ['Ondergronds', 'Unterirdisch'],
   'Vitesse de lecture ×': ['Afspeelsnelheid ×', 'Wiedergabegeschwindigkeit ×'],
-  'Agrandir la cabine': ['Stuurpost vergroten', 'Führerstand vergrößern'],
-  'Réduire la cabine': ['Stuurpost verkleinen', 'Führerstand verkleinern'],
   'Lire le trajet': ['Rit afspelen', 'Fahrt abspielen'],
   Pause: ['Pauze', 'Pause'],
   'En attente des capteurs…': ['Wachten op sensoren…', 'Warten auf Sensoren…'],
@@ -527,12 +517,10 @@ export const messages = {
     '3D-weergave is niet beschikbaar op dit toestel',
     '3D-Ansicht auf diesem Gerät nicht verfügbar',
   ],
-  'Rétablissement de la cabine…': ['Stuurpost herstellen…', 'Führerstand wird wiederhergestellt…'],
   'Utilise « Carte » pour revenir au plan.': [
     'Kies ‘Kaart’ om terug te gaan naar het plan.',
     'Tippe auf „Karte“, um zur Karte zurückzukehren.',
   ],
-  'Vue depuis la cabine du tram': ['Uitzicht vanuit de stuurpost', 'Blick aus dem Führerstand'],
   'Prochain arrêt': ['Volgende halte', 'Nächste Haltestelle'],
   LIGNE: ['LIJN', 'LINIE'],
   DESTINATION: ['BESTEMMING', 'ZIEL'],
@@ -555,10 +543,10 @@ export const messages = {
     'Diese Uhrzeit gibt es an diesem Tag in Brüssel nicht.',
   ],
   'Améliorer la carte': ['Kaart verbeteren', 'Karte verbessern'],
-  'Quand Google Maps est disponible, la carte et la marche partagent sa vue 3D. Le plan local et la cabine utilisent les bâtiments de Haltigo Maps. Le tracé des voies, les tunnels, les viaducs et les contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les horaires en aperçu.':
+  'Quand Google Maps est disponible, la carte et la marche partagent sa vue 3D. Le plan local utilise les bâtiments de Haltigo Maps. Le tracé des voies, les tunnels, les viaducs et les contours des bâtiments viennent d’OpenStreetMap. Les quais, les couleurs des façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les horaires en aperçu.':
     [
-      'Als Google Maps beschikbaar is, delen de kaart en de wandelroute dezelfde 3D-weergave. De lokale kaart en de stuurpost gebruiken de gebouwen van Haltigo Maps. De sporen, tunnels, viaducten en gebouwcontouren komen van OpenStreetMap. De perrons, de stuurpost, de gevelkleuren en de monumenten zijn nagebouwd. De tram volgt de beschikbare positie of, in het voorbeeld, de dienstregeling.',
-      'Wenn Google Maps verfügbar ist, nutzen Karte und Fußweg dieselbe 3D-Ansicht. Die lokale Karte und der Führerstand verwenden die Gebäude von Haltigo Maps. Gleisverläufe, Tunnel, Viadukte und Gebäudeumrisse stammen aus OpenStreetMap. Bahnsteige, Führerstand, Fassadenfarben und Denkmäler sind nachgebildet. Die Tram folgt der verfügbaren Position, in der Vorschau dem Fahrplan.',
+      'Als Google Maps beschikbaar is, delen de kaart en de wandelroute dezelfde 3D-weergave. De lokale kaart gebruikt de gebouwen van Haltigo Maps. De sporen, tunnels, viaducten en gebouwcontouren komen van OpenStreetMap. De perrons, de gevelkleuren en de monumenten zijn nagebouwd. De tram volgt de beschikbare positie of, in het voorbeeld, de dienstregeling.',
+      'Wenn Google Maps verfügbar ist, nutzen Karte und Fußweg dieselbe 3D-Ansicht. Die lokale Karte verwendet die Gebäude von Haltigo Maps. Gleisverläufe, Tunnel, Viadukte und Gebäudeumrisse stammen aus OpenStreetMap. Bahnsteige, Fassadenfarben und Denkmäler sind nachgebildet. Die Tram folgt der verfügbaren Position, in der Vorschau dem Fahrplan.',
     ],
   'Haltigo Maps estime les hauteurs et les pentes des toits à partir des données du Service public de Wallonie. Les corniches et les pieds de façade du':
     [
@@ -590,9 +578,9 @@ export const messages = {
       'Haltigo Maps gebruikt de opensourcetools Earcut en Maki van Mapbox voor 3D-vlakken en haltepictogrammen. Voor lokale zoekopdrachten combineren we straten en openbare plaatsen uit OpenStreetMap met afkortingen van Mapbox en een aangepaste rangschikking uit Carmen.',
       'Haltigo Maps nutzt die freien Mapbox-Werkzeuge Earcut und Maki für 3D-Flächen und Haltestellensymbole. Die lokale Suche kombiniert Straßen und öffentliche Orte aus OpenStreetMap mit Mapbox-Abkürzungen und einer angepassten Sortierung aus Carmen.',
     ],
-  'Le relief à l’horizon de la cabine provient du modèle': [
-    'Het reliëf aan de horizon in de stuurpost is gebaseerd op het model',
-    'Das Gelände am Horizont im Führerstand basiert auf dem Modell',
+  'Le relief à l’horizon provient du modèle': [
+    'Het reliëf aan de horizon is gebaseerd op het model',
+    'Das Gelände am Horizont basiert auf dem Modell',
   ],
   'simplifié.': ['in vereenvoudigde vorm.', 'in vereinfachter Form.'],
   'Entrée de Palais': ['Ingang van Palais', 'Eingang Palais'],
@@ -1337,8 +1325,6 @@ export const messages = {
   'Descendre à': ['Uitstappen bij', 'Aussteigen bei'],
   'Station de descente': ['Uitstaphalte', 'Ausstiegshaltestelle'],
   'Rechercher un arrêt': ['Halte zoeken', 'Haltestelle suchen'],
-  'Aperçu en cabine': ['Voorbeeld in de stuurpost', 'Vorschau im Führerstand'],
-  'Vue cabine': ['Stuurpost', 'Führerstand'],
   Stations: ['Haltes', 'Haltestellen'],
   'Uniquement mes favoris': ['Alleen mijn favorieten', 'Nur meine Favoriten'],
   'Station ou commune': ['Halte of gemeente', 'Haltestelle oder Gemeinde'],
@@ -1407,7 +1393,6 @@ export const messages = {
   Indisponible: ['Niet beschikbaar', 'Nicht verfügbar'],
   Positions: ['Posities', 'Positionen'],
   'Horaires ajustés': ['Aangepaste tijden', 'Aktualisierte Zeiten'],
-  'Carte et cabine': ['Kaart en stuurpost', 'Karte und Führerstand'],
   'En cas de coupure': ['Bij verbindingsverlies', 'Bei Verbindungsabbruch'],
   'Après une première visite complète, le site garde l’interface, le plan local et les horaires publiés sur cet appareil, si le navigateur le permet. Tu peux consulter les arrêts et calculer un trajet entre stations. Dans Paramètres → Carte, vérifie que les chemins à pied sont prêts avant de partir. Le direct, les perturbations et la recherche d’un numéro de maison nécessitent Internet.':
     [

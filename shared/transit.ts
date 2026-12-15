@@ -186,6 +186,9 @@ export interface TransitLeg extends RunInfo, RouteShape {
   end: number
   walk: number
   metres: number
+  // Endpoint used by the local footpath graph, at the street entrance when known.
+  // Use that graph for directions too. The stop stays on the platform.
+  access?: Coord
 }
 export interface Connection {
   alerts?: Disruption[]
@@ -194,6 +197,8 @@ export interface Connection {
   arrival: number
   walk: number
   metres: number
+  // Start of the locally measured final walk, at the street exit when known.
+  access?: Coord
 }
 export interface JourneyResult {
   journeys: Connection[]
@@ -233,7 +238,10 @@ export function tileCenter([x, y]: StopTile): Coord {
 export interface TransitRequests {
   stops: [TransitFilter & ({ tile: StopTile } | { stop: string }), TransitStop[]]
   sources: [{}, DataSource[]]
-  search: [TransitFilter & { query: string; near?: Coord; stopsOnly?: boolean }, SearchResult]
+  search: [
+    TransitFilter & { query: string; near?: Coord; stopsOnly?: boolean; preferredLine?: string },
+    SearchResult,
+  ]
   board: [TransitFilter & { stop: string; line?: string; at: number }, BoardResult]
   line: [{ line: string; at: number }, LineResult]
   trip: [{ operator: Operator; ref: string; day: string; native?: boolean }, TripResult]
@@ -272,8 +280,7 @@ export const hasRun = (a: RunInfo, b: RunInfo) =>
 export function served(call: Call) {
   return call.status !== 'cancelled' && call.status !== 'skipped'
 }
-// Keep camera and map on the same dwell, skipped stops and updates. A cabin
-// frame can use metre offsets directly instead of rescanning every vertex.
+// Keep route progress and the map on the same dwell, skipped stops and updates.
 export function serviceWindow(calls: Call[], now: number) {
   if (calls.length < 2) return
   return passageWindow(calls, now, served)

@@ -74,7 +74,7 @@ private struct MapHome: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var vertical
-    private let peek = PresentationDetent.height(224)
+    private let peek = PresentationDetent.height(232)
     private var detent: Binding<PresentationDetent> {
         Binding(get: {
             switch store.level { case .small: peek; case .middle: .medium; case .large: .large }
@@ -88,9 +88,8 @@ private struct MapHome: View {
             // safe content height alone hides the location control and the
             // map provider's attribution behind the floating sheet.
             let half = (geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom) * 0.5
-            let bottom = wide ? 0.0 : store.level == .small ? 233 : half + 14
-            let guiding = (store.page == .vehicle && store.focus == .driver)
-                || store.page == .ride || (store.page == .walking && store.walkStarted)
+            let bottom = wide ? 0.0 : store.level == .small ? 241 : half + 14
+            let guiding = store.page == .ride || (store.page == .walking && store.walkStarted)
             let padding = UIEdgeInsets(top: guiding ? 92 : wide ? 8 : 66, left: wide ? sidebar + 20 : 2, bottom: bottom, right: 0)
             ZStack(alignment: .topLeading) {
                 if ready {
@@ -154,7 +153,10 @@ private struct MapHeader: View {
                     HStack(spacing: 9) {
                         Brand(size: 36)
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("Haltigo Maps").font(.headline.bold())
+                            HStack(spacing: 3) {
+                                Text("Haltigo").font(.title3.bold())
+                                Text("Maps").font(.title3.weight(.medium)).foregroundStyle(.secondary)
+                            }.tracking(-0.65).accessibilityElement(children: .combine)
                             Text(store.offline ? lang.text("Hors connexion") : store.underground ? lang.text("Dans le tunnel") : store.city.name(lang))
                                 .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         }
@@ -200,7 +202,7 @@ private struct MapTools: View {
                         store.move(.point(store.position ?? store.center, max(17, store.zoom)), following: .pedestrian)
                     }
                 }
-                if (!compact || store.headingUp) && store.focus != .driver && !store.active {
+                if (!compact || store.headingUp) && !store.active {
                     tool(lang.text(store.headingUp ? "Orienter au nord" : "Dans le sens de la marche"),
                          store.headingUp ? "location.north.fill" : "location.north.line", active: store.headingUp) {
                         store.toggleBearing()
@@ -208,7 +210,6 @@ private struct MapTools: View {
                 }
                 Button {
                     store.preferences.pitch.toggle()
-                    if store.focus == .driver { store.focus = .free }
                 } label: {
                     Text(store.preferences.pitch ? "2D" : "3D").font(.headline).frame(width: 46, height: 46)
                 }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
@@ -228,14 +229,15 @@ private struct GuidanceSign: View {
         HStack(spacing: 12) {
             if let walk = store.walking, store.walkStarted {
                 let fraction = 1 - min(1, walk.offset / max(1, walk.course.length))
-                Image(systemName: "figure.walk").font(.title2).foregroundStyle(.white)
+                let cue = walk.walk.cues.indices.contains(walk.cue) ? walk.walk.cues[walk.cue] : nil
+                let symbol = (walk.fresh && store.notice == nil) ? cue?.symbol : nil
+                Image(systemName: symbol ?? "figure.walk").font(.title2).foregroundStyle(.white)
                     .frame(width: 42, height: 42).background(.blue, in: .circle)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(store.walkTarget?.name ?? lang.text("À pied")).font(.caption).foregroundStyle(.secondary)
                     if !walk.fresh { Text(lang.text(store.walkSignal)) }
                     else if let notice = store.notice { Text(notice) }
-                    else if walk.walk.cues.indices.contains(walk.cue) {
-                        let cue = walk.walk.cues[walk.cue]
+                    else if let cue {
                         Text(cue.labels?[lang.rawValue] ?? cue.text)
                     }
                 }

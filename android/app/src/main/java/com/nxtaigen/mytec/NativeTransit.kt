@@ -327,6 +327,7 @@ internal data class Leg(
     val schematic: Boolean,
     val walk: Int,
     val metres: Int = 0,
+    val access: Point? = null,
 ) {
     constructor(
         x: JSONObject,
@@ -340,6 +341,7 @@ internal data class Leg(
         x.optBoolean("schematic"),
         x.getInt("walk"),
         x.optInt("metres"),
+        x.optJSONArray("access")?.point(),
     )
 }
 
@@ -351,6 +353,7 @@ internal data class Journey(
     val legs: List<Leg>,
     val alerts: List<Alert>,
     val paths: Map<Int, Pedestrian> = emptyMap(),
+    val access: Point? = null,
 ) {
     constructor(
         x: JSONObject,
@@ -361,6 +364,7 @@ internal data class Journey(
         x.getInt("metres"),
         x.list("legs").map(::Leg),
         x.alerts(),
+        access = x.optJSONArray("access")?.point(),
     )
 }
 

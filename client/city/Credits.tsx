@@ -3,7 +3,7 @@ const surface = 'https://geoportail.wallonie.be/catalogue/5a4c28fe-d30c-493e-861
 const relief =
   'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM'
 
-export function CityCredits({ cab = false }: { cab?: boolean }) {
+export function CityCredits({ landscape = false }: { landscape?: boolean }) {
   return (
     <>
       <OsmCredits />
@@ -11,7 +11,7 @@ export function CityCredits({ cab = false }: { cab?: boolean }) {
       <a href={surface} target="_blank" rel="noreferrer" title="Service public de Wallonie">
         SPW
       </a>
-      {cab && (
+      {landscape && (
         <>
           {' · '}
           <a href={relief} target="_blank" rel="noreferrer">
@@ -28,7 +28,7 @@ export function CitySources() {
     <>
       <p>
         {tr(
-          'Quand Google Maps est disponible, la carte et la marche partagent sa vue 3D. Le plan local et la cabine utilisent les bâtiments de Haltigo Maps. Le tracé des voies, les tunnels, les viaducs et les contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les horaires en aperçu.',
+          'Quand Google Maps est disponible, la carte et la marche partagent sa vue 3D. Le plan local utilise les bâtiments de Haltigo Maps. Le tracé des voies, les tunnels, les viaducs et les contours des bâtiments viennent d’OpenStreetMap. Les quais, les couleurs des façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les horaires en aperçu.',
         )}
       </p>
       <p>
@@ -71,7 +71,7 @@ export function CitySources() {
         )}
       </p>
       <p>
-        {tr('Le relief à l’horizon de la cabine provient du modèle')}{' '}
+        {tr('Le relief à l’horizon provient du modèle')}{' '}
         <a href={relief} target="_blank" rel="noreferrer">
           Copernicus DEM
         </a>{' '}

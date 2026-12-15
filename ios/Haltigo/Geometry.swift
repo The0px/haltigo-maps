@@ -201,6 +201,36 @@ struct VehicleTrack {
     }
 }
 
+func travelCourse(wasDriving: Bool, speed: Double) -> Bool {
+    speed.isFinite && speed >= (wasDriving ? 2 : 3)
+}
+
+// Integrate on the display clock. Maps may return the previous frame when
+// the compass crosses north. Never feed that older bearing back into a turn.
+struct BearingMotion {
+    private var last: Double?
+    private var frame = 0.0
+
+    mutating func reset() { last = nil }
+
+    mutating func sample(current: Double, goal: Double?, time: Double, animate: Bool) -> Double {
+        guard let goal, goal.isFinite else { reset(); return current }
+        let dt = time - frame
+        let previous = last.flatMap { (0...0.18).contains(dt) && abs(turn(current, $0)) < 32 ? $0 : nil }
+        let start = previous ?? current
+        let step = previous == nil ? 0.016 : min(0.042, max(0, dt))
+        let delta = turn(start, goal)
+        let amount = abs(delta)
+        let tau = amount < 2 ? 0.095 : amount < 15 ? 0.070 : 0.058
+        let limit = 520 * step
+        let adjust = min(limit, max(-limit, delta * (1 - exp(-step / tau))))
+        let value = animate ? (amount <= 0.12 ? start : start + adjust) : goal
+        last = value
+        frame = time
+        return value
+    }
+}
+
 // Coordinates used for display stay separate from the fix used for guidance.
 // A short forecast ends even if Core Location stops delivering samples.
 struct RiderMotion {

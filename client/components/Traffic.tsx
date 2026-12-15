@@ -164,7 +164,7 @@ export function About({ tt, now, back, offline }: InfoProps) {
             'Un point sur la ligne indique un véhicule localisé par le réseau. Sans signal récent, sa position est estimée à partir des horaires.',
           )}
         </p>
-        <h3>{tr('Carte et cabine')}</h3>
+        <h3>{tr('Carte')}</h3>
         <CitySources />
         <h3>{tr('En cas de coupure')}</h3>
         <p>

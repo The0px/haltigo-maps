@@ -98,6 +98,9 @@ private class NativeMapView(private val model: NativeDashboard) :
     private var compass = false
     private var heading: Double? = null
     private var compassAt = 0L
+    private var byCourse = false
+    private var declination = 0.0
+    private var lastField: Point? = null
     private val compassSensor by lazy {
         sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
             ?: sensors.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
@@ -108,7 +111,8 @@ private class NativeMapView(private val model: NativeDashboard) :
     private var axesRotation = -1
     private var axisX = SensorManager.AXIS_X
     private var axisY = SensorManager.AXIS_Y
-    private var lines = mutableListOf<Polyline>()
+    private val lines = mutableListOf<Polyline>()
+    private val footPins = mutableListOf<Marker>()
 
     private data class Pin(val marker: Marker, val stop: Place, val named: Boolean)
 
@@ -169,9 +173,6 @@ private class NativeMapView(private val model: NativeDashboard) :
 
     private val focused
         get() = model.page == Page.VEHICLE || active
-
-    private val driver
-        get() = model.follow == Follow.DRIVER
 
     private val onFoot
         get() = active && model.frame?.stage == Stage.WALK
@@ -310,6 +311,7 @@ private class NativeMapView(private val model: NativeDashboard) :
         labels.clear()
         stops.clear()
         lines.clear()
+        footPins.clear()
         tiles.onDestroy()
     }
 
@@ -360,7 +362,7 @@ private class NativeMapView(private val model: NativeDashboard) :
             axisY = axes.second
         }
         if (!SensorManager.remapCoordinateSystem(matrix, axisX, axisY, rotated)) return
-        val raw = screenAzimuth(rotated) ?: return
+        val raw = (screenAzimuth(rotated) ?: return) + declination
         val sample = event.timestamp / 1_000_000L
         if (sample < compassAt || SystemClock.elapsedRealtime() - sample > 500L) return
         val resumed = heading == null || sample - compassAt > 1500L
@@ -559,6 +561,20 @@ private class NativeMapView(private val model: NativeDashboard) :
         val g = map ?: return
         if (fix == fresh) return
         fresh = fix
+        byCourse = useTravelCourse(byCourse, fix?.speed)
+        if (fix != null && (lastField?.distance(fix.point) ?: Double.MAX_VALUE) > 5000) {
+            lastField = fix.point
+            declination =
+                android.hardware
+                    .GeomagneticField(
+                        fix.point.lat.toFloat(),
+                        fix.point.lon.toFloat(),
+                        0f,
+                        System.currentTimeMillis(),
+                    )
+                    .declination
+                    .toDouble()
+        }
         val elapsed = SystemClock.elapsedRealtime()
         location.update(fix, elapsed, android.animation.ValueAnimator.areAnimatorsEnabled())
         if (fix == null) {
@@ -616,7 +632,16 @@ private class NativeMapView(private val model: NativeDashboard) :
         lineKey = key
         lines.forEach { it.remove() }
         lines.clear()
-        fun paint(path: List<Point>, color: Int, w: Float, z: Float, dashed: Boolean = false) {
+        footPins.forEach { it.remove() }
+        footPins.clear()
+        fun paint(
+            path: List<Point>,
+            color: Int,
+            w: Float,
+            z: Float,
+            dashed: Boolean = false,
+            dotted: Boolean = false,
+        ) {
             if (path.size < 2) return
             val poly =
                 PolylineOptions()
@@ -627,12 +652,31 @@ private class NativeMapView(private val model: NativeDashboard) :
                     .endCap(RoundCap())
                     .jointType(JointType.ROUND)
                     .zIndex(z)
-            if (dashed) poly.pattern(listOf(Dash(dp * 5f), Gap(dp * 6f)))
+            if (dotted) poly.pattern(listOf(Dot(), Gap(dp * 11f)))
+            else if (dashed) poly.pattern(listOf(Dash(dp * 5f), Gap(dp * 6f)))
             lines += g.addPolyline(poly)
         }
         fun foreground(path: List<Point>, color: String, dashed: Boolean = false) {
             paint(path, Color.WHITE, 8f, 10f)
             paint(path, tint(color), 5f, 11f, dashed)
+        }
+        fun footpath(path: List<Point>) {
+            paint(path, Color.WHITE, 8.5f, 12f, dotted = true)
+            paint(path, tint("#2463EB"), 5.5f, 13f, dotted = true)
+            if (path.size < 2) return
+            fun pin(at: Point, color: Int, size: Int) {
+                val marker =
+                    g.addMarker(
+                        MarkerOptions()
+                            .position(at.location())
+                            .icon(bitmap("", color, size))
+                            .anchor(0.5f, 0.5f)
+                            .zIndex(51f),
+                    ) ?: return
+                footPins.add(marker)
+            }
+            if (!onFoot) pin(path.first(), tint("#2463EB"), 13)
+            pin(path.last(), tint("#182131"), 17)
         }
         for (track in tracks) {
             if (track.kind.isNotEmpty()) {
@@ -663,8 +707,8 @@ private class NativeMapView(private val model: NativeDashboard) :
         }
         selected?.let { foreground(it.path, model.line!!.line.color) }
         route?.legs?.forEach { foreground(it.path, it.service.line.color, it.schematic) }
-        route?.paths?.values?.forEach { foreground(it.foot.path.points, "#205eff", true) }
-        walking?.let { foreground(it.path.points, "#205eff") }
+        route?.paths?.values?.forEach { footpath(it.foot.path.points) }
+        walking?.let { footpath(it.path.points) }
     }
 
     private fun updatePins(force: Boolean) {
@@ -676,14 +720,13 @@ private class NativeMapView(private val model: NativeDashboard) :
                 calls?.path,
                 model.page,
                 model.selectedStop,
-                driver,
                 model.branch,
                 model.line,
             )
         if (!force && stopKey == key) return
         stopKey = key
         val camera = g.cameraPosition
-        if (driver || onFoot || camera.zoom < 12f) {
+        if (onFoot || model.page == Page.WALK || camera.zoom < 12f) {
             stops.values.forEach { it.marker.remove() }
             stops.clear()
             return
@@ -692,6 +735,19 @@ private class NativeMapView(private val model: NativeDashboard) :
         val pt = g.projection
         val now = System.currentTimeMillis() / 1000.0
         val used = ArrayList<android.graphics.RectF>()
+        val safeBottom = (height - insetBottom).toFloat()
+        used.add(android.graphics.RectF(0f, safeBottom - 39 * dp, 128 * dp, safeBottom))
+        shownLocation?.let { point ->
+            val pos = pt.toScreenLocation(point.location())
+            used.add(
+                android.graphics.RectF(
+                    pos.x - 19 * dp,
+                    pos.y - 19 * dp,
+                    pos.x + 19 * dp,
+                    pos.y + 19 * dp,
+                ),
+            )
+        }
         fun visible(x: Float, y: Float) =
             x in 0f..width.toFloat() && y in top.toFloat()..(height - insetBottom).toFloat()
         for (vehicle in fleet.take(36)) {
@@ -800,7 +856,6 @@ private class NativeMapView(private val model: NativeDashboard) :
                 location.moving(elapsed) ||
                     lastMotion > frameTime - 550L ||
                     SystemClock.elapsedRealtime() - lastFollowFrame < 160L ||
-                    driver ||
                     model.follow == Follow.GUIDE
             )
                 schedule()
@@ -865,8 +920,9 @@ private class NativeMapView(private val model: NativeDashboard) :
                         System.currentTimeMillis() / 1000,
                         heading,
                         compass && SystemClock.elapsedRealtime() - compassAt < 2000,
+                        preferCourse = byCourse,
                     )
-                driver || follow == Follow.GUIDE ->
+                follow == Follow.GUIDE ->
                     (if (onFoot && compass && SystemClock.elapsedRealtime() - compassAt < 2000L)
                         heading
                     else null) ?: pose.heading(span = 9.0)
@@ -884,14 +940,16 @@ private class NativeMapView(private val model: NativeDashboard) :
         if (difference < 0.06 && abs(turnDelta(current, bearing)) < 0.045) return
         // Use the display time delta, not the frame count. During ordinary
         // travel the dot is already smoothed, so keep its anchor centred.
-        val step = (SystemClock.elapsedRealtime() - lastFollowFrame).coerceIn(1, 48)
+        val step = (now - lastFollowFrame).coerceIn(1, 48)
         val easing =
             when {
-                SystemClock.elapsedRealtime() - centeredAt < 500 -> 1 - exp(-step / 100.0)
-                (follow == Follow.USER || follow == Follow.HEADING) && difference < 2.5 -> 1.0
+                (follow == Follow.USER || follow == Follow.HEADING || onFoot) && difference < 25 ->
+                    1.0
+                now - centeredAt < 500 -> 1 - exp(-step / 100.0)
                 else -> 1 - exp(-step / 62.0)
             }
-        val next = from.mix(pose.point, if (difference < 0.5) 1.0 else easing)
+        val next =
+            if (difference < 0.5 || easing == 1.0) pose.point else from.mix(pose.point, easing)
         val position =
             CameraPosition.builder(camera)
                 .target(next.location())
@@ -961,14 +1019,14 @@ private class NativeMapView(private val model: NativeDashboard) :
         if (!visible || width < 4 || height < 4 || destroyed) return
         val camera = g.cameraPosition
         val projection = g.projection
-        val view = if (camera.zoom >= 13 && model.vehicles3d && !driver) lens(projection) else null
+        val view = if (camera.zoom >= 13 && model.vehicles3d) lens(projection) else null
         val list = ArrayList<DrawCar>(min(24, fleet.size))
         keep.clear()
         hits.clear()
         placed.clear()
         val stamp = System.currentTimeMillis() / 1000.0
         val guidingPose = if (active && model.frame?.tracking != null) guiding() else null
-        if (camera.zoom >= 11 && !driver && !onFoot) {
+        if (camera.zoom >= 11 && !onFoot) {
             // Previously visible leaders win ties. Poll ordering and small
             // changes of zoom must not swap the two models each frame.
             for (pass in 0..1) for (item in fleet) {

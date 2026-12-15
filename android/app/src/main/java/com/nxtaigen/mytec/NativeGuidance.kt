@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,16 +68,13 @@ internal fun VehicleSheet(model: NativeDashboard) {
                 }
                 if (current?.motion?.fresh(time.toDouble()) == true)
                     Button(
-                        onClick = { model.followVehicle(model.follow != Follow.DRIVER) },
+                        onClick = { model.followVehicle(compact = true) },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(10.dp),
                     ) {
-                        Symbol(R.drawable.ht_eye, size = 19)
+                        Symbol(R.drawable.ht_locate_fixed, size = 19)
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (model.follow == Follow.DRIVER) tr("Suivre")
-                            else tr("Vue du conducteur"),
-                        )
+                        Text(tr("Suivre"))
                     }
             }
         }
@@ -305,6 +303,7 @@ private fun SharingPanel(model: NativeDashboard, compact: Boolean = false) {
         if (state != null) {
             val label =
                 when {
+                    !state.ready -> tr("Connexion nécessaire pour démarrer le relais.")
                     state.radio -> tr("Relais Bluetooth actif")
                     state.network -> tr("Partage par Internet uniquement")
                     else -> tr("Partage en pause")
@@ -314,7 +313,53 @@ private fun SharingPanel(model: NativeDashboard, compact: Boolean = false) {
                     if (it == 1) tr("1 voyageur à proximité")
                     else tr("{0} voyageurs à proximité", it)
                 }
-            NoticeBox(label, count)
+            fun time(at: Long) = clock(at) + ":" + (at % 60).toString().padStart(2, '0')
+            val detail =
+                listOfNotNull(
+                    count,
+                    if (state.radio && state.ready && state.receipt?.received == null)
+                        tr("En attente d’un message de ce trajet…")
+                    else null,
+                    state.receipt?.received?.let { tr("Message Bluetooth reçu à {0}", time(it)) },
+                    state.receipt?.screenOff?.let { tr("Reçu écran éteint à {0}", time(it)) },
+                )
+            NoticeBox(label, detail.joinToString("\n"))
+        }
+        if (!compact) {
+            var instructions by
+                androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { instructions = !instructions }) {
+                Box(Modifier.rotate(if (instructions) -90f else 90f)) {
+                    Symbol(R.drawable.ht_chevron_right, size = 18)
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(tr("Tester avec deux téléphones"))
+            }
+            if (instructions) {
+                Caption(
+                    "1. " +
+                        tr(
+                            "Sur les deux téléphones, active l’aide et autorise le Bluetooth. Avec Internet, choisis le même départ et touche « Je suis à bord ».",
+                        ),
+                )
+                Caption(
+                    "2. " +
+                        tr(
+                            "Dans le suivi, attends « Message Bluetooth reçu » sur chaque téléphone. Coupe le Wi-Fi et les données mobiles des deux. Garde le Bluetooth activé.",
+                        ),
+                )
+                Caption(
+                    "3. " +
+                        tr(
+                            "Note l’heure et verrouille les deux écrans une minute. Au retour, regarde sur chacun si un message a été reçu pendant cette minute.",
+                        ),
+                )
+                Caption(
+                    tr(
+                        "L’heure reste visible cinq minutes, tant que le partage est actif. Elle confirme l’échange, même sans signal GPS.",
+                    ),
+                )
+            }
         }
     }
 }
@@ -431,7 +476,7 @@ internal fun SettingsSheet(model: NativeDashboard) {
         }
         ListRow(
             tr("Visite 3D"),
-            tr("Stations et cabines"),
+            tr("Stations 3D"),
             R.drawable.ht_box,
             shape = rowShape(2, 3),
             onClick = {

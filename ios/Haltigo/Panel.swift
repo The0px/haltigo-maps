@@ -188,8 +188,9 @@ struct Row: View {
         Button(action: action) {
             HStack(spacing: 13) {
                 Image(systemName: icon).font(.body.weight(.semibold))
-                    .foregroundStyle(.tint).frame(width: 37, height: 37)
-                    .background(Color.accentColor.opacity(0.1), in: .circle)
+                    .foregroundStyle(network.map { Color.network($0) } ?? Color.accentColor)
+                    .frame(width: 38, height: 38)
+                    .background((network.map { Color.network($0) } ?? Color.accentColor).opacity(0.11), in: .rect(cornerRadius: 13))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.body.weight(.medium)).lineLimit(2)
@@ -295,54 +296,17 @@ struct HomePanel: View {
     let collapsed: Bool
     var body: some View {
         let lang = store.language
-        Button {
-            store.show(.planner, .large)
-            if store.origin == nil && store.position != nil { store.useLocation = true }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").font(.title3.weight(.semibold)).accessibilityHidden(true)
-                Text(lang.text("Où vas-tu ?")).font(.headline)
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.turn.up.right").font(.headline)
-                    .frame(width: 36, height: 36).background(Color.sunflower, in: .circle).foregroundStyle(Color.nightInk)
-                    .accessibilityHidden(true)
+        PlannerPanel(collapsed: collapsed)
+        if !collapsed {
+            Divider().padding(.top, 6)
+            if store.hasNews { NewsButton(compact: true) }
+            Label(lang.text("Arrêts à proximité"), systemImage: "mappin.and.ellipse")
+                .font(.headline).padding(.top, 4)
+            if store.lastQuery == nil && !store.offline && store.suggestions.isEmpty {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 44)
+            } else {
+                StopList(stops: store.suggestions, empty: store.offline ? "Hors connexion" : "Aucun arrêt à proximité")
             }
-            .padding(.leading, 17).padding(.trailing, 10).frame(minHeight: 54)
-            .contentShape(.capsule)
-        }.buttonStyle(.plain).glassEffect(.regular.interactive())
-        if collapsed {
-            Button { store.level = .middle } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: store.filter == Filter() ? "mappin.and.ellipse" : "line.3.horizontal.decrease")
-                    Text(store.filter == Filter() ? lang.text("Arrêts à proximité") : filterName(store.filter, lang))
-                        .lineLimit(1)
-                    if store.hasNews { Circle().fill(.blue).frame(width: 7, height: 7) }
-                    Image(systemName: "chevron.up").font(.caption.bold())
-                }
-                .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(.rect)
-            }.buttonStyle(.plain)
-        } else {
-            expandedContent
-        }
-    }
-
-    @ViewBuilder private var expandedContent: some View {
-        let lang = store.language
-        if store.hasNews { NewsButton(compact: true) }
-        if store.filter != Filter() {
-            HStack {
-                Text(filterName(store.filter, lang)).font(.subheadline.bold())
-                Spacer()
-                Button(lang.text("Tout afficher")) { store.filter = Filter(); store.filterChanged() }
-                    .font(.subheadline).frame(minHeight: 44)
-            }
-        }
-        Text(lang.text("Arrêts à proximité")).font(.headline).padding(.top, 4)
-        if store.lastQuery == nil && !store.offline && store.suggestions.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 44)
-        } else {
-            StopList(stops: store.suggestions, empty: store.offline ? "Hors connexion" : "Aucun arrêt à proximité")
         }
     }
 }
@@ -353,56 +317,144 @@ func filterName(_ filter: Filter, _ lang: Language) -> String {
 }
 
 struct FilterPanel: View {
+    var inline = false
     @Environment(Dashboard.self) private var store
     @Environment(\.dynamicTypeSize) private var type
-    private var stacked: Bool { type <= .xLarge }
     private var columns: [GridItem] {
-        Array(repeating: .init(.flexible(), spacing: 7), count: stacked ? 4 : type.isAccessibilitySize ? 1 : 2)
+        Array(repeating: .init(.flexible(), spacing: 6), count: type <= .xLarge ? 4 : type.isAccessibilitySize ? 1 : 2)
     }
+    private var selectedLine: String? { store.pendingMetro ?? store.filter.line?.name }
     var body: some View {
         let lang = store.language
-        HStack {
-            Text(lang.text("Réseaux")).font(.headline)
-            Spacer()
-            Button(lang.text("Tout afficher")) { store.filter = Filter(); store.filterChanged() }
-                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                .disabled(store.filter == Filter() && store.pendingMetro == nil)
-        }
-        LazyVGrid(columns: columns, spacing: 9) {
-            ForEach(["sncb", "tec", "stib", "delijn"], id: \.self) { network in
-                Chip(text: lang.network(network), selected: store.filter.network == network,
-                     dot: .network(network), stacked: stacked) {
-                    store.filter.selectNetwork(network)
-                    store.filterChanged()
-                }
-            }
-        }
-        Text(lang.text("Transport")).font(.headline)
-        LazyVGrid(columns: columns, spacing: 9) {
-            ForEach(Transport.allCases) { mode in
-                Chip(text: lang.text(mode.label), symbol: mode.symbol, selected: store.filter.mode == mode, stacked: stacked) {
-                    store.filter.selectMode(mode)
-                    store.filterChanged()
-                }
-            }
-        }
-        if store.offersMetroShortcuts {
-            Text(lang.text("Métro léger de Charleroi")).font(.headline)
+        let reset = store.filter != Filter() || store.pendingMetro != nil
+        VStack(alignment: .leading, spacing: inline ? 8 : 13) {
             HStack(spacing: 6) {
-                ForEach(Dashboard.charleroiLines, id: \.self) { value in
-                    let selected = (store.pendingMetro ?? store.filter.line?.name) == value
-                    Chip(text: value, selected: selected, dot: value == "M2" ? .green : value == "M3" ? .orange : .blue) {
-                        store.pickMetro(value)
+                Text(lang.text(inline ? "Transports" : "Réseaux")).font(.headline)
+                Spacer(minLength: 0)
+                Button(lang.text(reset ? "Tout afficher" : "Tous les réseaux")) {
+                    store.filter = Filter()
+                    store.filterChanged()
+                }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .foregroundStyle(reset ? Color.accentColor : .secondary)
+                .disabled(!reset)
+            }.padding(.vertical, -5)
+            GlassEffectContainer(spacing: 4) {
+                LazyVGrid(columns: columns, spacing: 7) {
+                    ForEach(["sncb", "tec", "stib", "delijn"], id: \.self) { network in
+                        TransportOption(title: lang.network(network), dot: .network(network),
+                                        selected: store.filter.network == network) {
+                            store.filter.selectNetwork(network)
+                            store.filterChanged()
+                        }
                     }
                 }
             }
+            if !inline { Text(lang.text("Transport")).font(.headline).padding(.top, 6) }
+            GlassEffectContainer(spacing: 4) {
+                LazyVGrid(columns: columns, spacing: 7) {
+                    ForEach(Transport.allCases) { mode in
+                        TransportOption(title: lang.text(mode.label), symbol: mode.symbol, selected: store.filter.mode == mode) {
+                            store.filter.selectMode(mode)
+                            store.filterChanged()
+                        }
+                    }
+                }
+            }
+            if store.offersMetroShortcuts {
+                Text(lang.text("Métro léger de Charleroi"))
+                    .font(inline ? .subheadline.weight(.semibold) : .headline)
+                    .foregroundStyle(inline ? .secondary : .primary).padding(.top, 6)
+                GlassEffectContainer(spacing: 4) {
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        TransportOption(title: lang.text("Toutes"), selected: selectedLine == nil) {
+                            store.filter.line = nil
+                            store.filterChanged()
+                        }
+                        ForEach(Dashboard.charleroiLines, id: \.self) { value in
+                            TransportOption(title: value, line: value, selected: selectedLine == value) {
+                                store.pickMetro(value)
+                            }
+                        }
+                    }
+                }
+            }
+            if !inline || !store.offersMetroShortcuts || store.metroFailed {
+                let detail = store.filter.line.map { line in
+                    store.offersMetroShortcuts ? filterName(store.filter, lang) : line.title
+                }
+                Row(icon: "list.bullet", title: lang.text("Choisir une ligne"),
+                    detail: store.metroFailed ? lang.text("Recherche indisponible") :
+                        detail ?? lang.text("Toutes les lignes")) { store.choose(.line) }
+            }
         }
-        let detail = store.filter.line.map { line in
-            store.offersMetroShortcuts ? filterName(store.filter, lang) : line.title
+    }
+}
+
+private struct TransportOption: View {
+    let title: String
+    var symbol: String?
+    var dot: Color?
+    var line: String?
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var type
+    private var tint: Color? {
+        switch line {
+        case "M2": .init(red: 0, green: 0.62, blue: 0.40)
+        case "M3": .orange
+        case "M4": .blue
+        default: nil
         }
-        Row(icon: "list.bullet", title: lang.text("Choisir une ligne"),
-            detail: store.metroFailed ? lang.text("Recherche indisponible") :
-                detail ?? lang.text("Toutes les lignes")) { store.choose(.line) }
+    }
+    private var foreground: Color {
+        if selected {
+            if let line, line != "M3" { return .white }
+            return .nightInk
+        }
+        guard let tint else { return .primary }
+        if scheme == .dark { return tint.mix(with: .white, by: 0.42) }
+        return tint.mix(with: .black, by: line == "M3" ? 0.46 : 0.30)
+    }
+    private var background: Color? {
+        if selected { return (tint ?? .sunflower).opacity(0.96) }
+        return tint?.opacity(0.16)
+    }
+    var body: some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    icon
+                    text.fixedSize()
+                }
+                VStack(spacing: 3) {
+                    icon
+                    text
+                }
+            }
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 4).padding(.vertical, 5)
+            .frame(maxWidth: .infinity, minHeight: symbol == nil ? 44 : 52)
+            .contentShape(.rect(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(background).interactive(), in: .rect(cornerRadius: 16))
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    @ViewBuilder private var icon: some View {
+        if selected && symbol == nil && (dot != nil || line != nil) {
+            Image(systemName: "checkmark").font(.caption.bold()).accessibilityHidden(true)
+        } else if let symbol {
+            Image(systemName: symbol).font(.body.weight(.medium)).accessibilityHidden(true)
+        } else if let dot {
+            Circle().fill(dot).frame(width: 8, height: 8).accessibilityHidden(true)
+        }
+    }
+    private var text: some View {
+        Text(title).font((line == nil ? Font.footnote : Font.body).weight(selected || line != nil ? .bold : .semibold))
+            .lineLimit(type.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.77)
     }
 }
 

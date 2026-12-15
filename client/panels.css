@@ -886,8 +886,7 @@
 .app {
   --map-left: calc(var(--sidebar) + 2 * var(--gutter));
 }
-html[data-phone] .app,
-.app[data-immersive] {
+html[data-phone] .app {
   --map-left: 0px;
 }
 .map-pending {
@@ -901,29 +900,9 @@ html[data-phone] .app,
   color: var(--muted);
   background: #eeefeb;
 }
-.app[data-cab] .map-pending {
-  color: #e7edf5;
-  background: #101927;
-}
-.app[data-cab] {
-  background: #101927;
-}
-.app[data-immersive] {
-  --edge: 0px;
-}
-.app[data-immersive] .sidebar {
-  display: none;
-}
-.app[data-immersive] .map-stage {
-  position: absolute;
-  grid-area: auto;
-  inset: 0;
-  margin: 0;
-}
 .ride-view,
 .ride-view button,
-.tunnel-flag,
-.float-play {
+.tunnel-flag {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -938,7 +917,6 @@ html[data-phone] .app,
   pointer-events: none;
 }
 .ride-view button,
-.float-play,
 .tunnel-flag {
   min-height: 44px;
   min-width: 44px;
@@ -961,9 +939,6 @@ html[data-phone] .app,
   background: var(--yellow);
   color: var(--ink);
 }
-.view-switch {
-  padding: 0 15px;
-}
 .ride-view .tunnel-flag {
   background: #172a45ed;
   color: #c5e1fc;
@@ -974,14 +949,6 @@ html[data-phone] .app,
 }
 .play-rate {
   font-variant-numeric: tabular-nums;
-}
-.float-play {
-  position: absolute;
-  top: max(var(--gutter), env(safe-area-inset-top));
-  right: max(var(--gutter), env(safe-area-inset-right));
-  color: var(--ink);
-  background: var(--yellow);
-  z-index: 3;
 }
 .preview-actions {
   display: grid;
@@ -1049,13 +1016,6 @@ html[data-phone] .app,
   color: var(--ink);
   font-weight: 650;
 }
-.open-cab {
-  color: #1e3552;
-  background: #ecf2f9;
-}
-.open-cab:hover {
-  background: #e0eaf6;
-}
 .current-stop:not(.arriving) .push-status {
   color: #a0f4ca;
 }
@@ -1075,16 +1035,6 @@ html[data-phone] .app,
     padding: 0 8px;
     font-size: 12px;
     gap: 4px;
-  }
-  .view-switch {
-    gap: 4px;
-    padding: 0 10px;
-  }
-  .app[data-immersive] .tunnel-flag {
-    position: absolute;
-    top: 51px;
-    left: 0;
-    min-height: 30px;
   }
 }
 

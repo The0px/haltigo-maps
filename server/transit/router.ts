@@ -1,11 +1,5 @@
 import type { Language } from '../../shared/i18n'
-import type {
-  Connection,
-  Endpoint,
-  JourneyResult,
-  TransitLeg,
-  TransitRequests,
-} from '../../shared/transit'
+import type { Connection, JourneyResult, TransitLeg, TransitRequests } from '../../shared/transit'
 import { cutShape } from '../../shared/routeShape'
 import { movingService, type Disruption } from '../../shared/transit'
 import { viewTrip } from './explore'
@@ -16,6 +10,7 @@ import {
   dep,
   info,
   matches,
+  serves,
   platformStop,
   type Belgium,
   type Day,
@@ -27,9 +22,12 @@ import {
 import { geometryFor } from './geometry'
 import { callTime } from './realtime'
 import { distance } from '../../shared/geo'
+import { stationEntrances } from '../../shared/stationAccess'
+import type { Coord } from '../../shared/types'
+import type { FootGraph } from '../foot'
 
 type Request = TransitRequests['plan'][0]
-type Walk = { metres: number; walk: number }
+type Walk = { metres: number; walk: number; access?: Coord }
 type Step = { time: number; node: Node; link: Walk; prev?: Hop }
 type Hop = { run: Run; start: number; end: number; prev: Step; time: number; node: Node }
 type Solution = { hop: Hop; last: Walk; time: number; count: number }
@@ -41,22 +39,69 @@ function foot(metres: number, speed: number): Walk {
   const d = Math.round(metres * 1.32)
   return { metres: d, walk: Math.ceil(d / speed) }
 }
-function ends(net: Belgium, endpoint: Endpoint, request: Request) {
+// A line chosen by the rider can be farther away than the automatic
+// search radius. Only widen access, never the walk between two vehicles.
+function ends(net: Belgium, side: 'from' | 'to', request: Request, graph?: FootGraph) {
+  const endpoint = request[side]
   const targets = new Map<Node, Walk>()
   const named = 'stop' in endpoint ? net.stop(endpoint.stop) : undefined
   const point = 'coord' in endpoint ? endpoint.coord : named?.stop.coord
   if (!point) return targets
-  const close = net.nearby(point, named ? 380 : 1450, request)
+  const pinned = named && serves(named, request)
+  const extended = !pinned && (request.line || request.mode === 'metro')
+  const close = net.nearby(point, extended ? 4000 : named ? 380 : 1450, request)
+  const entries: { node: Node; access: Coord }[] = []
   for (const { node, metres } of close) {
-    if (named && node !== named && node.agency === named.agency) continue
+    if (pinned && node !== named && node.agency === named.agency) continue
+    if (extended && (targets.size >= 8 || metres > close[0].metres + 1500)) break
     if (targets.size >= 16 && !node.stop.modes.includes('train') && !node.stop.modes.includes('metro'))
       continue
     targets.set(node, foot(metres, request.speed))
+    if (graph && metres >= 15) {
+      const entrances = stationEntrances(node.stop.id.replace(/^tec:tec:/, 'tec:'))
+      for (const access of entrances.length ? entrances : [node.stop.coord])
+        entries.push({ node, access })
+    }
+  }
+  if (!graph || !entries.length) return targets
+  // One street search per endpoint, including all entrances. The reverse
+  // table approaches the address from the station on one-way footpaths.
+  const table = graph.search(
+    {
+      origin: point,
+      points: entries.map((e) => e.access),
+      mode: side,
+      pace: request.speed < 1.18 ? 'relaxed' : request.speed > 1.45 ? 'brisk' : 'normal',
+    },
+    true,
+  )
+  if (Array.isArray(table)) {
+    const measured = new Map<Node, Walk>()
+    entries.forEach(({ node, access }, i) => {
+      const result = table[i]
+      if (!result || (measured.get(node)?.walk ?? Infinity) <= result.duration) return
+      measured.set(node, {
+        walk: result.duration,
+        metres: Math.round(result.distance),
+        access,
+      })
+    })
+    for (const [node, link] of measured) targets.set(node, link)
   }
   return targets
 }
 
-function describe(solution: Solution, reverse: boolean, lang: Language, now: number): Connection {
+function accessTime(link: Walk, margin: number) {
+  return link.walk ? link.walk + margin : 0
+}
+
+function describe(
+  solution: Solution,
+  reverse: boolean,
+  lang: Language,
+  now: number,
+  margin: number,
+): Connection {
   const alerts = new Map<string, Disruption>()
   const hops: Hop[] = []
   for (let h: Hop | undefined = solution.hop; h; h = h.prev.prev) hops.push(h)
@@ -97,17 +142,23 @@ function describe(solution: Solution, reverse: boolean, lang: Language, now: num
   return {
     legs,
     alerts: alerts.size ? [...alerts.values()].slice(0, 5) : undefined,
-    departure: legs[0].from.departure - legs[0].walk,
+    departure: legs[0].from.departure - accessTime(legs[0], margin),
     arrival: legs.at(-1)!.to.arrival + last.walk,
     ...last,
   }
 }
 
-export function connections(net: Belgium, request: Request, lang: Language, now: number): JourneyResult {
+export function connections(
+  net: Belgium,
+  request: Request,
+  lang: Language,
+  now: number,
+  graph?: FootGraph,
+): JourneyResult {
   const { arriveBy: back, at, speed, margin } = request
   const sign = back ? -1 : 1
-  const first = ends(net, back ? request.to : request.from, request)
-  const last = ends(net, back ? request.from : request.to, request)
+  const first = ends(net, back ? 'to' : 'from', request, graph)
+  const last = ends(net, back ? 'from' : 'to', request, graph)
   const low = back ? Math.max(now, at - horizon) : at,
     high = back ? at : at + horizon
   const dates = new Map<Schedule, Day[]>()
@@ -148,11 +199,12 @@ export function connections(net: Belgium, request: Request, lang: Language, now:
   // Each round adds one ride. Walk links are expanded only immediately after
   // getting off, so short footpaths cannot chain into a cross-country walk.
   for (let alternative = 0; alternative < 3; alternative++) {
+    const preferDirect = request.line && solutions[0]?.count === 1
     const best = new Map<Node, number>()
     let limit = back ? low : high
     let frontier: Step[] = []
     for (const [node, link] of first) {
-      const time = at + sign * link.walk
+      const time = at + sign * (back ? link.walk : accessTime(link, margin))
       best.set(node, time)
       frontier.push({ node, link, time })
     }
@@ -196,7 +248,7 @@ export function connections(net: Belgium, request: Request, lang: Language, now:
               sign * (limit - actual) < 0
             )
               continue
-            if (round === 1 && usedFirst.size && usedFirst.has(identity(run))) continue
+            if ((round === 1 || preferDirect) && usedFirst.size && usedFirst.has(identity(run))) continue
             selected = run
             when = actual
           }
@@ -226,7 +278,7 @@ export function connections(net: Belgium, request: Request, lang: Language, now:
             reached.set(node, hop)
             const walk = last.get(node)
             if (walk) {
-              const end = time + sign * walk.walk
+              const end = time + sign * (back ? accessTime(walk, margin) : walk.walk)
               if ((end - limit) * sign <= 0 && (!chosen || sign * (end - chosen.time) < 0)) {
                 chosen = { hop, last: walk, time: end, count: round }
                 limit = end
@@ -235,7 +287,10 @@ export function connections(net: Belgium, request: Request, lang: Language, now:
           }
         }
       }
-      if (performance.now() > deadline) break
+      // For a line with a through service, show other direct departures before
+      // asking the rider to change onto the very same vehicle one stop later.
+      // Branches that need a transfer still get the normal multi-leg search.
+      if (performance.now() > deadline || (preferDirect && chosen)) break
       const next = new Map<Node, Step>()
       function transfer(prev: Hop, node: Node, metres: number, min: number) {
         if (min < 0) return
@@ -269,7 +324,7 @@ export function connections(net: Belgium, request: Request, lang: Language, now:
     if (performance.now() > deadline) break
   }
   const journeys = solutions
-    .map((s) => describe(s, back, lang, now))
+    .map((s) => describe(s, back, lang, now, margin))
     .filter(
       (j) =>
         j.departure >= low &&

@@ -250,7 +250,6 @@ export function TransitPanel({
   }))
   const [coverage, cover] = useState(() => coverageFor(where))
   const [compact, shrink] = useState(false)
-  const [cab, setCab] = useState(false)
   const [follow, followRun] = useState(false)
   const [form, setForm] = useState<Form>({ from: draft.from, to: draft.to })
   const [preferred, choose] = useState<string>()
@@ -280,7 +279,7 @@ export function TransitPanel({
   const text = query.trim()
   const near = where.center
   const nowDate = today(now)
-  const visible = !suspended || cab
+  const visible = !suspended
   const planning = isHome || page.type === 'planner'
   const inCharleroi = distance(near, initial.center) < 22000
   const homeTime = date.mode === 'depart' ? date.at : undefined
@@ -296,7 +295,15 @@ export function TransitPanel({
   }, [sources.value, refreshSources])
   const lookup = useTransit(
     'search',
-    searching && text ? { ...filter, query: text, near, stopsOnly: !!input } : null,
+    searching && text
+      ? {
+          ...filter,
+          query: text,
+          near,
+          stopsOnly: !!input,
+          preferredLine: input ? limit?.id : undefined,
+        }
+      : null,
     0,
     180,
   )
@@ -372,9 +379,6 @@ export function TransitPanel({
     page.type === 'line' ? { line: page.line.id, at: page.at ?? 0 } : null,
     visible && page.type === 'line' && liveWindow(page.at, now) ? 60000 : 0,
   )
-  useLayoutEffect(() => {
-    if (page.type !== 'trip') setCab(false)
-  }, [page.type])
   const previewAt = page.type === 'trip' ? page.at : undefined
   const detail = useTransit(
     'trip',
@@ -382,7 +386,7 @@ export function TransitPanel({
       ? { operator: page.run.line.operator, ref: page.run.ref, day: page.run.day }
       : null,
     visible && page.type === 'trip' && previewAt === undefined && page.run.day <= nowDate
-      ? serviceInterval(page.run.line.operator, cab || follow)
+      ? serviceInterval(page.run.line.operator, follow)
       : 0,
   )
   const requestPlan = page.type === 'results' ? page.options : null
@@ -492,7 +496,7 @@ export function TransitPanel({
     open: setTimeMenu,
   }
   const active = filter.mode || filter.operator
-  const held = !!timeMenu || suspended || cab
+  const held = !!timeMenu || suspended
   const go = (next: Page) => {
     shrink(false)
     followRun(false)
@@ -713,7 +717,7 @@ export function TransitPanel({
     if (!follow && (selected || segments.length)) overview()
   }, [selected, variant, journeyKey, trip?.ref, trip?.day, section?.from, section?.to])
   const following =
-    !cab && follow && onSection && progress && !progress.done && trip
+    follow && onSection && progress && !progress.done && trip
       ? trip.line.operator + '/' + trip.day + '/' + trip.ref
       : undefined
   useEffect(() => {
@@ -773,22 +777,6 @@ export function TransitPanel({
   useLayoutEffect(() => {
     publish({
       tunnel: tunnelMap,
-      cabin:
-        cab && trip && page.type === 'trip'
-          ? {
-              trip,
-              local,
-              selection: page.whole ? undefined : page.run,
-              at: previewAt,
-              close: (at) => {
-                if (at !== previewAt) {
-                  replace({ ...page, at })
-                  followRun(true)
-                }
-                setCab(false)
-              },
-            }
-          : undefined,
       segments,
       tracks: area.value?.tracks,
       at: trip ? previewAt : journey ? undefined : mapTime,
@@ -815,7 +803,6 @@ export function TransitPanel({
       select: (v) => actions.current.openTrip(v, true),
     })
   }, [
-    cab,
     following,
     tunnelMap,
     vehicles,
@@ -1291,7 +1278,6 @@ export function TransitPanel({
                       followRun(false)
                       card.current?.scrollTo(0, 0)
                     }}
-                    cabin={() => setCab(true)}
                     trip={trip}
                     now={now}
                     selection={page.run}

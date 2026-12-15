@@ -118,7 +118,6 @@ export function RunPanel({
   estimatedStop,
   board,
   chooseRide,
-  cabin,
   testVoice,
   focus,
   preview,
@@ -132,7 +131,6 @@ export function RunPanel({
   estimatedStop?: Visit
   board: (r: Ride) => void
   chooseRide: (r: Ride) => void
-  cabin: () => void
   testVoice: () => void
   focus: (v?: Visit) => void
   preview: boolean
@@ -245,18 +243,12 @@ export function RunPanel({
             <b>{duration(to.arrival - from.departure)}</b>
           </div>
           <div className="preview-actions">
-            {!simulated && (
-              <button className="soft-btn open-cab" type="button" onClick={cabin}>
-                <Eye size={18} />
-                {train ? tr('Vue cabine') : tr('Aperçu en cabine')}
-              </button>
-            )}
             <VoiceTrial start={testVoice} />
           </div>
           {!simulated && <AndroidJourney rides={[ride]} />}
-          <button className="primary" onClick={simulated ? cabin : () => board(ride)}>
+          <button className="primary" onClick={() => board(ride)}>
             {simulated ? <Eye size={18} /> : <TramFront size={18} />}
-            {simulated ? tr('Aperçu en cabine') : tr('Suivre à bord')}
+            {simulated ? tr('Aperçu du trajet') : tr('Suivre à bord')}
           </button>
         </div>
       )}

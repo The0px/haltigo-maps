@@ -74,6 +74,10 @@ extension Dashboard {
         guard !input.isEmpty else { busy = false; return }
         var q = TransitQuery("search", language, selection == .line ? filter : Filter())
         q.line = nil
+        if selection == .arrival || selection == .departure {
+            q.stopsOnly = true
+            q.preferredLine = filter.line?.id
+        }
         q.query = String(input.prefix(120))
         q.near = center.areaCenter
         let geocode = input.count >= 3 && (selection == .arrival || selection == .departure)
@@ -120,7 +124,9 @@ extension Dashboard {
         if page != .planner { show(.planner, .large) }
     }
     func swap() {
-        guard let from = resolvedOrigin else { return }
+        let from = resolvedOrigin
+        guard !useLocation || from != nil else { problem = locationStatus.message; return }
+        guard from != nil || destination != nil else { return }
         origin = destination
         destination = from
         useLocation = false
@@ -172,6 +178,7 @@ extension Dashboard {
             filter.selectLine(line)
             filterChanged()
             back()
+            if page == .home { level = .large }
             return
         }
         self.line = nil
@@ -188,6 +195,7 @@ extension Dashboard {
         }
     }
     func plan() {
+        guard pendingMetro == nil else { return }
         guard let from = resolvedOrigin, let destination else {
             problem = useLocation && position == nil ? locationStatus.message : "Choisis le départ et l’arrivée."
             return
@@ -239,10 +247,10 @@ extension Dashboard {
             } else { self.move(.fit(result.path)) }
         }
     }
-    func followVehicle(driver: Bool = false, compact: Bool = true) {
+    func followVehicle(compact: Bool = true) {
         guard let pose = trackedPosition else { problem = "Position indisponible"; return }
         if compact { level = .small }
-        move(.point(pose.coord, driver ? 19 : max(16.6, zoom)), following: driver ? .driver : .vehicle)
+        move(.point(pose.coord, max(16.6, zoom)), following: .vehicle)
     }
 
     func refreshTrip() {
@@ -274,14 +282,17 @@ extension Dashboard {
         }
     }
 
-    func previewWalk(from: Place, to: Place, then: Leg? = nil) {
+    func previewWalk(_ link: FootLink) {
+        previewWalk(from: link.from, to: link.to, then: link.next, measured: link.measured)
+    }
+    func previewWalk(from: Place, to: Place, then: Leg? = nil, measured: Bool = false) {
         guard !active else { return }
         let existing = page == .itinerary ? itinerary?.path(from: from, to: to) : nil
         let lang = language, pace = preferences.pace
         load { [weak self] in
             let result: Walk
             if let existing { result = existing }
-            else { result = try await Network.walk(from.coord, to.coord, lang, pace: pace) }
+            else { result = try await Network.walk(from.coord, to.coord, lang, pace: pace, measured: measured) }
             guard let self, !Task.isCancelled else { return }
             self.walkTarget = to
             self.walkNext = then

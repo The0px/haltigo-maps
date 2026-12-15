@@ -257,16 +257,20 @@ export class FootGraph {
     }
     return { roads, paths }
   }
-  search({ origin, points, mode, pace }: FootQuery): Walk | (WalkSummary | null)[] | undefined {
+  search(
+    { origin, points, mode, pace }: FootQuery,
+    partialTable = false,
+  ): Walk | (WalkSummary | null)[] | undefined {
     const start = this.snap(origin)
     const targets = points.map((p) => this.snap(p))
-    if (!start || targets.some((t) => !t)) return
+    if (!start || (mode === 'route' || !partialTable ? targets.some((t) => !t) : !targets.some(Boolean)))
+      return
     const reverse = mode === 'to'
     const costs = new Float64Array(this.nodes.length).fill(Infinity)
     const via = new Array<Edge | undefined>(this.nodes.length)
     const queue = new Queue()
     const pending = new Set<number>()
-    for (const t of targets) for (const end of endpoints(t!, !reverse)) pending.add(end.id)
+    for (const t of targets) if (t) for (const end of endpoints(t, !reverse)) pending.add(end.id)
     for (const init of endpoints(start, reverse)) {
       const cost = init.meters * costPerMeter(start.edge)
       costs[init.id] = cost
@@ -339,7 +343,7 @@ export class FootGraph {
         ? directions(target.point, hops, requested, origin, pace)
         : directions(start.point, hops.reverse(), origin, requested, pace)
     }
-    if (!used) return targets.map((t, i) => finish(t!, points[i])?.summary ?? null)
+    if (!used) return targets.map((t, i) => (t && finish(t, points[i])?.summary) ?? null)
     const result = finish(targets[0]!, points[0])
     if (!result) return
     const { path, steps, summary } = result

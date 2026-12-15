@@ -28,7 +28,8 @@ struct TransitQuery: Encodable, Sendable {
     var native: Bool?
     var `operator`: String?
     var mode: Transport?
-    var line, stop, ref, day, query: String?
+    var line, stop, ref, day, query, preferredLine: String?
+    var stopsOnly: Bool?
     var near, center: Geo?
     var radius: Int?
     var tracks: Bool?
@@ -117,10 +118,10 @@ enum Network {
         let mode = "route"
         let pace: String
     }
-    static func walk(_ from: Geo, _ to: Geo, _ language: Language, pace: String) async throws -> Walk {
+    static func walk(_ from: Geo, _ to: Geo, _ language: Language, pace: String, measured: Bool = false) async throws -> Walk {
         guard from.inRegion, to.inRegion, from.distance(to) >= 1 else { throw URLError(.badURL) }
         try Task.checkCancellation()
-        let permit = await DirectionsBudget.limits?.reserve(at: unixTime()) ?? false
+        let permit = measured ? false : (await DirectionsBudget.limits?.reserve(at: unixTime()) ?? false)
         let route = try await send(.walk, FootQuery(language: language, origin: from, points: [to], googleMaps: permit, pace: pace), as: Walk.self)
         guard route.path.count >= 2, route.duration > 0 else { throw URLError(.cannotParseResponse) }
         return route

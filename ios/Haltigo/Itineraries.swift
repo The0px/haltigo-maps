@@ -25,7 +25,7 @@ struct TimePanel: View {
         let range = Date.now.addingTimeInterval(-60)...Date.now.addingTimeInterval(365 * 86400)
         ScrollView {
             VStack(spacing: 16) {
-                if store.page == .planner {
+                if store.page != .board {
                     Picker(lang.text("Horaires"), selection: $arrive) {
                         Text(lang.text("Départ")).tag(false)
                         Text(lang.text("Arriver avant")).tag(true)
@@ -45,63 +45,25 @@ struct TimePanel: View {
     }
 }
 
-struct PlannerPanel: View {
-    @Environment(Dashboard.self) private var store
-    var body: some View {
-        let lang = store.language
-        HStack(spacing: 8) {
-            VStack(spacing: 6) {
-                Row(icon: store.useLocation ? "location.fill" : "circle", title: store.useLocation ? lang.text("Ma position") : store.origin?.name ?? lang.text("Départ")) { store.choose(.departure) }
-                    .accessibilityIdentifier("plan.from")
-                Divider().padding(.leading, 40)
-                Row(icon: "mappin.circle.fill", title: store.destination?.name ?? lang.text("Où vas-tu ?")) { store.choose(.arrival) }
-                    .accessibilityIdentifier("plan.to")
-            }
-            Button(lang.text("Inverser"), systemImage: "arrow.up.arrow.down") { store.swap() }
-                .buttonBorderShape(.circle).buttonStyle(.glass).controlSize(.large).labelStyle(.iconOnly)
-                .disabled(store.resolvedOrigin == nil || store.destination == nil)
-        }.padding(14).background(.secondary.opacity(0.08), in: .rect(cornerRadius: 22))
-        if !store.useLocation {
-            Button(lang.text("Ma position"), systemImage: "location.fill") { store.fromGPS() }
-                .font(.subheadline.bold()).buttonStyle(.glass).controlSize(.large)
-        } else if store.position == nil {
-            LocationMessage()
-        }
-        HStack(spacing: 10) {
-            ForEach([false, true], id: \.self) { arrival in
-                let selected = store.arriveBy == arrival
-                Button {
-                    store.pickerArrival = arrival
-                    store.timePicker = true
-                } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Label(lang.text(arrival ? "Arriver avant" : "Départ"), systemImage: arrival ? "flag" : "clock")
-                            .font(.subheadline)
-                        if selected && store.scheduled {
-                            Text(store.at, format: .dateTime.day().month(.abbreviated).hour().minute())
-                        } else { Text(lang.text(!arrival && !store.scheduled ? "Maintenant" : "Choisir l’heure")) }
-                    }
-                    .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(selected ? Color.sunflower.opacity(0.22) : .secondary.opacity(0.10), in: .rect(cornerRadius: 18))
-                }.buttonStyle(.plain).accessibilityIdentifier(arrival ? "plan.arrive" : "plan.depart")
-            }
-        }
-        Row(icon: "slider.horizontal.3", title: lang.text("Transports"),
-            detail: store.filter == Filter() ? lang.text("Tous les réseaux") : filterName(store.filter, lang)) {
-            store.show(.filters, .large)
-        }
-        let ready = store.resolvedOrigin != nil && store.destination != nil && !store.busy
-        ActionButton(title: lang.text("Calculer l’itinéraire"), icon: "arrow.turn.up.right", enabled: ready) { store.plan() }
-        if let from = store.resolvedOrigin, let to = store.destination, from.coord.distance(to.coord) <= 15000 {
-            Button(lang.text("Tout à pied"), systemImage: "figure.walk") { store.previewWalk(from: from, to: to) }
-                .font(.headline).buttonStyle(.glass).controlSize(.large).frame(maxWidth: .infinity).disabled(!ready)
-        }
-    }
-}
-
 struct BoardPanel: View {
     @Environment(Dashboard.self) private var store
+    @Environment(\.dynamicTypeSize) private var type
+
+    private var departuresTitle: some View {
+        Text(store.language.text("Prochains départs")).font(.headline)
+    }
+
+    private var boardTime: some View {
+        Button {
+            store.pickerArrival = false
+            store.timePicker = true
+        } label: {
+            if let date = store.boardAt { Text(date, format: .dateTime.day().month().hour().minute()) }
+            else { Label(store.language.text("Maintenant"), systemImage: "clock") }
+        }
+        .font(.subheadline).buttonStyle(.glass).controlSize(.large)
+    }
+
     var body: some View {
         let lang = store.language
         if let board = store.board {
@@ -117,28 +79,32 @@ struct BoardPanel: View {
                     store.show(.planner, .large)
                 }
             }
-            HStack {
-                Text(lang.text("Prochains départs")).font(.headline)
-                Spacer()
-                Button {
-                    store.pickerArrival = false
-                    store.timePicker = true
-                } label: {
-                    if let date = store.boardAt { Text(date, format: .dateTime.day().month().hour().minute()) }
-                    else { Label(lang.text("Maintenant"), systemImage: "clock") }
-                }.font(.subheadline).buttonStyle(.glass).controlSize(.large)
+            ViewThatFits(in: .horizontal) {
+                HStack { departuresTitle.fixedSize(); Spacer(minLength: 0); boardTime.fixedSize() }
+                if store.boardAt == nil {
+                    HStack { departuresTitle.fixedSize(); Spacer(minLength: 0); boardTime.labelStyle(.iconOnly).fixedSize() }
+                }
+                VStack(alignment: .leading, spacing: 6) { departuresTitle; boardTime }
             }
             if store.storedBoard { Text(lang.text("Horaires prévus uniquement")).font(.footnote).foregroundStyle(.secondary) }
             ForEach(board.departures) { item in
                 Button { store.openTrip(item.run, start: item.index) } label: {
-                    HStack(spacing: 9) {
-                        LineBadge(line: item.line, badge: item.badge)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.destination).font(.subheadline.bold()).multilineTextAlignment(.leading).lineLimit(2)
-                            TimeInfo(time: item)
+                    let badge = LineBadge(line: item.line, badge: item.badge)
+                    let time = Text(clock(item.departure)).monospacedDigit().font(.headline)
+                        .strikethrough(item.cancelled).fixedSize()
+                    let info = VStack(alignment: .leading, spacing: 4) {
+                        Text(item.destination).font(.subheadline.bold()).multilineTextAlignment(.leading).lineLimit(2)
+                        TimeInfo(time: item)
+                    }
+                    Group {
+                        if type <= .xLarge {
+                            HStack(spacing: 8) { badge.layoutPriority(1); info; Spacer(minLength: 0); time }
+                        } else {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack { badge; Spacer(minLength: 0); time }
+                                info
+                            }
                         }
-                        Spacer(minLength: 4)
-                        Text(clock(item.departure)).monospacedDigit().font(.headline).strikethrough(item.cancelled)
                     }.frame(minHeight: 47).contentShape(.rect)
                 }.buttonStyle(.plain)
                     .accessibilityIdentifier("departure." + item.line.operator)
@@ -199,6 +165,39 @@ struct LinePanel: View {
     }
 }
 
+private struct JourneyTimes: View {
+    @Environment(Dashboard.self) private var store
+    let journey: Journey
+    var opens = false
+
+    var body: some View {
+        let start = journey.leaveAt, end = journey.arriveAt
+        let date = store.language.rideDay(start, relativeTo: store.now)
+        let until = store.language.rideDay(end, relativeTo: store.now)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(date == until ? date : date + " → " + until)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { time(start, end).fixedSize(); Spacer(minLength: 0); duration(start, end).fixedSize() }
+                VStack(alignment: .leading, spacing: 6) { time(start, end); duration(start, end) }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func time(_ start: Seconds, _ end: Seconds) -> some View {
+        Text("\(clock(start)) → \(clock(end))").font(.title3.bold().monospacedDigit())
+    }
+
+    private func duration(_ start: Seconds, _ end: Seconds) -> some View {
+        HStack(spacing: 6) {
+            Text("\(max(1, (end - start + 59) / 60)) min")
+                .font(.subheadline.bold()).padding(.horizontal, 12).padding(.vertical, 7)
+                .background(Color.sunflower.opacity(0.24), in: .capsule)
+            if opens { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+        }
+    }
+}
+
 struct JourneysPanel: View {
     @Environment(Dashboard.self) private var store
     var body: some View {
@@ -210,16 +209,20 @@ struct JourneysPanel: View {
         ForEach(store.plans) { plan in
             Button { store.openItinerary(plan) } label: {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("\(clock(plan.departure)) → \(clock(plan.arrival))").font(.title3.bold().monospacedDigit())
-                        Spacer()
-                        Text("\(max(1, (plan.arrival - plan.departure + 59) / 60)) min").font(.headline)
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 7) { ForEach(plan.legs) { leg in LineBadge(line: leg.line, badge: leg.badge) } }
+                    JourneyTimes(journey: plan, opens: true)
+                    if plan.legs.count == 1, let leg = plan.legs.first {
+                        HStack(spacing: 10) {
+                            LineBadge(line: leg.line, badge: leg.badge)
+                            Text(leg.destination).font(.subheadline.weight(.semibold))
+                                .multilineTextAlignment(.leading).lineLimit(2)
+                        }
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 7) { ForEach(plan.legs) { leg in LineBadge(line: leg.line, badge: leg.badge) } }
+                        }
                     }
                     if plan.walkingSeconds > 0 && plan.walkingMetres > 0 {
-                        Label("\(Int(ceil(plan.walkingSeconds / 60))) min · \(Int(plan.walkingMetres)) m", systemImage: "figure.walk")
+                        Label("\(Int(ceil(plan.walkingSeconds / 60))) min · \(lang.walkDistance(plan.walkingMetres))", systemImage: "figure.walk")
                             .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                     } else if plan.legs.count == 1 {
                         Label(lang.text("Trajet direct"), systemImage: "arrow.right")
@@ -235,20 +238,56 @@ struct JourneysPanel: View {
     }
 }
 
+private struct RideStops: View {
+    let leg: Leg
+
+    var body: some View {
+        let color = Color(uiColor: UIColor(transit: leg.line.color))
+        VStack(alignment: .leading, spacing: 0) {
+            stop(leg.from, color: color, arrival: false)
+            stop(leg.to, color: color, arrival: true)
+        }
+    }
+
+    private func stop(_ call: Visit, color: Color, arrival: Bool) -> some View {
+        HStack(alignment: .center, spacing: 9) {
+            Circle()
+                .fill(.background)
+                .overlay(Circle().strokeBorder(color, lineWidth: 3))
+                .frame(width: 13, height: 13)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(call.stop.name).font(.subheadline.weight(.semibold))
+                if call.platform != nil || call.delay > 0 || call.cancelled || call.status == "updated" {
+                    TimeInfo(time: call)
+                }
+            }
+            Spacer(minLength: 3)
+            Text(clock(arrival ? call.arrival : call.departure))
+                .monospacedDigit().bold().fixedSize()
+        }
+        .padding(.vertical, 7)
+        .background(alignment: .leading) {
+            GeometryReader { geo in
+                Rectangle().fill(color).frame(width: 3, height: geo.size.height / 2)
+                    .offset(x: 5, y: arrival ? 0 : geo.size.height / 2)
+            }.allowsHitTesting(false)
+        }
+    }
+}
+
 struct ItineraryPanel: View {
     @Environment(Dashboard.self) private var store
     var body: some View {
         let lang = store.language
         if let journey = store.itinerary {
-            HStack {
-                Text("\(clock(journey.leaveAt)) → \(clock(journey.arriveAt))").font(.title2.bold().monospacedDigit())
-                Spacer()
-                Text("\((journey.arriveAt - journey.leaveAt + 59) / 60) min").font(.headline)
-            }
+            JourneyTimes(journey: journey)
             if store.scheduled && store.arriveBy {
                 let late = journey.arriveAt > store.timestamp
-                Label(lang.text("Arriver avant") + " " + clock(store.timestamp), systemImage: late ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .font(.subheadline.bold()).foregroundStyle(late ? Color.red : Color.onTime)
+                let margin = lang.arrivalMargin(store.timestamp - journey.arriveAt)
+                Label(lang.text("Arriver avant") + " " + clock(store.timestamp) + " · " + margin, systemImage: late ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(late ? Color.red : Color.onTime)
+                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    .background((late ? Color.red : Color.onTime).opacity(0.10), in: .rect(cornerRadius: 18))
             }
             ActionButton(title: lang.text(store.itineraryIndex > 0 ? "Continuer" : "Démarrer"), icon: "location.fill", enabled: !store.busy) { store.goToNextLeg() }
             if journey.paths.values.contains(where: { $0.source == "google" }) { WalkingWarning() }
@@ -262,22 +301,30 @@ struct ItineraryPanel: View {
                 Button { store.openTrip(leg.run, leg: leg) } label: {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack { LineBadge(line: leg.line, badge: leg.badge); Text(leg.destination).font(.subheadline.bold()); Spacer(); Image(systemName: "chevron.right") }
-                        HStack { Text(clock(leg.from.departure)); Text(leg.from.stop.name); Spacer(); TimeInfo(time: leg.from) }
-                        HStack { Text(clock(leg.to.arrival)); Text(leg.to.stop.name) }
+                        RideStops(leg: leg)
                     }.font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                         .padding(16).background(.secondary.opacity(0.09), in: .rect(cornerRadius: 20))
                 }.buttonStyle(.plain)
             }
             walkRow(journey, journey.legs.count)
+            Button {
+                store.move(.fit(journey.overview))
+                store.level = .small
+            } label: {
+                Label(lang.text("Tout le trajet"), systemImage: "map").frame(maxWidth: .infinity, minHeight: 28)
+            }.buttonStyle(.glass).controlSize(.large)
         }
     }
 
     @ViewBuilder private func walkRow(_ journey: Journey, _ index: Int) -> some View {
         if let link = journey.link(index, origin: store.resolvedOrigin, destination: store.destination) {
             let seconds = journey.paths[index]?.duration ?? Int(link.next?.walk ?? journey.walk)
-            Row(icon: "figure.walk", title: store.language.text("À pied") + " · \((seconds + 59) / 60) min", detail: link.to.name) {
-                store.previewWalk(from: link.from, to: link.to, then: link.next)
+            let length = journey.paths[index]?.distance ?? link.next?.metres ?? journey.metres
+            let label = store.language.text("À pied") + " · \((seconds + 59) / 60) min · " + store.language.walkDistance(length)
+            Row(icon: "figure.walk", title: label, detail: link.from.name + " → " + link.to.name) {
+                store.previewWalk(link)
             }
+            .accessibilityIdentifier("walk.link.\(index)")
             .disabled(store.busy)
         }
     }
@@ -304,10 +351,7 @@ struct VehiclePanel: View {
             HStack {
                 Chip(text: lang.text("Tout le trajet"), symbol: "map") { store.move(.fit(item.path)); store.level = .small }
                 if active {
-                    Chip(text: lang.text(store.focus == .driver ? "Suivre" : "Vue du conducteur"),
-                         symbol: store.focus == .driver ? "scope" : "steeringwheel", prominent: true) {
-                        store.followVehicle(driver: store.focus != .driver)
-                    }
+                    Chip(text: lang.text("Suivre"), symbol: "location.fill", prominent: true) { store.followVehicle() }
                 }
             }
             if display?.done != true {
@@ -381,11 +425,8 @@ struct RidePanel: View {
                 Text(clock(item.calls[ride.to].arrival)).font(.headline.monospacedDigit())
             }
             ProgressView(value: ride.fraction(progress.offset))
-            if store.trackedPosition != nil {
-                Chip(text: lang.text(store.focus == .driver ? "Suivre" : "Vue du conducteur"),
-                     symbol: store.focus == .driver ? "scope" : "steeringwheel", prominent: true) {
-                    store.followVehicle(driver: store.focus != .driver)
-                }
+            if store.trackedPosition != nil && store.focus != .vehicle {
+                Chip(text: lang.text("Suivre"), symbol: "location.fill", prominent: true) { store.followVehicle() }
             }
             Text(lang.text(progress.source.description) + " · " + lang.text("Descendre à {0}", item.calls[ride.to].stop.name)).font(.subheadline)
             if let notice = store.notice { Text(notice).font(.headline) }
@@ -399,6 +440,9 @@ struct RidePanel: View {
 }
 
 struct SharingPreference: View {
+    private func receiptTime(_ at: Int) -> String {
+        clock(at) + String(format: ":%02d", at % 60)
+    }
     @Environment(Dashboard.self) private var store
     var body: some View {
         let lang = store.language
@@ -426,6 +470,16 @@ struct SharingPreference: View {
                     Text(relay.nearby == 1 ? lang.text("1 voyageur à proximité") :
                             lang.text("{0} voyageurs à proximité", String(relay.nearby)))
                         .font(.subheadline.monospacedDigit())
+                    if let at = relay.receipt.received {
+                        Label(lang.text("Message Bluetooth reçu à {0}", receiptTime(at)), systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.monospacedDigit()).foregroundStyle(.green)
+                        if let background = relay.receipt.background {
+                            Text(lang.text("Reçu en arrière-plan à {0}", receiptTime(background)))
+                                .font(.footnote.monospacedDigit())
+                        }
+                    } else {
+                        Text(lang.text("En attente d’un message de ce trajet…")).font(.footnote).foregroundStyle(.secondary)
+                    }
                     Text(lang.text("Seuls les voyageurs qui participent avec Haltigo sont comptés."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if store.shareError {
@@ -444,6 +498,14 @@ struct SharingPreference: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            DisclosureGroup(lang.text("Tester avec deux téléphones")) {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("1. " + lang.text("Sur les deux téléphones, active l’aide et autorise le Bluetooth. Avec Internet, choisis le même départ et touche « Je suis à bord »."))
+                    Text("2. " + lang.text("Dans le suivi, attends « Message Bluetooth reçu » sur chaque téléphone. Coupe le Wi-Fi et les données mobiles des deux. Garde le Bluetooth activé."))
+                    Text("3. " + lang.text("Note l’heure et verrouille les deux écrans une minute. Au retour, regarde sur chacun si un message a été reçu pendant cette minute."))
+                    Text(lang.text("L’heure reste visible cinq minutes, tant que le partage est actif. Elle confirme l’échange, même sans signal GPS.")).foregroundStyle(.secondary)
+                }.font(.footnote).fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
+            }.font(.subheadline.weight(.semibold))
         }
         .padding(14)
         .background(Color.accentColor.opacity(0.08), in: .rect(cornerRadius: 22))
@@ -457,15 +519,16 @@ struct WalkPanel: View {
         if let walk = store.walking {
             let cues = walk.walk.cues
             let remaining = 1 - min(1, walk.offset / max(1, walk.course.length))
-            Label("\(Int(ceil(Double(walk.walk.duration) * remaining / 60))) min · \(Int(walk.walk.distance * remaining)) m", systemImage: "figure.walk")
+            Label("\(Int(ceil(Double(walk.walk.duration) * remaining / 60))) min · \(lang.walkDistance(walk.walk.distance * remaining))", systemImage: "figure.walk")
                 .font(.headline)
             if let notice = store.notice { Text(notice).font(.headline) }
             else if store.walkStarted && !walk.fresh {
                 if store.locationStatus == .ready { Text(lang.text("Recherche du signal GPS…")).font(.headline) }
                 else { LocationMessage() }
             }
-            else if cues.indices.contains(walk.cue) {
-                Text(cues[walk.cue].labels?[lang.rawValue] ?? cues[walk.cue].text).font(.headline)
+            else if !store.walkStarted, let target = store.walkTarget {
+                Label(target.name, systemImage: "mappin.circle.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             }
             if walk.walk.source == "google" {
                 WalkingWarning()
@@ -489,8 +552,8 @@ struct WalkPanel: View {
                 ActionButton(title: lang.text("Démarrer la marche"), icon: "location.fill") { store.startWalk() }
             }
             ForEach(Array(cues.enumerated()), id: \.offset) { i, cue in
-                Row(icon: i == walk.cue ? "location.fill" : "arrow.turn.up.right",
-                    title: cue.labels?[lang.rawValue] ?? cue.text, detail: "\(Int(cue.at)) m") {
+                Row(icon: cue.symbol,
+                    title: cue.labels?[lang.rawValue] ?? cue.text, detail: i == 0 ? lang.text("Départ") : lang.walkDistance(cue.at)) {
                     store.move(.point(walk.course.point(cue.at), 19))
                     store.level = .small
                 }

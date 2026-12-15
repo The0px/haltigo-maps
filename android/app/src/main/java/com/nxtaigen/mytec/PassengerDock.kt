@@ -99,10 +99,14 @@ internal fun PassengerDock(model: NativeDashboard, selected: Page, narrow: Boole
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 426.dp).fillMaxWidth().height(height - 16.dp),
-            color = palette.surfaceContainer,
+            color = palette.surfaceContainerLowest,
+            border =
+                androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    palette.outlineVariant.copy(alpha = .68f),
+                ),
             shape = CircleShape,
-            shadowElevation = 5.dp,
-            tonalElevation = 2.dp,
+            shadowElevation = 7.dp,
         ) {
             Row(
                 Modifier.fillMaxSize()
@@ -169,7 +173,22 @@ internal fun PassengerDock(model: NativeDashboard, selected: Page, narrow: Boole
                     ) {
                         BadgedBox(
                             badge = {
-                                if (key == Page.FILTERS && model.filter != MapFilter()) Badge()
+                                if (key == Page.FILTERS && model.filter != MapFilter()) {
+                                    val name = model.filter.line?.name
+                                    if (name != null && name.length <= 4 && !narrow) {
+                                        Badge(
+                                            containerColor = Ink,
+                                            contentColor = androidx.compose.ui.graphics.Color.White,
+                                        ) {
+                                            Text(
+                                                name,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    } else Badge(containerColor = palette.primary)
+                                }
                             },
                         ) {
                             Symbol(icon, size = 22, tint = ink)

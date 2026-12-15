@@ -83,9 +83,10 @@ export async function route(
   end: Coord,
   signal: AbortSignal,
   pace: WalkingPace = 'normal',
+  measured = false,
 ) {
   signal.throwIfAborted()
-  const googleMaps = await requestMapService('directions')
+  const googleMaps = !measured && (await requestMapService('directions'))
   return footRequest({ origin, points: [end], mode: 'route', pace }, signal, googleMaps)
 }
 

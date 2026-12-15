@@ -22,9 +22,9 @@ Choisis **Français**, **Nederlands** ou **Deutsch** dans **Paramètres → Lang
 
 ## Voyager en Belgique
 
-1. Sur Android, la barre du bas donne accès à la carte, aux horaires, aux favoris et aux transports. Ouvre **Transports** (ou **Filtres** sur petit écran), choisis par exemple **TEC → Métro → M2**, puis **Appliquer**. Sur le site, touche un réseau ou un mode dans **Transports**. Les lignes du métro léger apparaissent à Charleroi. Touche à nouveau ton choix pour le retirer ou sélectionne **Tout afficher**. **Paramètres → Trajets → Réseau à l’ouverture** mémorise ton réseau préféré.
+1. Sur Android et iPhone, la barre du bas donne accès à la carte, aux horaires, aux favoris et aux transports. Ouvre **Transports** (ou **Filtres** sur petit écran), choisis par exemple **TEC → Métro → M2**, puis **Appliquer**. Sur le site, touche un réseau ou un mode dans **Transports**. Les lignes du métro léger apparaissent à Charleroi. Touche à nouveau ton choix pour le retirer ou sélectionne **Tout afficher**. **Paramètres → Trajets → Réseau à l’ouverture** mémorise ton réseau préféré.
 2. Ouvre **Horaires** sur l’accueil. Essaie **Bruxelles-Midi** ou **Brussel-Zuid**, **Gent Sint-Pietersstation**, **Arts-Loi** ou le bus **A1** à Charleroi. Sélectionne une course pour parcourir ses arrêts, ses horaires, ses quais et les changements annoncés.
-3. Sur ordinateur, utilise le formulaire d’accueil. Sur le site mobile, ouvre **Itinéraire**. Dans les applications, touche **Où vas-tu ?**. Choisis deux arrêts, adresses ou lieux. Pour un trajet avec plusieurs opérateurs, enlève les filtres. Par exemple, essaie **Waterloo** du métro de Charleroi vers **Arts-Loi** à Bruxelles avec une arrivée en semaine à 9 h 30. Le calcul tient compte de la marge de correspondance et de la marche finale. Les durées de marche sont estimées. Ouvre une étape à pied pour demander le chemin détaillé et vérifier le temps nécessaire.
+3. Sur ordinateur, utilise le formulaire d’accueil. Sur le site mobile, ouvre **Itinéraire**. Dans les applications, touche **Carte** pour ouvrir le formulaire ou choisis directement **Départ** et **Où vas-tu ?**. Choisis deux arrêts, adresses ou lieux. Pour un trajet avec plusieurs opérateurs, enlève les filtres. Par exemple, essaie **Waterloo** du métro de Charleroi vers **Arts-Loi** à Bruxelles avec une arrivée en semaine à 9 h 30. Le calcul tient compte de la marge de correspondance et de la marche finale. Les durées de marche sont estimées. Ouvre une étape à pied pour demander le chemin détaillé et vérifier le temps nécessaire.
 4. Utilise l’étoile d’un arrêt pour retrouver ses prochains départs même en cas de coupure. Seuls les horaires prévus de la liste non filtrée sont conservés, au maximum 32 départs pendant 24 heures. Les suppressions, retards et voies doivent être revérifiés après la reconnexion.
 5. Sur Android ou iPhone, ouvre la course et vérifie tes arrêts de montée et de descente avant de démarrer. À chaque correspondance, vérifie la course suivante avant de la suivre. Sur le site, garde la page ouverte pour consulter la progression sur la carte nationale.
 
@@ -32,9 +32,7 @@ Sur le site, le point vert indique une observation récente de l’opérateur. S
 
 Zoome sur le quartier pour voir les véhicules en 3D. Les silhouettes et les couleurs représentent les familles de matériel de chaque réseau. Le modèle exact, le nombre de voitures et la voie parcourue par un train restent indicatifs. Les rames articulées utilisent le tracé disponible. En cas d’indisponibilité de la 3D, les étiquettes restent accessibles. Une course à venir propose un **Aperçu du trajet** avec un curseur. L’aperçu ne lance aucune alerte.
 
-Sur le site, touche un véhicule ou un départ, puis **Vue du conducteur**. Les flèches permettent de passer à l’arrêt précédent ou suivant. **Carte** reprend au même endroit dans l’aperçu. **Intérieur** retourne la caméra vers les voyageurs. **Suivre sur la carte** garde le véhicule à l’écran. Quand plusieurs véhicules se trouvent au même endroit, un seul modèle porte la mention **+1**, **+2** ou davantage. Touche le groupe pour choisir ta direction.
-
-Sur une voie reconnue, le passage en tunnel est automatique pendant le suivi. L’affichage suit la voie et la position disponible. La position reste estimée si le réseau ne transmet pas de mesure. Le relief, les cabines et les quais sont des reconstitutions. Les pointillés signalent les portions de ligne sans tracé connu. Les arrêts annoncés à la même minute sont séparés dans l’animation. Les horaires affichés restent ceux de l’opérateur.
+Sur une voie reconnue, le passage en tunnel est automatique pendant le suivi. L’affichage suit la voie et la position disponible. La position reste estimée si le réseau ne transmet pas de mesure. Les quais sont des reconstitutions. Les pointillés bleus guident les étapes à pied. Un tracé discontinu dans la couleur du transport indique une portion de ligne sans tracé connu. Les arrêts annoncés à la même minute sont séparés dans l’animation. Les horaires affichés restent ceux de l’opérateur.
 
 À Charleroi, touche **M2**, **M3** ou **M4** pour les quais détaillés et le guidage du métro léger. Depuis une autre ville, touche **TEC** puis **Métro**. Reviens à la carte nationale avec **Tout afficher** sur l’accueil.
 
@@ -67,13 +65,13 @@ Dans Dokploy, l’application **haltigo-maps** conserve le service Docker Compos
 
 L’application Android utilise Kotlin, Jetpack Compose et Material 3. L’application iPhone et iPad utilise SwiftUI et Liquid Glass à partir d’iOS 26. Les deux utilisent les cartes vectorielles des SDK natifs Google Maps, les mêmes données de transport et les mêmes modèles articulés. Sur iPhone, l’installation passe par TestFlight sur invitation privée ou par [Xcode](ios/README.md).
 
-Sur les deux applications, touche **Carte**, **Horaires**, **Favoris** ou **Transports** dans la barre flottante. Tu peux aussi glisser le doigt sur la barre et le relâcher sur ton choix. À Charleroi, ouvre **Transports**, choisis **M2**, **M3** ou **M4**, puis valide. Sur les écrans larges, la coche en haut du panneau sert à appliquer le choix.
+Sur les deux applications, touche **Carte**, **Horaires**, **Favoris** ou **Transports** dans la barre flottante. Tu peux aussi glisser le doigt sur la barre et le relâcher sur ton choix. À Charleroi, agrandis le panneau de la carte. Touche **M2**, **M3** ou **M4**, puis choisis les deux lieux et **Départ** ou **Arriver avant**. Tu peux toujours passer par **Transports** pour filtrer la carte.
 
 Sur iPhone, touche la cible de la carte pour te retrouver. Si la localisation a été refusée, **Ouvrir les réglages** permet de revoir ton choix. Avec une localisation approximative, tu peux explorer le quartier. Avec une position précise et récente, tu peux aussi partir de **Ma position**.
 
 ### Suivre un véhicule
 
-Ouvre **Horaires**, cherche une gare ou un arrêt et choisis un départ. Quand le véhicule est visible, **Vue du conducteur** suit sa progression sur la carte. Tu peux consulter cette vue sans partager ta position. À l’approche d’un arrêt, l’heure correspond à l’arrivée. Pendant une halte avant le terminus, le bandeau indique le départ. **Départ à confirmer** signifie que le dernier bulletin ne permet pas encore de savoir si le train est parti.
+Ouvre **Horaires**, cherche une gare ou un arrêt et choisis un départ. Quand le véhicule est visible, **Suivre** centre la carte sur sa progression. Tu peux consulter cette vue sans partager ta position. À l’approche d’un arrêt, l’heure correspond à l’arrivée. Pendant une halte avant le terminus, le bandeau indique le départ. **Départ à confirmer** signifie que le dernier bulletin ne permet pas encore de savoir si le train est parti.
 
 Pour être guidé à bord, vérifie **Départ** et **Descendre à**, puis touche **Je suis à bord**. Sur iPhone, l’activité en direct affiche la progression de ton trajet. Sur Android, retrouve le suivi dans la notification du trajet.
 
@@ -84,6 +82,16 @@ Sur Android et iPhone, ouvre **Paramètres → Aide entre voyageurs → Particip
 Pour utiliser l’entraide dans un tunnel, active-la sur les deux téléphones avant de perdre Internet. Ils doivent avoir rejoint la même course en ligne. Autorise le Bluetooth sur iPhone ou les appareils à proximité sur Android. Si la liaison fonctionne, une observation récente d’un autre participant peut aider le suivi. Quand aucun téléphone ne reçoit d’information fiable, la position reste estimée. Le système peut suspendre la détection, en particulier écran verrouillé.
 
 Le nombre de participants à proximité est approximatif. Il peut inclure des utilisateurs de Haltigo dans d’autres véhicules. Seules les indications récentes de la même course sont utilisables pour le suivi.
+
+#### Tester le relais Bluetooth entre deux téléphones
+
+1. Sur les deux téléphones, active **Aide entre voyageurs**. En ligne, choisis la même course, dans le même sens, à la même heure. Touche **Je suis à bord** et autorise le Bluetooth.
+2. Ouvre l’aide dans le suivi. Attends **Message Bluetooth reçu à…** sur chacun. **Relais Bluetooth actif** indique que le relais fonctionne localement. Un nombre de voyageurs ne confirme pas une réception sur cette course.
+3. Désactive les données mobiles, le Wi-Fi et tout partage de connexion sur les deux appareils. Laisse la localisation et le Bluetooth actifs. Vérifie que l’heure de réception avance encore. Note l’heure et verrouille les deux téléphones côte à côte pendant une à deux minutes.
+4. Déverrouille-les. Compare **Reçu en arrière-plan à…** sur l’iPhone et **Reçu écran éteint à…** sur Android. Une heure au milieu du verrouillage, sur chaque téléphone, confirme la réception dans les deux sens dans un essai à deux. Sur iPhone, l’heure indique que l’app était en arrière-plan. Elle seule ne prouve pas que le téléphone était verrouillé.
+5. Pour comparer, coupe le Bluetooth sur un seul téléphone depuis les réglages système en gardant les deux hors ligne. Sur l’autre appareil, l’heure doit cesser d’avancer si personne d’autre ne participe. Rétablis tes connexions et arrête le partage.
+
+La réception concerne un message de la même course, qui peut être un simple signal sans position. Les heures de réception restent en mémoire cinq minutes au maximum et sont effacées à l’arrêt du partage. La découverte peut ralentir ou être suspendue. Consulte les explications d’[Apple](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html) et d’[Android](https://developer.android.com/develop/connectivity/bluetooth/ble/background).
 
 ### Retrouver la version iOS
 
@@ -102,7 +110,7 @@ Pour récupérer les fichiers de développement, ouvre [GitHub Actions → iOS b
 Si tu as déjà MyTEC, ouvre une première fois l’APK de Haltigo Maps **sans désinstaller MyTEC**. L’ancien lien de téléchargement a changé. La signature et l’identifiant Android permettent d’installer la mise à jour par-dessus l’app existante. Lors du passage de l’ancienne interface web aux écrans natifs, choisis à nouveau ta ville et ajoute tes arrêts favoris. L’application native conserve ses propres réglages pour les mises à jour suivantes.
 
 1. Ouvre la [dernière version Android](https://github.com/The0px/haltigo-maps/releases/latest), télécharge le fichier `Haltigo-Maps-…apk` dans les pièces jointes et ouvre-le. Si Android demande une autorisation d’installation, accorde-la au navigateur utilisé pour ce téléchargement. Tu peux la retirer ensuite.
-2. Depuis l’accueil, touche **Transports** pour choisir le réseau et la ligne, puis **Où vas-tu ?** pour préparer ton trajet. Par exemple, choisis la ligne **M2** du TEC de **Waterloo** à **Fontaine**. Le direct, le calcul d’itinéraire et la carte en ligne demandent Internet. Les départs enregistrés en favoris restent disponibles hors connexion. **Paramètres → Visite 3D** ouvre les stations et les cabines détaillées de Charleroi.
+2. Ouvre le panneau de la carte pour choisir ta ligne et tes adresses. Par exemple, choisis la ligne **M2** du TEC de **Waterloo** à **Fontaine**. Le direct, le calcul d’itinéraire et la carte en ligne demandent Internet. Les départs enregistrés en favoris restent disponibles hors connexion. **Paramètres → Stations 3D** ouvre les stations de Charleroi.
 3. Choisis **Démarrer** dans l’itinéraire ou **Je suis à bord** dans la fiche d’une course pendant que l’application est visible. Autorise la position précise pendant l’utilisation, la détection d’activité et les notifications. Dans **Paramètres → Mon trajet**, vérifie le guide vocal et les notifications à chaque arrêt. Tu peux ensuite verrouiller l’écran. Évite de lancer simultanément les alertes web du même trajet.
 4. Si Haltigo Maps ne repère pas ta montée, touche **Je suis à bord**. Utilise **Indiquer mon arrêt** pour recaler le suivi ou **Je ne suis pas à bord** en cas de détection erronée. Les estimations en tunnel peuvent dériver. Vérifie les annonces avant de descendre.
 
@@ -162,37 +170,23 @@ Dans **Itinéraire**, choisis deux points puis **Tout à pied** pour préparer l
 ### Arrêts et fluidité
 
 - Si le TEC donne une seule heure de passage, l’animation freine puis marque environ 12 secondes à quai avant de repartir. Cette pause est raccourcie sur les tronçons très courts. Les durées d’arrêt publiées sont prioritaires. Les arrêts indiqués comme non desservis sont traversés sans pause.
-- En direct, le dessin s’arrête au quai encore devant lui, même si le TEC annonce déjà la station suivante. Si deux relevés consécutifs encadrent un seul quai proche, la carte et la cabine peuvent reconstituer brièvement l’arrêt. Cette reconstitution ne modifie ni les heures de passage ni les notifications.
-- Les rames, la vue cabine et le guidage à pied visent **60 images par seconde** pendant le mouvement. La carte regroupe les modèles 3D visibles sur un calque séparé et réutilise le fond de ville. À pied, la boussole fait pivoter un plan des rues gardé en mémoire. Le tracé, les indications et les boutons restent au-dessus. Si l’appareil peine à suivre, Haltigo Maps réduit progressivement la résolution de la 3D en préservant la netteté des textes et de la carte. La cadence réelle dépend de l’écran et des performances de l’appareil.
+- En direct, le dessin s’arrête au quai encore devant lui, même si le TEC annonce déjà la station suivante. Si deux relevés consécutifs encadrent un seul quai proche, la carte peut reconstituer brièvement l’arrêt. Cette reconstitution ne modifie ni les heures de passage ni les notifications.
+- Les rames et le guidage à pied visent **60 images par seconde** pendant le mouvement. La carte regroupe les modèles 3D visibles sur un calque séparé et réutilise le fond de ville. À pied, la boussole fait pivoter un plan des rues gardé en mémoire. Le tracé, les indications et les boutons restent au-dessus. Si l’appareil peine à suivre, Haltigo Maps réduit progressivement la résolution de la 3D en préservant la netteté des textes et de la carte. La cadence réelle dépend de l’écran et des performances de l’appareil.
 - Le suivi recentre la carte lorsque la rame quitte la zone centrale. Quand toutes les rames visibles sont immobiles, la 3D se met en pause une fois le décor chargé. Un onglet masqué ou une boîte de dialogue ouverte suspend aussi le rendu. Les alertes déjà activées sur le serveur continuent.
 
 ### Retrouver la station et ses accès en 3D
 
 Choisis une ligne puis ouvre **Options de la carte → Stations 3D**. Sur ordinateur, utilise le bouton en forme de bâtiments. Les flèches suivent les arrêts d’une même course dans l’ordre du TEC. Touche le nom de la station pour ouvrir ses horaires. La croix ou la touche Échap rétablit le cadrage précédent.
 
-Sur le **M2**, ouvre **Waterloo** puis avance vers **Palais**. Les pictogrammes bleus indiquent les entrées piétonnes documentées. Ailleurs, le symbole de tram désigne le point d’arrêt TEC. Pour voir les quais en sous-sol, utilise la cabine.
+Sur le **M2**, ouvre **Waterloo** puis avance vers **Palais**. Les pictogrammes bleus indiquent les entrées piétonnes documentées. Ailleurs, le symbole de tram désigne le point d’arrêt TEC.
 
 Depuis la fiche d’une station, **Plan d’accès** ouvre le plan des entrées. Touche un numéro pour situer une entrée. Le tableau affiche jusqu’à quatre passages sur la ligne choisie et conserve les suppressions connues. Il reste accessible si Google Maps est indisponible.
 
-La carte et la cabine partagent les mêmes contours d’immeubles, volumes, toits, repères et arbres. La vue aérienne conserve les profils de toit et les ombres des volumes proches. Ses teintes claires laissent les lignes du tram bien visibles. Dans la cabine, les fenêtres, les enseignes, les vitrines et les matériaux se précisent à l’approche du tram. Les deux vues utilisent des modèles 3D sans photographies de façade ni fond satellite.
+Les bâtiments et les arbres de la carte sont représentés en 3D sans photographies de façade ni fond satellite.
 
-### Voir le trajet depuis la cabine
+### Combiner la marche et un seul métro
 
-Sur la carte nationale, touche un véhicule ou choisis un départ dans **Horaires** puis **Vue à la première personne**. Le bouton **Intérieur** tourne la caméra. Tu peux aussi faire glisser le décor, revenir à la carte, passer d’un arrêt à l’autre ou déplacer le curseur. L’aperçu propose quatre vitesses, de ×1 à ×60. **Direct** permet de rejoindre une course en cours quand sa fiche est ouverte à l’heure actuelle.
-
-L’afficheur suit le tracé du trajet et distingue les positions transmises par l’opérateur des estimations. Une course future ou terminée s’ouvre en aperçu. Le poste de conduite, les sièges et les quais sont des illustrations. Quand le tracé est schématique ou que le fond de carte manque, le décor est simplifié. Les tunnels dépendent des données cartographiées et du réglage de la vue souterraine.
-
-### Métro léger de Charleroi
-
-- Touche une rame sur la carte et choisis **Vue cabine**. Tu suis cette rame sans autoriser la localisation ni démarrer de notifications. Pour passer au suivi personnel, ouvre **Arrêts et suivi** puis **Suivre à bord**.
-- Pour essayer un trajet à l’avance, ouvre une course future dans **Horaires** et choisis **Aperçu en cabine**. Le bouton de vitesse alterne entre ×1, ×4 et ×10. Utilise le curseur, la pause ou les noms d’arrêt. Avec la réduction des animations, lance la lecture manuellement.
-- Pendant un suivi ou un aperçu, **Carte** et **Cabine** changent la vue sans quitter la course. Le bouton d’agrandissement masque le panneau et la même commande le rétablit. La carte passe en mode souterrain sur les tronçons en tunnel. Tu peux conserver la carte claire dans **Paramètres → Carte → Mode souterrain**.
-- Fais glisser la vue pour regarder sur les côtés ou touche le **fauteuil** pour te retourner vers les sièges. Le pupitre et l’écran au-dessus de l’allée indiquent la même station. Quand tu regardes sur le côté, un encart rappelle la ligne, l’arrêt et la distance restante. Le rendu de la cabine et celui des quais utilisent des plans de profondeur séparés pour que le décor ne traverse pas le pupitre. Touche **Regarder devant** ou double-clique dans la cabine pour revenir au pare-brise. Au clavier, place le focus sur la scène, utilise les flèches, **Fin** pour te retourner et **Entrée** pour regarder devant.
-- Pour comparer les deux stations, choisis **Horaires → Waterloo → M2 vers Anderlues → Aperçu en cabine**. Mets en pause à Waterloo, puis avance jusqu’à **Palais**. Dans l’autre sens, pars de Palais vers **Gare Centrale** pour voir l’ascenseur et l’autre mur de Waterloo.
-- À Waterloo et à Palais, les écrans de quai affichent jusqu’à deux départs par sens dans les 90 prochaines minutes. Ils suivent l’heure de la course, y compris quand tu déplaces le curseur en **Aperçu**. Les départs annulés, les arrêts supprimés et les passages sans embarquement sont exclus selon les données disponibles dans Haltigo Maps. La scène ne fait aucun appel supplémentaire au TEC.
-- À essayer sur le M2, les colonnes lumineuses de **Palais**, la verrière de **Piges**, le château d’eau et les halles de **Providence**, les côtés ouverts de **Leernes** et les panneaux rouges de **Fontaine**. Tu peux regarder autour de toi même en pause.
-- Si le navigateur interrompt la 3D, Haltigo Maps garde la course et l’angle de vue tant que la page reste ouverte. Au retour du contexte graphique, la carte recharge les rames et les repères et la cabine redessine le rétroviseur. Pendant la récupération de la cabine, tu peux choisir **Revenir à la carte**.
-- La cabine suit la voie et les quais cartographiés dans le sens de ta course. Les points des horaires peuvent être décalés du milieu des quais. Haltigo Maps raccorde chaque arrêt à son quai pour la scène, en conservant les horaires, les positions mesurées et les notifications du suivi. Le long d’une portion sans correspondance fiable, la cabine reprend le tracé du trajet. Les mentions **Aperçu**, **GPS**, **Tram TEC**, **Capteurs · estimé** ou **Estimation** indiquent la source du déplacement. La cabine peut fonctionner avec un décor partiel en cas de perte de connexion.
+Dans la carte nationale, choisis **M2**, puis **CHARLEROI Waterloo** comme départ et l’arrêt de bus **LEERNES Rue Pastur** comme destination. Choisis une heure d’arrivée un jour de service. Si le M2 dessert Fontaine, la marche finale part de la sortie de la station et compte dans l’heure d’arrivée. Touche **À pied** pour voir le chemin. Les trajets avec une ligne imposée cherchent les arrêts accessibles dans un rayon de 4 km et conservent les plus proches. Pour la marche à Charleroi, les chemins locaux disponibles servent au calcul et au guidage. Quand il manque un chemin, la première durée reste une estimation.
 
 ### Essayer Waterloo → Fontaine
 
@@ -318,7 +312,7 @@ Le site utilise React, l’API JavaScript Google Maps, MapLibre GL et Three.js. 
 
 ### Actualiser les rues, les voies et le décor
 
-Les axes de tunnels et de quais ferroviaires utilisés par la carte et les cabines proviennent de [l’extrait belge Geofabrik](https://download.geofabrik.de/europe/belgium.html). Pour les régénérer, place le fichier PBF dans `.cache/haltigo-rail-extract.osm.pbf` et lance les trois commandes suivantes.
+Les axes de tunnels et de quais ferroviaires utilisés par la carte proviennent de [l’extrait belge Geofabrik](https://download.geofabrik.de/europe/belgium.html). Pour les régénérer, place le fichier PBF dans `.cache/haltigo-rail-extract.osm.pbf` et lance les trois commandes suivantes.
 
 ```sh
 OSMIUM_POOL_THREADS=1 uv run --python 3.13 --no-project --with osmium==4.4.0 python server/extract_tunnels.py .cache/haltigo-rail-extract.osm.pbf
@@ -339,7 +333,7 @@ uv run --python 3.13 --no-project --with rasterio==1.4.4 python server/extract_r
 bun run check
 ```
 
-Le premier script accepte `--rails-only` pour actualiser les voies, quais, tunnels et ponts sans recalculer la marche. L’option `--foot-only` régénère uniquement le graphe piéton. Le second regroupe les contours des bâtiments, les espaces verts, l’eau et les rues proches des lignes dans `data/scenery.json.gz`, sans noms ni adresses. `extract_places.py` crée séparément `shared/destinations.json` à partir des rues et lieux publics du même extrait OpenStreetMap. Les numéros résidentiels en sont exclus. Quand la commune manque, le script recoupe les indications de rue proches ou affiche **Près de** avec une localité voisine. L’index est livré dans le module de recherche du navigateur et dans l’APK. Pour une nouvelle extraction, vérifie que le chemin piéton 1094967693 côté place Verte dessert toujours la verrière. La carte et la cabine ne chargent ce plan qu’une fois par session de page. Les modèles proches se construisent progressivement et les maillages éloignés sont libérés.
+Le premier script accepte `--rails-only` pour actualiser les voies, quais, tunnels et ponts sans recalculer la marche. L’option `--foot-only` régénère uniquement le graphe piéton. Le second regroupe les contours des bâtiments, les espaces verts, l’eau et les rues proches des lignes dans `data/scenery.json.gz`, sans noms ni adresses. `extract_places.py` crée séparément `shared/destinations.json` à partir des rues et lieux publics du même extrait OpenStreetMap. Les numéros résidentiels en sont exclus. Quand la commune manque, le script recoupe les indications de rue proches ou affiche **Près de** avec une localité voisine. L’index est livré dans le module de recherche du navigateur et dans l’APK. Pour une nouvelle extraction, vérifie que le chemin piéton 1094967693 côté place Verte dessert toujours la verrière. La carte ne charge ce plan qu’une fois par session de page. Les modèles proches se construisent progressivement et les maillages éloignés sont libérés.
 
 Le troisième complète ce fichier avec les profils de toit. L’option `--fetch` charge les emprises utiles du Service public de Wallonie dans `.cache/spw/`. Omets cette option pour recalculer les profils à partir du cache. Les données de hauteur du relief sont diffusées par tranches d’environ 3,5 m. Le script compare le profil au sol, la surface du toit et les corniches pour en déduire une forme plausible. Dans l’extrait fourni, 22 293 des 24 000 emprises ont donné un profil, dont 12 093 avec pente. Pour 57 emprises, les mesures aux deux extrémités favorisent un toit à quatre pans. Les hauteurs déclarées dans OpenStreetMap sont prioritaires. Si les deux sources manquent, le volume dépend du quartier et du type de bâtiment.
 
@@ -367,7 +361,7 @@ Le calcul des profils de toit et des trottoirs adapte les données du Service pu
 
 Les limites de chaussée sont adaptées de la couche [Voirie ligne du PICC](https://geoservices.wallonie.be/arcgis/rest/services/TOPOGRAPHIE/PICC_VDIFF/MapServer/20) du Service public de Wallonie sous [licence CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Les décalages et raccords calculés par Haltigo Maps sont des estimations.
 
-Relief simplifié à l’horizon de la cabine, d’après [Copernicus DEM GLO-30](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM). Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+Relief simplifié de Charleroi, d’après [Copernicus DEM GLO-30](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM). Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 
 ### Références visuelles
 

@@ -53,7 +53,12 @@ export function parseQuery(body: unknown, now: number): TransitQuery {
       break
     }
     case 'search':
-      ok = typeof q.query === 'string' && q.query.length <= 120 && (!q.near || inBelgium(q.near))
+      ok =
+        typeof q.query === 'string' &&
+        q.query.length <= 120 &&
+        (!q.near || inBelgium(q.near)) &&
+        (q.preferredLine === undefined || id(q.preferredLine)) &&
+        (q.stopsOnly === undefined || typeof q.stopsOnly === 'boolean')
       break
     case 'line':
       ok = id(q.line)

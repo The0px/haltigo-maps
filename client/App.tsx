@@ -22,19 +22,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import {
-  ChevronUp,
-  Eye,
-  Info,
-  Map as MapIcon,
-  Maximize,
-  Minimize,
-  Moon,
-  Pause,
-  Play,
-  Radio,
-  X,
-} from 'lucide-react'
+import { ChevronUp, Info, Moon, Pause, Play, Radio, X } from 'lucide-react'
 import { readStored, useNetwork, useClock, useStored } from './data'
 import { preferencesFor, type Preferences } from './preferences'
 import { useReducedMotion, useSlide } from './motion'
@@ -82,15 +70,6 @@ import { asPlace, useLocation, useReroute } from './location'
 import { Startup } from './components/Startup'
 import './panels.css'
 
-const Cabin = lazy(() =>
-  import('./cab/Cabin').catch(() => ({
-    default: () => (
-      <div role="status" className="map-pending">
-        {tr('Cabine indisponible. Vérifie ta connexion puis rouvre Haltigo Maps.')}
-      </div>
-    ),
-  })),
-)
 function MissingMap({ onFirstMap }: { onFirstMap?: () => void }) {
   useEffect(() => onFirstMap?.(), [onFirstMap])
   return (
@@ -193,9 +172,6 @@ function Home({
   const [history, pages] = useState<Page[]>(['home'])
   const [recent, setRecent] = useState<Place[]>([])
   const [selected, setSelected] = useState<Ride>()
-  const [cab, setCab] = useState(false)
-  const [wide, setWide] = useState(false)
-  const [spectator, setSpectator] = useState(false)
   const [rate, setRate] = useState(10)
   const [testGuide, setTestGuide] = useState(false)
   const [resumed, setResumed] = useState<SavedWatch>()
@@ -221,14 +197,12 @@ function Home({
   const homePage = current === 'home' || current === 'planner'
   const editing = phone && (current === 'planner' || (current === 'home' && !!active))
   const onboard = current === 'ride'
-  const inCab = onboard && cab
-  const immersive = inCab && wide
   const guidance = onboard || (current === 'routes' && walking)
   const screen = phoneView({
     phone,
     picking: !!picking,
     home: current === 'home',
-    minimized: minimized || immersive,
+    minimized,
     searching: !!active,
   })
   const mapOnly = screen === 'map'
@@ -244,18 +218,11 @@ function Home({
   const ride = useMemo(() => refreshRide(tt, selected), [tt, selected])
   const previewEnd = sim && ride ? previewTime(ride, ride.to) : undefined
   const personal =
-    onboard &&
-    !sim &&
-    !spectator &&
-    !arrival &&
-    ride &&
-    !ride.run.cancelled &&
-    !ride.from.skipped &&
-    !ride.to.skipped
+    onboard && !sim && !arrival && ride && !ride.run.cancelled && !ride.from.skipped && !ride.to.skipped
       ? ride.run.key
       : undefined
   const wantsFix = walking || !!personal || !!walkPlan?.live
-  const mapLocation = !onboard && !walkPlan && !(regional && atlas?.cabin) && !showSettings
+  const mapLocation = !onboard && !walkPlan && !showSettings
   const location = useLocation(wantsFix, mapLocation, device)
   const { fix, point } = location
   const { error: gpsError, retry } = location
@@ -304,8 +271,7 @@ function Home({
   const visibleLine = tracked?.run.line ?? line
   const track = ride && rails.tracks[ride.run.trip.pattern]
   const sensors = useRideSensors(device?.tracking ? undefined : personal, settings.sensors)
-  const nativeProgress =
-    onboard && !sim && !spectator && ride ? androidProgress(tt, ride, tripState) : undefined
+  const nativeProgress = onboard && !sim && ride ? androidProgress(tt, ride, tripState) : undefined
   const previous = useRef<TrackingState | undefined>(undefined)
   const stateAt =
     onboard && ride && track && !arrival && !sim && !nativeProgress
@@ -315,7 +281,7 @@ function Home({
             ride,
             rail: track,
             at,
-            fix: spectator ? undefined : fix,
+            fix,
             vehicle: train?.observation,
             motion: sensors.reading,
             station: stationFix,
@@ -694,21 +660,15 @@ function Home({
       setNotice(tr('Le suivi écran verrouillé est indisponible pour ce trajet.'))
     }
   }
-  function board(r: Ride, watch?: SavedWatch, view: 'ride' | 'cab' | 'voice' | 'resume' = 'ride') {
-    const cabOnly = view === 'cab'
+  function board(r: Ride, watch?: SavedWatch, view: 'ride' | 'voice' | 'resume' = 'ride') {
     const voicePreview = view === 'voice'
     setTestGuide(voicePreview)
     previous.current = undefined
     setStationFix(undefined)
     setResumed(watch)
-    const example =
-      voicePreview ||
-      (view !== 'resume' && !watch && (requiresPreview(r, now, timed) || (cabOnly && !train)))
+    const example = voicePreview || (view !== 'resume' && !watch && requiresPreview(r, now, timed))
     if (!example && view === 'ride') followRide(r)
-    setWide(false)
-    setCab(cabOnly)
-    setSpectator(cabOnly && !example)
-    setRate(cabOnly ? 1 : 10)
+    setRate(10)
     if (current !== 'run' || selected?.run.key !== r.run.key || selected.to.index !== r.to.index)
       setContinuation(routeAfter(r))
     setArrival(undefined)
@@ -719,7 +679,7 @@ function Home({
     setFocus({ points: [rails.station(r.from.station)], zoom: 16.3 })
     push('ride')
     if (voicePreview) expand()
-    if (voicePreview || (cabOnly && example && !reduced)) setPlaying(true)
+    if (voicePreview) setPlaying(true)
   }
   const lastStage = useRef<string>(undefined)
   const lastTracking = useRef(false)
@@ -733,7 +693,7 @@ function Home({
       setShowTracking(false)
       if (walkPlan?.live) setWalkPlan(undefined)
       setWalking(false)
-      if (onboard && !sim && !spectator) back()
+      if (onboard && !sim) back()
     }
     lastTracking.current = device.tracking
     if (!changed || !stage || !tripState) return
@@ -744,13 +704,13 @@ function Home({
     const r = activeRide(tt, tripState)
     if ((stage === 'RIDE' || stage === 'ALIGHT') && r) {
       if (walkPlan?.live) setWalkPlan(undefined)
-      if (!onboard || selected?.run.key !== r.run.key || sim || spectator) {
+      if (!onboard || selected?.run.key !== r.run.key || sim) {
         setShowTracking(false)
         board(r, undefined, 'resume')
       }
     } else if (stage === 'WAIT') {
       if (walkPlan?.live) setWalkPlan(undefined)
-      if (onboard && !sim && !spectator) back()
+      if (onboard && !sim) back()
       setShowTracking(true)
     } else if (stage === 'WALK' && !tripState.ride && onboard && !sim && continuation?.walk) {
       if (!walkPlan?.live) openWalk('fromStation', true)
@@ -770,11 +730,6 @@ function Home({
     if (!ride) return
     if (previewEnd != null && at >= previewEnd) setSimulation(previewTime(ride, ride.from))
     setPlaying(!playing)
-  }
-  function switchView() {
-    setWide(false)
-    setCab(!inCab)
-    follow(true)
   }
   function finishRide(continueTrip = false) {
     if (!ride) return
@@ -818,7 +773,6 @@ function Home({
   }
   function boardFocus(v?: Visit) {
     showMap()
-    if (inCab && (!v || !sim)) setCab(false)
     if (v) {
       follow(sim)
       setFocus(stationFocus(v.station))
@@ -960,9 +914,9 @@ function Home({
   }
   useEffect(frameJourney, [current, key, state.details?.key, state.atStation])
   useEffect(() => {
-    if (!followPoint || !following || inCab || screen === 'panel') return
+    if (!followPoint || !following || screen === 'panel') return
     setFocus({ points: [followPoint], zoom: 16.3, tracking: true })
-  }, [!!followPoint, tracked?.run.key, following, inCab, screen])
+  }, [!!followPoint, tracked?.run.key, following, screen])
   usePanelScroll(
     sidebar,
     screen,
@@ -1015,11 +969,9 @@ function Home({
     const escape = (e: KeyboardEvent) => {
       if (regional || e.key !== 'Escape' || e.defaultPrevented || showTime || showSettings || walkPlan)
         return
-      if (picking || active || immersive || inCab || mapOnly || current !== 'home') e.preventDefault()
+      if (picking || active || mapOnly || current !== 'home') e.preventDefault()
       if (picking) setPicking(undefined)
       else if (active) setActive(undefined)
-      else if (immersive) setWide(false)
-      else if (inCab) switchView()
       else if (mapOnly) expand()
       else if (current !== 'home') back()
     }
@@ -1101,8 +1053,6 @@ function Home({
       data-transit={regional ? '' : undefined}
       data-screen={screen}
       data-page={current}
-      data-cab={inCab ? '' : undefined}
-      data-immersive={immersive ? '' : undefined}
     >
       <div
         data-map-surface=""
@@ -1113,75 +1063,53 @@ function Home({
         <Suspense
           fallback={
             <div role="status" className="map-pending">
-              {inCab ? tr('Ouverture de la cabine…') : tr('Chargement de la carte…')}
+              {tr('Chargement de la carte…')}
             </div>
           }
         >
-          {inCab && track && ride && progress && reading && offset != null ? (
-            <Cabin
-              tt={tt}
-              at={at}
-              rail={track}
-              ride={ride}
-              offset={offset}
-              source={progress.source}
-              reading={reading}
-              underground={!!tunnel}
-              preview={sim}
-              reduced={reduced}
-              active={mapVisible && !dialogOpen}
-              interval={reduced ? 0 : sim ? (playing ? frameTime : 0) : 1000}
-              stopping={!!drawing?.pause}
-            />
-          ) : (
-            <MetroMap
-              startCenter={country ? localMap(networks, settings.homeCity) : cities.charleroi.coord}
-              transit={regional ? atlas : undefined}
-              rider={point}
-              onFirstMap={onFirstMap}
-              tunnel={tunnelMap}
-              tt={tt}
-              settings={{ ...settings, reduceMotion: reduced }}
-              setView={(threeD) => storeSettings({ ...settings, threeD })}
-              line={visibleLine}
-              trains={trains}
-              drawings={drawings}
-              suspended={dialogOpen}
-              station={currentStop}
-              train={tracked?.run.key}
-              focus={focus}
-              rails={rails}
-              interval={timed ? (playing ? frameTime : 0) : 1000}
-              screen={screen}
-              onboard={onboard}
-              end={destinationId}
-              onStation={selectStation}
-              onTrain={selectTrain}
-              onLocate={() => void gps()}
-              highlights={highlights}
-              pins={regional ? undefined : markers}
-              follow={following || !!focus?.rider}
-              followPoint={followPoint}
-              onPan={() => {
-                follow(false)
-                if (focus?.rider) setFocus(undefined)
-                if (regional) atlas?.pan()
-              }}
-              pinMode={!!picking}
-              onPick={(p) => {
-                if (picking && p) choose(picking, p)
-                else setFocus(pinBackup)
-                setPicking(undefined)
-              }}
-            />
-          )}
+          <MetroMap
+            startCenter={country ? localMap(networks, settings.homeCity) : cities.charleroi.coord}
+            transit={regional ? atlas : undefined}
+            rider={point}
+            onFirstMap={onFirstMap}
+            tunnel={tunnelMap}
+            tt={tt}
+            settings={{ ...settings, reduceMotion: reduced }}
+            setView={(threeD) => storeSettings({ ...settings, threeD })}
+            line={visibleLine}
+            trains={trains}
+            drawings={drawings}
+            suspended={dialogOpen}
+            station={currentStop}
+            train={tracked?.run.key}
+            focus={focus}
+            rails={rails}
+            interval={timed ? (playing ? frameTime : 0) : 1000}
+            screen={screen}
+            onboard={onboard}
+            end={destinationId}
+            onStation={selectStation}
+            onTrain={selectTrain}
+            onLocate={() => void gps()}
+            highlights={highlights}
+            pins={regional ? undefined : markers}
+            follow={following || !!focus?.rider}
+            followPoint={followPoint}
+            onPan={() => {
+              follow(false)
+              if (focus?.rider) setFocus(undefined)
+              if (regional) atlas?.pan()
+            }}
+            pinMode={!!picking}
+            onPick={(p) => {
+              if (picking && p) choose(picking, p)
+              else setFocus(pinBackup)
+              setPicking(undefined)
+            }}
+          />
         </Suspense>
-        {onboard && mapVisible && (
-          <div className={'ride-view' + (tunnelMap || inCab ? ' dark' : '')}>
-            <button type="button" className="view-switch" onClick={switchView}>
-              {inCab ? <MapIcon size={18} /> : <Eye size={18} />}
-              {inCab ? tr('Carte') : tr('Cabine')}
-            </button>
+        {onboard && mapVisible && (sim || tunnel) && (
+          <div className={'ride-view' + (tunnelMap ? ' dark' : '')}>
             {tunnel && (
               <span className="tunnel-flag">
                 <Moon size={15} />
@@ -1198,27 +1126,7 @@ function Home({
                 ×{rate}
               </button>
             )}
-            {inCab && (
-              <button
-                className="wide-cab"
-                type="button"
-                aria-label={immersive ? tr('Réduire la cabine') : tr('Agrandir la cabine')}
-                onClick={() => setWide(!wide)}
-              >
-                {immersive ? <Minimize size={19} /> : <Maximize size={19} />}
-              </button>
-            )}
           </div>
-        )}
-        {immersive && sim && (
-          <button
-            type="button"
-            className="float-play"
-            aria-label={playing ? tr('Pause') : tr('Lire le trajet')}
-            onClick={togglePlay}
-          >
-            {playing ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-          </button>
         )}
       </div>
       {regional && (
@@ -1440,7 +1348,6 @@ function Home({
                       estimatedStop={estimatedStop}
                       board={board}
                       chooseRide={chooseRide}
-                      cabin={() => board(ride, undefined, 'cab')}
                       testVoice={() => testVoice(ride)}
                       focus={boardFocus}
                       preview={timed}
@@ -1451,12 +1358,6 @@ function Home({
                       defaults={settings}
                       testGuide={testGuide}
                       resumed={resumed}
-                      spectator={spectator}
-                      join={() => {
-                        previous.current = undefined
-                        followRide(ride)
-                        setSpectator(false)
-                      }}
                       sensors={
                         device?.tracking
                           ? {
@@ -1491,7 +1392,6 @@ function Home({
                       openWalk={openWalk}
                       onWalk={(w, reveal) => {
                         follow(false)
-                        setCab(false)
                         focusWalk(w, reveal)
                       }}
                       finish={finishRide}

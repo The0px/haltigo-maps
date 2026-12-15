@@ -506,96 +506,123 @@ internal fun ApplyFilters(
 }
 
 @Composable
-internal fun FiltersSheet(model: NativeDashboard) {
+internal fun FiltersSheet(model: NativeDashboard, inline: Boolean = false) {
     val f = model.filter
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Section(tr("Réseau"))
-        TextButton(
-            enabled = f != MapFilter() || model.pendingMetro != null,
-            onClick = { model.chooseFilter(MapFilter()) },
-        ) {
-            Text(tr("Tout afficher"))
-        }
-    }
-    val networks = listOf("sncb", "tec", "stib", "delijn")
-    ChoiceStrip(
-        networks.map { it to agencyName(it) },
-        f.operator,
-        columns = 2,
-        allowClear = true,
-        icon = { key, selected ->
-            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp))
-                else {
-                    val dot =
-                        when (key) {
-                            "sncb" -> Color(0xff1166b1)
-                            "tec" -> Color(0xffd8352c)
-                            "stib" -> Color(0xff1984c0)
-                            else -> Color(0xffe6ad04)
-                        }
-                    Box(Modifier.size(13.dp).clip(CircleShape).background(dot))
-                }
-            }
-        },
-    ) {
-        model.chooseFilter(f.operator(it))
-    }
-    Section(tr("Transport"))
-    ChoiceStrip(
-        listOf("train", "bus", "tram", "metro").map { it to modeTitle(it) },
-        f.mode,
-        columns = 2,
-        allowClear = true,
-        icon = { mode, selected ->
-            Symbol(
-                iconFor(mode),
-                size = 22,
-                tint = if (selected) Ink else MaterialTheme.colorScheme.onSurface,
-            )
-        },
-    ) {
-        model.chooseFilter(f.mode(it))
-    }
-    if (
+    val hasLinePicker =
         model.city.id == "charleroi" &&
             (f.operator == null || f.operator == "tec") &&
             (f.mode == null || f.mode == "metro")
-    ) {
-        Section(tr("Métro léger de Charleroi"))
-        ChoiceStrip(
-            charleroiLines.map { it to it },
-            model.pendingMetro ?: f.line?.name,
-            allowClear = true,
-            icon = { line, selected ->
-                val color =
-                    when (line) {
-                        "M2" -> Color(0xff00895e)
-                        "M3" -> Color(0xffffa320)
-                        else -> Color(0xff1762de)
-                    }
-                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-                    if (selected) Icon(Icons.Default.Check, null, Modifier.size(18.dp))
-                    else Box(Modifier.size(12.dp).clip(CircleShape).background(color))
-                }
-            },
-        ) { name ->
-            model.pickMetro(name)
+    val filtered = f != MapFilter() || model.pendingMetro != null
+    val palette = MaterialTheme.colorScheme
+    val networks =
+        remember(model.language) {
+            listOf("sncb", "tec", "stib", "delijn").map { it to agencyName(it) }
         }
+    val modes =
+        remember(model.language) {
+            listOf("train", "bus", "tram", "metro").map { it to modeTitle(it) }
+        }
+    val metros =
+        remember(model.language) { listOf("" to tr("Toutes")) + charleroiLines.map { it to it } }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                tr(if (inline) "Transports" else "Réseau"),
+                modifier = Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            if (filtered)
+                TextButton(
+                    onClick = { model.chooseFilter(MapFilter()) },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) {
+                    Text(tr("Tout afficher"))
+                }
+            else
+                Text(
+                    tr("Tous les réseaux"),
+                    Modifier.heightIn(min = 48.dp).wrapContentHeight().padding(end = 4.dp),
+                    color = palette.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+        }
+        ChoiceStrip(
+            networks,
+            f.operator,
+            allowClear = true,
+            icon = { key, _ ->
+                Box(Modifier.size(9.dp).background(networkColor(key), CircleShape))
+            },
+        ) {
+            model.chooseFilter(f.operator(it))
+        }
+        if (!inline) Section(tr("Transport"))
+        ChoiceStrip(
+            modes,
+            f.mode,
+            allowClear = true,
+            stackIcons = true,
+            icon = { mode, selected ->
+                Symbol(
+                    iconFor(mode),
+                    size = 21,
+                    tint = if (selected) palette.onPrimaryContainer else palette.onSurface,
+                )
+            },
+        ) {
+            model.chooseFilter(f.mode(it))
+        }
+        if (hasLinePicker) {
+            Text(
+                tr("Métro léger de Charleroi"),
+                modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+                style =
+                    if (inline) MaterialTheme.typography.labelLarge
+                    else MaterialTheme.typography.titleMedium,
+                color = if (inline) palette.onSurfaceVariant else palette.onSurface,
+                fontWeight = FontWeight.Bold,
+            )
+            ChoiceStrip(
+                metros,
+                model.pendingMetro ?: f.line?.name.orEmpty(),
+                allowClear = true,
+                lineTint = { key ->
+                    when (key) {
+                        "M2" -> Color(0xff008657)
+                        "M3" -> Color(0xffffa31a)
+                        "M4" -> Color(0xff0666da)
+                        else -> null
+                    }
+                },
+            ) { name ->
+                if (name.isEmpty()) model.chooseFilter(f.copy(line = null))
+                else model.pickMetro(name)
+            }
+        }
+        if (!inline || !hasLinePicker || model.metroFailed)
+            ListRow(
+                tr("Choisir une ligne"),
+                when {
+                    model.metroFailed -> tr("Recherche indisponible")
+                    f.line == null -> tr("Toutes les lignes")
+                    f.line.operator == "tec" && f.line.mode == "metro" -> f.label()
+                    else -> f.line.title
+                },
+                R.drawable.ht_list_filter,
+                onClick = { model.choose(Pick.LINE) },
+            )
     }
-    ListRow(
-        tr("Choisir une ligne"),
-        when {
-            model.metroFailed -> tr("Recherche indisponible")
-            f.line == null -> tr("Toutes les lignes")
-            f.line.operator == "tec" && f.line.mode == "metro" -> f.label()
-            else -> f.line.title
-        },
-        R.drawable.ht_list_filter,
-        onClick = { model.choose(Pick.LINE) },
-    )
 }
+
+internal fun networkColor(key: String) =
+    when (key) {
+        "sncb" -> Color(0xff1166b1)
+        "tec" -> Color(0xffdc372d)
+        "stib" -> Color(0xff1984c0)
+        else -> Color(0xffe6ad04)
+    }

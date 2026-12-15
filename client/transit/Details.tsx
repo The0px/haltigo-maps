@@ -12,7 +12,6 @@ import {
   CornerUpRight,
   Crosshair,
   Eye,
-  ScanEye,
   X,
   Footprints,
   Map,
@@ -177,7 +176,6 @@ export function JourneyStops({
   showInbound,
   section,
   toggleSection,
-  cabin,
   trip,
   now,
   open,
@@ -193,7 +191,6 @@ export function JourneyStops({
   showInbound: () => void
   section: TripSection
   toggleSection: () => void
-  cabin: () => void
   selection: SegmentChoice
   previewAt?: number
   seek: (at?: number) => void
@@ -301,17 +298,11 @@ export function JourneyStops({
           <ChevronRight size={16} />
         </button>
       )}
-      {current && playable && (
+      {current && playable && focus >= 0 && (
         <div className="be-views">
-          {focus >= 0 && (
-            <button type="button" className="soft-btn" onClick={follow}>
-              {following ? <Map size={19} /> : <Crosshair size={19} />}
-              <span>{following ? tr('Tout le trajet') : tr('Suivre sur la carte')}</span>
-            </button>
-          )}
-          <button type="button" className="be-cab-start" onClick={cabin}>
-            <ScanEye size={20} />
-            <span>{tr('Vue du conducteur')}</span>
+          <button type="button" className="soft-btn" onClick={follow}>
+            {following ? <Map size={19} /> : <Crosshair size={19} />}
+            <span>{following ? tr('Tout le trajet') : tr('Suivre sur la carte')}</span>
           </button>
         </div>
       )}
@@ -382,6 +373,9 @@ export type WalkClick = (
   b: { coord: TransitStop['coord']; name: string },
   deadline?: number,
 ) => void
+function street(stop: TransitStop, access?: TransitStop['coord']) {
+  return { name: stop.name, coord: access ?? stop.coord }
+}
 function WalkStep({ metres, walk, open }: { metres: number; walk: number; open: () => void }) {
   if (!metres) return null
   return (
@@ -445,7 +439,13 @@ export function Proposal({
           <div key={i}>
             <WalkStep
               {...leg}
-              open={() => walk(i ? trip.legs[i - 1].to.stop : from, leg.from.stop, leg.from.departure)}
+              open={() =>
+                walk(
+                  i ? trip.legs[i - 1].to.stop : from,
+                  street(leg.from.stop, leg.access),
+                  leg.from.departure,
+                )
+              }
             />
             <button className="be-leg" onClick={() => open(leg)}>
               <span>
@@ -492,7 +492,10 @@ export function Proposal({
             )}
           </div>
         ))}
-        <WalkStep {...trip} open={() => walk(trip.legs.at(-1)!.to.stop, to, trip.arrival)} />
+        <WalkStep
+          {...trip}
+          open={() => walk(street(trip.legs.at(-1)!.to.stop, trip.access), to, trip.arrival)}
+        />
         {footStatus}
       </div>
     </section>

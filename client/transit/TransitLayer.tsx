@@ -17,14 +17,11 @@ import {
   movingAt,
   type AreaTrack,
   type MovingService,
-  type TripResult,
   type RunInfo,
   type TransitStop,
 } from '../../shared/transit'
-import type { MetroService } from './metroService'
 import type { TunnelPath } from '../../shared/tunnelProfile'
 import type { Area } from './coverage'
-import type { SegmentChoice } from '../../shared/segment'
 import { LineBadge, operatorLabel, stopIcon } from './common'
 import { ChevronRight, Signpost } from 'lucide-react'
 import { Modal, useModal } from '../components/Modal'
@@ -35,16 +32,8 @@ export interface Segment extends AreaTrack {
   dashed?: boolean
 }
 
-export type CabSession = {
-  local?: MetroService
-  trip: TripResult
-  selection?: SegmentChoice
-  at?: number
-  close: (at?: number) => void
-}
 export interface TransitDisplay {
   tunnel?: TunnelPath
-  cabin?: CabSession
   stops: TransitStop[]
   anchors?: Coord[]
   vehicles: MovingService[]
@@ -262,7 +251,7 @@ export function TransitLayer({
       (time) => {
         const state = current.current
         const run = state.vehicles[0]
-        if (!run || !state.following || state.cabin || paused.current) return
+        if (!run || !state.following || paused.current) return
         const when = state.at ?? time
         return fleet.current?.position(run, when) ?? displayedCoord(run, when)
       },

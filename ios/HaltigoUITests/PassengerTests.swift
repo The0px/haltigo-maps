@@ -220,10 +220,12 @@ final class PassengerTests: XCTestCase {
 
     func testWelcomeMapAndPlannerWithoutPermissions() throws {
         try launch()
-        try tap("Où vas-tu ?")
+        try tap("plan.to")
+        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 4))
+        try tap("Retour")
+        try tap("Carte")
         XCTAssertTrue(app.buttons["Calculer l’itinéraire"].waitForExistence(timeout: 4))
         capture("Itinéraire")
-        try tap("Retour")
         try tap("Transports")
         try tap("TEC")
         try tap("Métro")
@@ -252,6 +254,13 @@ final class PassengerTests: XCTestCase {
         label.tap()
         verify("1")
         capture("Participation")
+        let instructions = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Tester avec deux téléphones'")).firstMatch
+        XCTAssertTrue(instructions.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        instructions.tap()
+        let tip = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Message Bluetooth reçu'")).firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 4))
+        capture("Test Bluetooth")
+        XCTAssertEqual(toggle.value as? String, "1")
         toggle.tap()
         verify("0")
     }
@@ -306,9 +315,67 @@ final class PassengerTests: XCTestCase {
         try tap("station.sncb." + label)
     }
 
+    func testInlineLineAndTimeSurviveSearch() throws {
+        try openMap()
+        try tap("Carte")
+        let m2 = app.buttons["M2"].firstMatch
+        XCTAssertTrue(m2.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        try tap("M2")
+        XCTAssertTrue(m2.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        capture("Accueil ouvert")
+        try tap("plan.arrive")
+        try tap("Appliquer")
+        try tap("plan.from")
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Waterloo")
+        try tap("station.tec.CHARLEROI Waterloo")
+        XCTAssertTrue(app.buttons["plan.arrive"].firstMatch.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(m2.isSelected)
+        capture("Départ Waterloo")
+    }
+
+    func testSingleLineAndWalkingToAnotherStop() async throws {
+        try openMap()
+        try tap("Carte")
+        let m2 = app.buttons["M2"].firstMatch
+        for _ in 0..<2 where !m2.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        try tap("M2")
+        XCTAssertTrue(m2.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        for (target, input, name) in [
+            ("plan.from", "Waterloo", "CHARLEROI Waterloo"),
+            ("plan.to", "Leernes Rue Pastur", "LEERNES Rue Pastur")
+        ] {
+            let item = app.buttons[target].firstMatch
+            if !item.isHittable { app.scrollViews.firstMatch.swipeDown() }
+            try tap(target)
+            let field = app.textFields.firstMatch
+            XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            field.tap()
+            field.typeText(input)
+            try tap("station.tec." + name)
+        }
+        let calculate = app.buttons["Calculer l’itinéraire"].firstMatch
+        for _ in 0..<2 where !calculate.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        capture("M2 et marche")
+        try tap("Calculer l’itinéraire")
+        let option = app.buttons["journey.choice"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 12))
+        capture("Départs directs")
+        option.tap()
+        let foot = app.buttons["walk.link.1"].firstMatch
+        XCTAssertTrue(foot.waitForExistence(timeout: 6))
+        for _ in 0..<3 where !foot.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        capture("Sortie à pied")
+        try tap("walk.link.1")
+        XCTAssertTrue(app.buttons["Démarrer la marche"].firstMatch.waitForExistence(timeout: 8))
+        try await Task.sleep(for: .milliseconds(850))
+        capture("Chemin à pied")
+    }
+
     func testArriveByTrainJourney() throws {
         try launch()
-        try tap("Où vas-tu ?")
         try station("plan.from", "Charleroi-Central")
         try station("plan.to", "Bruxelles-Midi")
         try tap("plan.arrive")

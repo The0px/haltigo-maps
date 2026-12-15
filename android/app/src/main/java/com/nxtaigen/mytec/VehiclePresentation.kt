@@ -18,11 +18,17 @@ internal fun compassBearing(
     now: Long,
     compass: Double?,
     compassRecent: Boolean,
+    preferCourse: Boolean = true,
 ): Double? {
+    if (!preferCourse && compassRecent && compass != null && compass.isFinite()) return compass
     if (course != null && now - course.second in 0..5 && course.first.isFinite())
         return course.first
     return compass?.takeIf { compassRecent && it.isFinite() }
 }
+
+// Hysteresis keeps a brisk walk from switching north references at each fix.
+internal fun useTravelCourse(wasDriving: Boolean, speed: Double?): Boolean =
+    speed != null && speed.isFinite() && speed >= if (wasDriving) 2.0 else 3.0
 
 // When the device stands upright its top edge points into the sky. Blend
 // toward the back camera axis before that projection becomes singular.

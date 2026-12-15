@@ -1,6 +1,7 @@
 import CoreBluetooth
 import Foundation
 import Observation
+import UIKit
 
 // Created only after the passenger opts into this ride and the server
 // supplies the matching room key. No Bluetooth manager exists at launch.
@@ -10,6 +11,7 @@ final class PassengerRelay: NSObject {
     private static let progress = CBUUID(string: "FA104D1F-1E85-4635-A543-3074D4938DD1")
     private(set) var active = false
     private(set) var nearby = 0
+    private(set) var receipt = RadioReceipt()
     private(set) var hint: Assistance.Sample?
     private var central: CBCentralManager?
     private var host: CBPeripheralManager?
@@ -60,6 +62,7 @@ final class PassengerRelay: NSObject {
         self.expected = expected
         self.sample = sample
         nearby = counter.count(at: now)
+        receipt.expire(at: now)
         if let hint, !hint.fresh(at: now) { self.hint = nil }
         verified = verified.filter { (0...16).contains(now - $0.value) }
         if retry.values.contains(where: { $0 <= now }) {
@@ -122,6 +125,7 @@ final class PassengerRelay: NSObject {
         verified.removeAll()
         hint = nil
         nearby = 0
+        receipt = RadioReceipt()
         counter = NearbyPassengers()
         lastPacket = nil
         lastSent = 0
@@ -162,17 +166,20 @@ final class PassengerRelay: NSObject {
         // A central measured the signal on discovery. A write to our own
         // service does not provide RSSI and must authenticate before counting.
         if id != nil { counter.record(data, at: now) }
+        let background = UIApplication.shared.applicationState == .background
         let tag = tag
         workers[data] = Task.detached(priority: .utility) { [weak self] in
             let result = tag.match(data, expected: expected, at: now)
-            if !Task.isCancelled { await self?.matched(result, packet: data, id: id) }
+            if !Task.isCancelled { await self?.matched(result, packet: data, id: id, received: now, background: background) }
         }
     }
 
-    private func matched(_ result: RideTag.Match?, packet: Data, id: UUID?) {
+    private func matched(_ result: RideTag.Match?, packet: Data, id: UUID?, received: Int, background: Bool) {
         let sender = origins.removeValue(forKey: packet) ?? id
         guard workers.removeValue(forKey: packet) != nil, active, let result else { return }
         let now = unixTime()
+        guard (0...16).contains(now - received) else { return }
+        receipt.record(result, at: received, inBackground: background)
         verified[packet] = now
         if let sender { clients[sender]?.matched = true }
         counter.record(packet, at: now)

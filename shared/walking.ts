@@ -2,7 +2,7 @@ import { tr } from './i18n'
 import type { Fix } from './tracking'
 import { clamp, distance, track } from './geo'
 import { stepText } from './journey'
-import type { Coord, Walk, WalkingPace } from './types'
+import type { Coord, Step, Walk, WalkingPace } from './types'
 import { meters } from './time'
 
 export const paceAdjustment: Record<WalkingPace, number> = { relaxed: 25, normal: 0, brisk: -15 }
@@ -25,6 +25,14 @@ export function walkCourse(walk: Walk) {
 }
 
 export type WalkCourse = ReturnType<typeof walkCourse>
+
+export function stepHeading(step?: Step) {
+  if (!step || step.type === 'arrive') return 'end'
+  if (step.type.includes('roundabout')) return 'roundabout'
+  if (step.modifier === 'uturn') return 'uturn'
+  if (step.type === 'new name') return 'straight'
+  return step.modifier ?? 'straight'
+}
 
 export function walkReading({ path, offsets, walk }: WalkCourse, offset: number) {
   offset = clamp(offset, 0, path.total)

@@ -43,8 +43,6 @@ type Props = {
   sensors: SensorControl
   markStation?: (index: number) => void
   resumed?: SavedWatch
-  spectator: boolean
-  join: () => void
   ride: Ride
   progress: Progress
   reading: RideDisplay
@@ -74,8 +72,6 @@ export function RidePanel({
   sensors,
   markStation,
   resumed,
-  spectator,
-  join,
   ride,
   progress: p,
   reading,
@@ -100,7 +96,7 @@ export function RidePanel({
   finish,
 }: Props) {
   const app = useAndroid()
-  const ownTrip = !preview && !spectator && app?.trip?.ride?.key === ride.run.key
+  const ownTrip = !preview && app?.trip?.ride?.key === ride.run.key
   const { run, from, to } = ride
   const nextCurve = curves.find((t) => t > at)
   const time = preciseClock(at)
@@ -112,16 +108,16 @@ export function RidePanel({
     ),
   )
   const { keepAwake, alertMode: mode } = settings
-  const voice = !ownTrip && !preview && !spectator && settings.voice
+  const voice = !ownTrip && !preview && settings.voice
   const audio = useVoice(voice)
   const [guide, setGuide] = useState(preview && testGuide)
   const announced = useRef<number | undefined>(undefined)
-  const notifications = !isAndroid() && !spectator && settings.notifications
+  const notifications = !isAndroid() && settings.notifications
   const [error, setError] = useState('')
   const sent = useRef(new Set<string>())
   const arrived = p.completed && p.observed && !run.cancelled && !to.skipped
   const finished = arrived || (preview && p.completed)
-  const awake = useWakeLock(!preview && !spectator && !arrived && keepAwake)
+  const awake = useWakeLock(!preview && !arrived && keepAwake)
   const lost =
     p.source === 'outside' || p.source === 'lost' || p.source === 'conflict' || p.source === 'waiting'
   const hybrid = p.source === 'hybrid'
@@ -212,7 +208,7 @@ export function RidePanel({
   return (
     <>
       <Header
-        title={preview ? tr('Aperçu à bord') : spectator ? tr('Vue du tram') : tr('À bord')}
+        title={preview ? tr('Aperçu à bord') : tr('À bord')}
         onBack={back}
         onMap={() => focus()}
         actions={
@@ -283,9 +279,7 @@ export function RidePanel({
             <p>
               {p.completed
                 ? p.observed || preview
-                  ? spectator
-                    ? tr('Fin du trajet de la rame.')
-                    : tr('Descends ici.')
+                  ? tr('Descends ici.')
                   : tr('Arrivée prévue. Vérifie le nom de la station.')
                 : hybrid
                   ? atStop
@@ -297,7 +291,7 @@ export function RidePanel({
                       meters(reading.distance ?? p.toNext)
                   : reading.estimatedStop
                     ? tr('Position estimée à partir des relevés TEC.')
-                    : approaching && !spectator
+                    : approaching
                       ? tr('Prépare-toi à descendre à') + ' ' + to.station.name + '.'
                       : atStop && p.next
                         ? tr('Prochain arrêt ·') + ' ' + p.next.station.name
@@ -327,7 +321,7 @@ export function RidePanel({
             arrived={arrived && !transfer && !target.walkSeconds}
           />
         )}
-        {!preview && !spectator && !warning && !arrived && settings.background && (
+        {!preview && !warning && !arrived && settings.background && (
           <span className={'push-status push-' + push.state}>
             {push.state === 'ready'
               ? tr('Alertes actives · écran verrouillé inclus')
@@ -428,7 +422,7 @@ export function RidePanel({
         )}
         {arrived ? (
           <p className="hint">
-            {spectator ? tr('La rame est arrivée.') : tr('Suivi GPS terminé.')}{' '}
+            {tr('Suivi GPS terminé.')}{' '}
             {transfer
               ? tr('La suite du trajet est disponible ci-dessous.')
               : tr('Tu peux fermer cette page.')}
@@ -441,12 +435,6 @@ export function RidePanel({
                 : tr('Touche un arrêt ou relance la lecture.')
               : tr('Active le son à côté du minuteur pour écouter les annonces.')}{' '}
             {tr('L’aperçu n’utilise ni GPS, ni capteurs, ni notifications.')}
-          </p>
-        ) : spectator ? (
-          <p className="hint">
-            {tr(
-              'Tu suis la rame sans utiliser ta position. Lance le suivi à bord pour activer le GPS et tes alertes.',
-            )}
           </p>
         ) : (
           <>
@@ -562,12 +550,6 @@ export function RidePanel({
             </button>
           </div>
         )}
-        {spectator && !arrived && !warning && (
-          <button type="button" className="primary" onClick={join}>
-            <Navigation size={17} />
-            {tr('Suivre à bord')}
-          </button>
-        )}
         {finished && transfer && (
           <button className="primary" onClick={() => finish(true)}>
             {transfer.run.cancelled ||
@@ -583,7 +565,7 @@ export function RidePanel({
             <ChevronRight size={17} />
           </button>
         )}
-        {!preview && !spectator && (
+        {!preview && (
           <button
             className="soft-btn"
             onClick={

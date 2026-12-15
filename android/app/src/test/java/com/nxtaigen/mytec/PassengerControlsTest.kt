@@ -5,6 +5,15 @@ import org.junit.Test
 
 class PassengerControlsTest {
     @Test
+    fun walkArrowsUseTheManeuverEvenAfterChangingLanguage() {
+        val left = Cue(10.0, "Linksaf", direction = "left")
+        val right = Cue(20.0, "Rechts abbiegen", direction = "right")
+        assertEquals(R.drawable.ht_corner_up_left, left.icon)
+        assertEquals(R.drawable.ht_corner_up_right, right.icon)
+        assertEquals(R.drawable.ht_footprints, Cue(35.0, "Traverse").icon)
+    }
+
+    @Test
     fun dockSelectsReleaseAtAllWidthsAndCancelsOutside() {
         for (width in listOf(244, 330, 420, 1080)) {
             for (i in 0..3) {
@@ -56,6 +65,24 @@ class PassengerControlsTest {
         assertTrue(newer.copy(phase = "VERIFYING").riderStatus().contains("signature"))
         assertTrue(newer.copy(phase = "READY").riderStatus().contains("prête"))
         assertEquals("Hors connexion", newer.copy(message = "Hors connexion").riderStatus())
+    }
+
+    @Test
+    fun onlyVerifiedRadioPacketsProveReceptionAfterUnlock() {
+        val tag = RideTag(ByteArray(32) { it.toByte() })
+        val off = 1_700_000_010L
+        val packet = tag.packet(null, off, 0xbabcde)
+        val invalid = RideTag(ByteArray(32)).match(packet, 64, off)
+        val late = tag.match(packet, 64, off + 19)
+        val none = RadioReceipt().record(invalid, off, true).record(late, off + 19, true)
+        assertEquals(RadioReceipt(), none)
+        val received = none.record(tag.match(packet, 64, off), off, true)
+        val after = tag.packet(RideSignal(72, off + 5), off + 5, 0xbabcde)
+        val opened = received.record(tag.match(after, 64, off + 5), off + 5, false)
+        assertEquals(off, opened.screenOff)
+        assertEquals(off + 5, opened.received)
+        assertNull(opened.recent(off + 301).screenOff)
+        assertEquals(RadioReceipt(), opened.recent(off + 306))
     }
 
     @Test

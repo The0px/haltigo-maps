@@ -13,9 +13,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.toColorInt
 import java.time.*
 import java.time.format.DateTimeFormatter
 
@@ -33,8 +37,8 @@ internal fun metres(length: Int) =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WhenRow(model: NativeDashboard, allowArrival: Boolean = true) {
-    var editing by remember { mutableIntStateOf(0) }
-    var selected by remember { mutableStateOf(false) }
+    var editing by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val arrival = model.arriveBy && allowArrival
     val current = if (allowArrival) model.accessTime else model.boardTime
     if (!allowArrival) {
@@ -65,7 +69,10 @@ internal fun WhenRow(model: NativeDashboard, allowArrival: Boolean = true) {
             }
         }
     } else
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
             for (arrive in listOf(false, true)) {
                 val active = arrive == arrival
                 Surface(
@@ -74,20 +81,26 @@ internal fun WhenRow(model: NativeDashboard, allowArrival: Boolean = true) {
                         editing = 1
                     },
                     shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier =
+                        Modifier.weight(1f).fillMaxHeight().semantics { this.selected = active },
+                    border = if (active) BorderStroke(1.dp, Sun) else null,
                     color =
                         if (active) MaterialTheme.colorScheme.secondaryContainer
                         else MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                        verticalArrangement =
+                            Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Symbol(R.drawable.ht_clock_3, size = 16)
+                            Symbol(
+                                if (arrive) R.drawable.ht_flag else R.drawable.ht_clock_3,
+                                size = 15,
+                            )
                             Text(
                                 if (arrive) tr("Arriver avant") else tr("Départ"),
                                 style = MaterialTheme.typography.labelLarge,
@@ -200,74 +213,169 @@ internal fun WhenRow(model: NativeDashboard, allowArrival: Boolean = true) {
 }
 
 @Composable
+private fun RouteFields(model: NativeDashboard) {
+    val palette = MaterialTheme.colorScheme
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val start = model.origin
+    val destination = model.to
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        color = palette.surfaceContainerLow,
+        border = BorderStroke(1.dp, palette.outlineVariant.copy(alpha = 0.6f)),
+    ) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PlaceButton(
+                        name = if (model.useGPS) tr("Ma position") else start?.name,
+                        start = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = { model.choose(Pick.FROM) },
+                    )
+                    if (!model.useGPS && start == null) {
+                        val narrow =
+                            scale > 1.12f ||
+                                androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize
+                                    .width < 341.dp
+                        Surface(
+                            onClick = model::fromGPS,
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            color = palette.surfaceContainerLowest,
+                            contentColor = palette.primary,
+                            shadowElevation = 1.dp,
+                            shape = RoundedCornerShape(15.dp),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Symbol(
+                                    R.drawable.ht_locate_fixed,
+                                    size = 18,
+                                    label = if (narrow) tr("Ma position") else null,
+                                )
+                                if (!narrow)
+                                    Text(
+                                        tr("Ma position"),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                            }
+                        }
+                    }
+                }
+                // The connector follows the actual divider, including for multi-line addresses.
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    HorizontalDivider(
+                        Modifier.padding(start = 32.dp),
+                        color = palette.outlineVariant,
+                    )
+                    androidx.compose.foundation.Canvas(Modifier.width(20.dp).height(1.dp)) {
+                        for (i in 0..3) drawCircle(
+                            color = palette.onSurfaceVariant.copy(alpha = 0.7f),
+                            radius = 1.5.dp.toPx(),
+                            center = center.copy(y = center.y + (i - 1.5f) * 6.dp.toPx()),
+                        )
+                    }
+                }
+                PlaceButton(
+                    name = destination?.name,
+                    start = false,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { model.choose(Pick.TO) },
+                )
+            }
+            FilledIconButton(
+                onClick = model::swap,
+                colors =
+                    IconButtonDefaults.filledIconButtonColors(
+                        containerColor = palette.surfaceContainerLowest,
+                        contentColor = palette.onSurface,
+                    ),
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Symbol(R.drawable.ht_arrow_down_up, label = tr("Inverser"), size = 20)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaceButton(name: String?, start: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    val caption = tr(if (start) "Départ" else "Destination")
+    Row(
+        modifier
+            .heightIn(min = 50.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { if (name != null) contentDescription = caption }
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (start)
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(14.dp)
+                        .background(palette.surface, CircleShape)
+                        .border(2.dp, palette.primary, CircleShape),
+                )
+            }
+        else Symbol(R.drawable.ht_map_pin, size = 20, tint = palette.onSurface)
+        Text(
+            name ?: if (start) tr("Départ") else tr("Où vas-tu ?"),
+            color = if (name == null) palette.onSurfaceVariant else palette.onSurface,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (name == null) FontWeight.Medium else FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 internal fun PlannerSheet(model: NativeDashboard) {
     val from = model.origin
     val to = model.to
-    val ready = !model.busy && from != null && to != null
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    val enabled = !model.busy && model.pendingMetro == null
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            ListRow(
-                if (model.useGPS) tr("Ma position") else from?.name ?: tr("Départ"),
-                detail =
-                    if (model.useGPS && from == null) tr("Recherche du signal GPS…")
-                    else from?.hint,
-                icon = R.drawable.ht_locate_fixed,
-                shape = rowShape(0, 2),
-                onClick = { model.choose(Pick.FROM) },
-            )
-            ListRow(
-                to?.name ?: tr("Où vas-tu ?"),
-                to?.hint,
-                R.drawable.ht_map_pin,
-                shape = rowShape(1, 2),
-                onClick = { model.choose(Pick.TO) },
-            )
-        }
-        FilledTonalIconButton(onClick = model::swap) {
-            Symbol(R.drawable.ht_arrow_down_up, label = tr("Inverser"))
-        }
-    }
-    if (!model.useGPS && from == null)
-        TextButton(onClick = model::fromGPS) {
-            Symbol(R.drawable.ht_locate_fixed, size = 18)
-            Spacer(Modifier.width(8.dp))
-            Text(tr("Ma position"))
-        }
-    WhenRow(model)
-    ListRow(
-        model.filter.label().ifBlank { tr("Tous les réseaux") },
-        icon = R.drawable.ht_sliders_horizontal,
-        onClick = { model.show(Page.FILTERS) },
-    )
-    Primary(
-        when {
-            from == null -> tr("Choisir le départ")
-            to == null -> tr("Choisir la destination")
-            else -> tr("Calculer l’itinéraire")
-        },
-        icon = if (ready) R.drawable.ht_route else R.drawable.ht_map_pin,
-        enabled = !model.busy,
-        onClick = {
-            when {
-                from == null -> model.choose(Pick.FROM)
-                to == null -> model.choose(Pick.TO)
-                else -> model.planRoutes()
+        RouteFields(model)
+        if (model.useGPS && from == null) Caption(tr("Recherche du signal GPS…"))
+        WhenRow(model)
+        FiltersSheet(model, inline = true)
+        Primary(
+            tr("Calculer l’itinéraire"),
+            icon = R.drawable.ht_route,
+            enabled = enabled,
+            onClick = {
+                when {
+                    from == null -> model.choose(Pick.FROM)
+                    to == null -> model.choose(Pick.TO)
+                    else -> model.planRoutes()
+                }
+            },
+        )
+        if (from != null && to != null && from.point.distance(to.point) <= 15000)
+            FilledTonalButton(
+                onClick = { model.openWalk() },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            ) {
+                Symbol(R.drawable.ht_footprints)
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Tout à pied"))
             }
-        },
-    )
-    if (ready)
-        FilledTonalButton(
-            onClick = { model.openWalk() },
-            enabled = ready,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-        ) {
-            Symbol(R.drawable.ht_footprints)
-            Spacer(Modifier.width(8.dp))
-            Text(tr("Tout à pied"))
-        }
+    }
 }
 
 @Composable
@@ -279,6 +387,59 @@ private fun Summary(model: NativeDashboard) {
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
     )
+}
+
+internal fun travelDay(time: Long, today: LocalDate = day(now())): String {
+    val date = day(time)
+    return when (date) {
+        today -> tr("Aujourd’hui")
+        today.plusDays(1) -> tr("Demain")
+        else -> date.format(DateTimeFormatter.ofPattern("EEE d MMM", AppLanguages.phrases.locale))
+    }
+}
+
+@Composable
+private fun JourneyTimes(route: Journey, opens: Boolean = false) {
+    val start = route.leaveAt
+    val end = route.arriveAt
+    val palette = MaterialTheme.colorScheme
+    val whenLabel =
+        if (day(start) == day(end)) travelDay(start) else travelDay(start) + " → " + travelDay(end)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            whenLabel,
+            style = MaterialTheme.typography.labelLarge,
+            color = palette.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                clock(start) + "  →  " + clock(end),
+                Modifier.align(Alignment.CenterVertically),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Row(
+                Modifier.weight(1f).align(Alignment.CenterVertically),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    minutes(end - start),
+                    Modifier.background(palette.secondaryContainer, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    color = palette.onSecondaryContainer,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (opens) Symbol(R.drawable.ht_chevron_right, size = 18)
+            }
+        }
+    }
 }
 
 @Composable
@@ -296,22 +457,11 @@ internal fun ResultsSheet(model: NativeDashboard) {
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        clock(route.departure) + "  →  " + clock(route.arrival),
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        minutes(route.arrival - route.departure),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Symbol(R.drawable.ht_chevron_right, size = 18)
-                }
+                JourneyTimes(route, opens = true)
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     route.legs.forEach { leg ->
                         ServiceBadge(
@@ -319,6 +469,13 @@ internal fun ResultsSheet(model: NativeDashboard) {
                             leg.service.line.color,
                             leg.service.line.mode,
                         )
+                        if (route.legs.size == 1)
+                            Text(
+                                leg.service.destination,
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                     }
                 }
                 if (route.walkingSeconds > 0)
@@ -348,11 +505,12 @@ internal fun ResultsSheet(model: NativeDashboard) {
 private fun WalkLink(model: NativeDashboard, route: Journey, index: Int) {
     val link = route.link(index, model.origin, model.to) ?: return
     val duration = route.paths[index]?.foot?.duration ?: link.next?.walk ?: route.walk
+    val length = route.paths[index]?.distance ?: link.next?.metres ?: route.metres
     ListRow(
-        tr("À pied") + " · " + minutes(duration.toLong()),
+        tr("À pied") + " · " + minutes(duration.toLong()) + " · " + metres(length),
         link.start.name + " → " + link.end.name,
         R.drawable.ht_footprints,
-        onClick = { if (!model.busy) model.openWalk(link.start, link.end, link.next) },
+        onClick = { if (!model.busy) model.openWalk(link) },
     )
 }
 
@@ -360,23 +518,28 @@ private fun WalkLink(model: NativeDashboard, route: Journey, index: Int) {
 internal fun RouteSheet(model: NativeDashboard) {
     val route = model.route ?: return
     Summary(model)
-    Text(
-        clock(route.leaveAt) +
-            "  →  " +
-            clock(route.arriveAt) +
-            " · " +
-            minutes(route.arriveAt - route.leaveAt),
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-    )
+    JourneyTimes(route)
     val deadline = model.accessTime
     if (model.arriveBy && deadline != null) {
+        val gap = deadline - route.arriveAt
+        val label =
+            when {
+                gap < 0L -> minutes(-gap) + " " + tr("de retard")
+                gap < 60L -> tr("Aucune marge à l’arrivée")
+                else -> minutes(gap / 60 * 60) + " " + tr("d’avance")
+            }
+        val palette = MaterialTheme.colorScheme
         Text(
-            tr("Arriver avant") + " " + clock(deadline),
-            color =
-                if (route.arriveAt > deadline) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
+            tr("Arriver avant") + " " + clock(deadline) + " · " + label,
+            Modifier.fillMaxWidth()
+                .background(
+                    if (gap < 0) palette.errorContainer else palette.tertiaryContainer,
+                    RoundedCornerShape(18.dp),
+                )
+                .padding(14.dp),
+            color = if (gap < 0) palette.onErrorContainer else palette.onTertiaryContainer,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
         )
     }
     Primary(
@@ -410,21 +573,46 @@ internal fun RouteSheet(model: NativeDashboard) {
                     Text(leg.service.destination, Modifier.weight(1f), fontWeight = FontWeight.Bold)
                     Symbol(R.drawable.ht_chevron_right, size = 18)
                 }
-                CallRow(leg.from, false, false)
-                CallRow(leg.to, true, false)
+                val ink =
+                    remember(leg.service.line.color) {
+                        runCatching { Color(leg.service.line.color.toColorInt()) }
+                            .getOrDefault(Ocean)
+                    }
+                Column {
+                    CallRow(leg.from, false, false, line = ink)
+                    CallRow(leg.to, true, false, line = ink)
+                }
             }
         }
     }
     WalkLink(model, route, route.legs.size)
     TextButton(
         onClick = {
-            model.fit(route.legs.flatMap { it.path })
+            model.fit(
+                route.legs.flatMap { it.path } + route.paths.values.flatMap { it.foot.path.points },
+            )
             model.sheet = Sheet.COMPACT
         },
     ) {
         Text(tr("Tout le trajet"))
     }
 }
+
+internal val Cue.icon: Int
+    get() =
+        when (direction) {
+            "left" -> R.drawable.ht_corner_up_left
+            "right" -> R.drawable.ht_corner_up_right
+            "slight left" -> R.drawable.ht_arrow_up_left
+            "slight right" -> R.drawable.ht_arrow_up_right
+            "sharp left" -> R.drawable.ht_corner_left_down
+            "sharp right" -> R.drawable.ht_corner_right_down
+            "straight" -> R.drawable.ht_arrow_up
+            "roundabout" -> R.drawable.ht_rotate_cw
+            "uturn" -> R.drawable.ht_undo_2
+            "end" -> R.drawable.ht_flag
+            else -> R.drawable.ht_footprints
+        }
 
 @Composable
 internal fun WalkSheet(model: NativeDashboard) {
@@ -450,8 +638,8 @@ internal fun WalkSheet(model: NativeDashboard) {
         model.startWalk(path)
     }
     if (path.google) WalkingWarning()
-    path.foot.cues.forEach { cue ->
-        ListRow(cue.text, metres(cue.offset.toInt()), R.drawable.ht_footprints)
+    path.foot.cues.forEachIndexed { index, cue ->
+        ListRow(cue.text, if (index == 0) tr("Départ") else metres(cue.offset.toInt()), cue.icon)
     }
 }
 
@@ -460,6 +648,7 @@ internal fun CallRow(
     call: Call,
     arrival: Boolean,
     current: Boolean,
+    line: Color? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val time = call.time
@@ -473,20 +662,36 @@ internal fun CallRow(
     Row(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (line == null) Modifier
+                else
+                    Modifier.drawBehind {
+                        val x = 6.5.dp.toPx()
+                        drawLine(
+                            line,
+                            Offset(x, center.y),
+                            Offset(x, if (arrival) 0f else size.height),
+                            strokeWidth = 3.dp.toPx(),
+                        )
+                    },
+            )
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            clock(stamp),
-            fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.titleMedium,
-            color = tint,
-        )
+        @Composable
+        fun Time() =
+            Text(
+                clock(stamp),
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium,
+                color = tint,
+            )
+        if (line == null) Time()
         Box(
             Modifier.size(13.dp)
                 .clip(CircleShape)
-                .background(if (current) Sun else tint)
+                .background(line ?: if (current) Sun else tint)
                 .padding(3.dp)
                 .background(if (current) Ink else MaterialTheme.colorScheme.surface, CircleShape),
         )
@@ -497,8 +702,17 @@ internal fun CallRow(
                 fontWeight = FontWeight.Bold,
                 color = tint,
             )
-            Caption(time.caption())
+            if (
+                line == null ||
+                    time.platform.isNotBlank() ||
+                    time.departure > time.scheduled ||
+                    time.estimated ||
+                    time.cancelled ||
+                    time.status == "updated"
+            )
+                Caption(time.caption())
         }
+        if (line != null) Time()
         if (onClick != null) Symbol(R.drawable.ht_chevron_right, size = 17, tint = tint)
     }
 }

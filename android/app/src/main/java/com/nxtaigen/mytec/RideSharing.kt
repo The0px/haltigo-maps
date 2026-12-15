@@ -30,6 +30,9 @@ internal class RideSharing(context: Context, val ride: Ride, radio: Boolean) {
     private var attempts = 0
     @Volatile private var closed = false
 
+    val receipt
+        get() = bluetooth?.receipt?.recent(now())
+
     fun state(at: Long): JSONObject =
         JSONObject()
             .put("connected", SystemClock.elapsedRealtime() - onlineAt < 16000)

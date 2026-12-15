@@ -20,12 +20,14 @@ import {
   area,
 } from '../server/transit/explore'
 import { connections } from '../server/transit/router'
+import { localFootGraph } from '../server/foot'
+import type { Coord } from '../shared/types'
 import { distinctVehicles } from '../server/live'
 import { nativeDisplay } from '../server/transit/mobile'
 import { RealtimeFeed, callTime, bridgeRailGaps } from '../server/transit/realtime'
 import { networksFor, parseQuery } from '../server/transit/query'
 import { alignPlatform, throughPlatform, trainGeometry } from '../server/transit/railway'
-import { nowSeconds, localTime, plusDay } from '../shared/time'
+import { clock, nowSeconds, localTime, plusDay } from '../shared/time'
 import { setLanguage } from '../shared/i18n'
 import {
   stopTile,
@@ -435,6 +437,25 @@ describe('Horaires belges', () => {
       s.close()
     }
   })
+  test('privilégie la ligne choisie parmi les arrêts homonymes sans masquer les autres accès', () => {
+    const line = searchNetwork(net, { query: 'A1' }, 'fr').lines[0]
+    const normal = searchNetwork(net, { query: 'Charleroi', stopsOnly: true }, 'fr')
+    const preferred = searchNetwork(
+      net,
+      { query: 'Charleroi', preferredLine: line.id, stopsOnly: true },
+      'fr',
+    )
+    expect(normal.stops[0].operator).toBe('sncb')
+    expect(preferred.stops[0].operator).toBe('tec')
+    expect(preferred.stops.map((s) => s.id).sort()).toEqual(normal.stops.map((s) => s.id).sort())
+    expect(preferred.lines).toHaveLength(0)
+    expect(searchNetwork(net, { query: 'Charleroi', preferredLine: 'absent' }, 'fr').stops).toEqual(
+      normal.stops,
+    )
+    expect(
+      searchNetwork(net, { query: 'Bruxelles-Midi', preferredLine: line.id }, 'fr').stops[0].operator,
+    ).toBe('sncb')
+  })
   test('reconnaît le mode demandé sans masquer les arrêts portant ce nom', () => {
     for (const query of ['Arts-Loi métro', 'metro Arts-Loi', 'U-Bahn Arts-Loi']) {
       const first = searchNetwork(net, { query }, 'fr').stops[0]
@@ -725,6 +746,95 @@ const request: TransitRequests['plan'][0] = {
   arriveBy: false,
 }
 describe('Correspondances et suivi', () => {
+  test('M2 imposé · marche depuis un autre quartier et sortie de Fontaine avant l’heure limite', async () => {
+    const data = archive('tec')
+    data.routes = data.routes.replace(spec.tec, 'bus,1,M2,Waterloo - Fontaine,008542')
+    data.stops =
+      'stop_id,stop_name,stop_lon,stop_lat,parent_station,platform_code\nA,CHARLEROI Waterloo,4.45066,50.4172,tec:s-charleroiwaterloom,\nB,FONTAINE Fontaine,4.3263,50.40698,tec:s-fontainelevequefontainem,'
+    data.stop_times =
+      'trip_id,stop_sequence,stop_id,departure_time\nfirst,1,A,08:00:00\nfirst,2,B,08:19:00'
+    const dest = join(root, 'access.sqlite')
+    await buildFeed('tec', stream(data), now, dest)
+    const s = new Schedule('tec', dest)
+    try {
+      const graph = await localFootGraph()
+      expect(graph).toBeDefined()
+      const b = new Belgium([s])
+      const early = at('06:30')
+      const origin: Coord = [4.4786033, 50.4234499] // Gilly
+      const end: Coord = [4.3373977, 50.4051319] // Paradis
+      const line = s.routes[0].line.id
+      for (const arriveBy of [false, true]) {
+        const q = {
+          ...request,
+          from: { coord: origin },
+          to: { coord: end },
+          line,
+          arriveBy,
+          at: arriveBy ? at('09:00') : early,
+        }
+        const j = connections(b, q, 'fr', early, graph).journeys[0]
+        expect(j.legs.map((l) => l.line.name)).toEqual(['M2'])
+        const leg = j.legs[0]
+        expect(leg.metres).toBeGreaterThan(1450)
+        expect(leg.access).toBeDefined()
+        expect(j.access).toBeDefined()
+        expect(leg.access).not.toEqual(leg.from.stop.coord)
+        expect(j.access).not.toEqual(leg.to.stop.coord)
+        expect(j.departure).toBe(at('08:00') - leg.walk - q.margin)
+        expect(j.arrival).toBe(at('08:19') + j.walk)
+        const links = crossings(j, origin, end)
+        expect(links.map((l) => [l.from, l.to])).toEqual([
+          [origin, leg.access!],
+          [j.access!, end],
+        ])
+        for (const link of links) {
+          const walk = graph!.search({ origin: link.from, points: [link.to], mode: 'route' })
+          expect(walk && !Array.isArray(walk) && walk.duration).toBe(link.index ? j.walk : leg.walk)
+        }
+        const tooLate = { ...q, at: arriveBy ? j.arrival - 1 : j.departure + 1 }
+        expect(connections(b, tooLate, 'fr', early, graph).journeys).toHaveLength(0)
+        expect(
+          connections(b, { ...q, line: line + '-other' }, 'fr', early, graph).journeys,
+        ).toHaveLength(0)
+      }
+    } finally {
+      s.close()
+    }
+  })
+  test('une ligne directe propose les autres départs sans changer inutilement de rame', async () => {
+    const data = archive('stib')
+    for (const [id, time] of [
+      ['second', '09:38'],
+      ['third', '09:58'],
+    ]) {
+      data.trips += '\nmetro,work,' + id + ',,shape,'
+      const t = at(time)
+      for (const [i, offset] of [0, 2, 12].entries()) {
+        data.stop_times += '\n' + [id, i + 1, '00' + (12 + i), clock(t + offset * 60) + ':00'].join(',')
+      }
+    }
+    const dest = join(root, 'direct.sqlite')
+    await buildFeed('stib', stream(data), now, dest)
+    const s = new Schedule('stib', dest)
+    try {
+      const network = new Belgium([s])
+      for (const arriveBy of [false, true]) {
+        const q = {
+          ...request,
+          from: { stop: 'stib:0012' },
+          line: s.routes[0].line.id,
+          arriveBy,
+          at: arriveBy ? at('10:11') : now,
+        }
+        const options = connections(network, q, 'fr', now).journeys
+        expect(options.map((v) => v.legs.length)).toEqual([1, 1, 1])
+        expect(options.map((v) => clock(v.departure)).sort()).toEqual(['09:18', '09:38', '09:58'])
+      }
+    } finally {
+      s.close()
+    }
+  })
   test('enchaîne bus, IC et métro en tenant compte des deux transferts dans les deux sens', () => {
     for (const arriveBy of [false, true]) {
       const j = connections(net, { ...request, arriveBy, at: arriveBy ? at('09:31') : now }, 'fr', now)

@@ -3,6 +3,7 @@ import { androidProgress, activeRide, isAndroid, type NativeTrip } from '../clie
 import { androidAvailable, androidJourney } from '../client/components/AndroidJourney'
 import { stationEntrances, stationReference } from '../client/city/access'
 import { walkingAccess } from '../client/routing'
+import { nativeFoot } from '../shared/footGuidance'
 import { connections } from '../shared/journey'
 import { walkProgress } from '../shared/walking'
 import type { Walk } from '../shared/types'
@@ -44,6 +45,29 @@ describe('transfert local vers Android', () => {
     expect(message.before.cues[0].at).toBe(0)
     expect(message.before.cues[1].at).toBeGreaterThan(300)
     expect(message.after).toBeUndefined()
+  })
+  test('les pictogrammes de marche suivent la manœuvre dans toutes les langues', () => {
+    const before = {
+      ...walk,
+      steps: [
+        walk.steps[0],
+        ...['left', 'slight right', 'uturn'].map((modifier) => ({
+          ...walk.steps[0],
+          type: 'turn',
+          modifier,
+        })),
+        walk.steps[1],
+      ],
+    }
+    for (const language of ['fr', 'nl', 'de'] as const) {
+      expect(nativeFoot(before, language)?.cues.map((step) => step.direction)).toEqual([
+        'start',
+        'left',
+        'slight right',
+        'uturn',
+        'end',
+      ])
+    }
   })
   test('accepte une marche sans rame et ignore une marche de zéro mètre', () => {
     const message = JSON.parse(androidJourney({ before: walk, after: { ...walk, distance: 0 } }))
