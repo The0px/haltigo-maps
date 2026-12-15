@@ -18,6 +18,31 @@ class PassengerControlsTest {
     }
 
     @Test
+    fun dockFollowsTheSameTabAcrossResizesAndClampsSpringOvershoot() {
+        for (rtl in listOf(false, true)) {
+            for (width in listOf(741, 1248, 849)) {
+                val cell = width / 4f
+                for (i in 0..3) {
+                    val left = dockLeft(i.toFloat(), width.toFloat(), 4, rtl)
+                    val x = left + cell * 0.5f
+                    assertEquals(i, dockIndex(x, 24f, width, 54, 4, rtl))
+                }
+                assertEquals(1.5f * cell, dockLeft(1.5f, width.toFloat(), 4, rtl), 0.01f)
+                assertEquals(
+                    if (rtl) cell * 3 else 0f,
+                    dockLeft(-0.15f, width.toFloat(), 4, rtl),
+                    0.01f,
+                )
+                assertEquals(
+                    if (rtl) 0f else cell * 3,
+                    dockLeft(3.2f, width.toFloat(), 4, rtl),
+                    0.01f,
+                )
+            }
+        }
+    }
+
+    @Test
     fun updatesAlwaysExplainTheNextStep() {
         val installed = AppStatus("IDLE", 0, "", "Tu utilises la dernière version.", false)
         val newer = installed.copy(version = "0.4.8", message = "")
