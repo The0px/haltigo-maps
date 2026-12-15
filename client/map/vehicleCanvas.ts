@@ -132,7 +132,7 @@ export abstract class VehicleCanvas implements CustomLayerInterface {
     const previous = this.region
     const moving = this.map.isMoving()
     const rect =
-      moving && area.left < area.right
+      moving && this.map.isZooming() && area.left < area.right
         ? { x: 0, y: 0, width, height }
         : tramRegion(width, height, area, previous)
     if (!rect.width || !rect.height) {

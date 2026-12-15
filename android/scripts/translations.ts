@@ -1,8 +1,159 @@
 import { messages } from '../../shared/messages'
 
-// The navigation service also runs with the WebView asleep. Only bundle
-// the phrases it needs. Keep shared labels in the main catalogue.
+// The native screens and the background service read the same catalogue.
+// Keep shared labels in the main catalogue.
 const native = {
+  'Les favoris et les réglages restent sur ton téléphone. Pour calculer un trajet, Haltigo reçoit les points de départ et d’arrivée. La carte et certains itinéraires à pied utilisent Google Maps.':
+    [
+      'Je favorieten en instellingen blijven op je telefoon. Om je reis te plannen ontvangt Haltigo de vertrek- en aankomstpunten. De kaart en sommige wandelroutes gebruiken Google Maps.',
+      'Favoriten und Einstellungen bleiben auf deinem Telefon. Für die Routenberechnung erhält Haltigo Start und Ziel. Die Karte und einige Fußwege nutzen Google Maps.',
+    ],
+  'Arrêter le suivi ?': ['Volgen stoppen?', 'Begleitung beenden?'],
+  'Attendre à l’arrêt': ['Aan de halte wachten', 'An der Haltestelle warten'],
+  'Autoriser l’installation': ['Installatie toestaan', 'Installation erlauben'],
+  'Capteurs du téléphone': ['Telefoonsensoren', 'Telefonsensoren'],
+  'Choisis une heure à venir.': [
+    'Kies een tijdstip in de toekomst.',
+    'Wähle eine Uhrzeit in der Zukunft.',
+  ],
+  Confidentialité: ['Privacy', 'Datenschutz'],
+  'Je ne suis pas à bord': ['Ik ben niet ingestapt', 'Ich bin nicht eingestiegen'],
+  'Partir maintenant': ['Nu vertrekken', 'Jetzt abfahren'],
+  'Stations et cabines': ['Stations en bestuurderscabines', 'Stationen und Fahrerkabinen'],
+  'Visite 3D': ['3D-verkenning', '3D-Rundgang'],
+  Réseau: ['Vervoerder', 'Netz'],
+  Agrandir: ['Vergroten', 'Vergrößern'],
+  Itinéraires: ['Routes', 'Verbindungen'],
+  'Aide à reconnaître la marche et la montée à bord.': [
+    'Helpt bij het herkennen van wandelen en instappen.',
+    'Hilft, Fußwege und das Einsteigen zu erkennen.',
+  ],
+  Autorisations: ['Machtigingen', 'Berechtigungen'],
+  'Comment ça marche': ['Zo werkt het', 'So funktioniert es'],
+  'Détection des déplacements': ['Bewegingsdetectie', 'Bewegungserkennung'],
+  Sélectionné: ['Geselecteerd', 'Ausgewählt'],
+  'Horaires indisponibles': ['Dienstregeling niet beschikbaar', 'Fahrplan nicht verfügbar'],
+  'Activer les notifications': ['Meldingen inschakelen', 'Mitteilungen aktivieren'],
+  'Actualisation en attente': ['Wachten op een update', 'Aktualisierung ausstehend'],
+  'Aider les voyageurs de cette rame': [
+    'Reizigers op deze rit helpen',
+    'Mitreisenden auf dieser Fahrt helfen',
+  ],
+  'Ajoute un arrêt à tes favoris avec l’étoile.': [
+    'Voeg een halte toe aan je favorieten met de ster.',
+    'Füge eine Haltestelle mit dem Stern zu deinen Favoriten hinzu.',
+  ],
+  Appliquer: ['Toepassen', 'Anwenden'],
+  'Arrivée à confirmer': ['Aankomst nog niet bevestigd', 'Ankunft noch unbestätigt'],
+  'Arrêter le suivi': ['Volgen stoppen', 'Verfolgung beenden'],
+  'Aucun arrêt à proximité': ['Geen haltes in de buurt', 'Keine Haltestellen in der Nähe'],
+  'Aucun départ pour cette sélection.': [
+    'Geen vertrek voor deze keuze.',
+    'Keine Abfahrten für diese Auswahl.',
+  ],
+  'Aucun résultat': ['Geen resultaten', 'Keine Ergebnisse'],
+  'Aucun trajet pour cette sélection.': [
+    'Geen rit gevonden voor deze keuze.',
+    'Keine Verbindung für diese Auswahl.',
+  ],
+  'Autres arrêts': ['Andere haltes', 'Weitere Haltestellen'],
+  'Bâtiments 3D': ['3D-gebouwen', '3D-Gebäude'],
+  'Choisir cette ligne': ['Deze lijn kiezen', 'Diese Linie wählen'],
+  'Choisir une ligne': ['Kies een lijn', 'Linie wählen'],
+  'Choisis le départ et l’arrivée.': ['Kies je vertrekpunt en bestemming.', 'Wähle Start und Ziel.'],
+  'Choisis ta destination, ton réseau et l’heure à laquelle tu veux arriver.': [
+    'Kies je bestemming, je vervoerder en je gewenste aankomsttijd.',
+    'Wähle dein Ziel, das Verkehrsnetz und deine gewünschte Ankunftszeit.',
+  ],
+  'Commence la marche puis indique quand tu montes à bord.': [
+    'Start de wandelroute en geef daarna aan wanneer je instapt.',
+    'Starte den Fußweg und gib anschließend an, wann du einsteigst.',
+  ],
+  Correspondance: ['Overstap', 'Umstieg'],
+  'Course terminée': ['Rit beëindigd', 'Fahrt beendet'],
+  'Descendre à {0}': ['Uitstappen bij {0}', 'Ausstieg an der Haltestelle {0}'],
+  'D’ici': ['Vanaf hier', 'Von hier'],
+  'En direct ou estimé': ['Live of geschat', 'Live oder geschätzt'],
+  'Estimation des voyageurs': ['Schatting van reizigers', 'Schätzung von Mitreisenden'],
+  'Explore la carte': ['Verken de kaart', 'Erkunde die Karte'],
+  Favoris: ['Favorieten', 'Favoriten'],
+  'Guidage vocal': ['Spraakbegeleiding', 'Sprachführung'],
+  'Horaires prévus uniquement': ['Alleen geplande tijden', 'Nur Fahrplanzeiten'],
+  'Hors itinéraire': ['Buiten de route', 'Abseits der Route'],
+  Inverser: ['Omwisselen', 'Tauschen'],
+  'Itinéraire à pied en version bêta. Certains trottoirs et chemins peuvent manquer.': [
+    'Wandelroute in bèta. Sommige voetpaden en trottoirs ontbreken mogelijk.',
+    'Fußweg in der Betaversion. Manche Gehwege und Pfade können fehlen.',
+  ],
+  'Je descends': ['Ik stap uit', 'Ich steige aus'],
+  'La carte s’ouvrira ici. Tu peux modifier ce choix dans les paramètres.': [
+    'De kaart opent hier. Je kunt dit wijzigen in de instellingen.',
+    'Hier öffnet sich die Karte. Du kannst die Auswahl in den Einstellungen ändern.',
+  ],
+  'Le partage entre voyageurs est facultatif. Il s’arrête à la fin de chaque trajet.': [
+    'Delen met reizigers is vrijwillig en stopt na elke rit.',
+    'Das Teilen mit Mitreisenden ist freiwillig und endet nach jeder Fahrt.',
+  ],
+  'Les horaires ont changé. Relance la recherche.': [
+    'De dienstregeling is gewijzigd. Zoek opnieuw.',
+    'Der Fahrplan hat sich geändert. Suche erneut.',
+  ],
+  'Localisation activée': ['Locatie ingeschakeld', 'Standort aktiviert'],
+  'Notifications activées': ['Meldingen ingeschakeld', 'Mitteilungen aktiviert'],
+  'Notifications à chaque arrêt': ['Meldingen bij elke halte', 'Mitteilung an jeder Haltestelle'],
+  'Numéro de ligne': ['Lijnnummer', 'Liniennummer'],
+  'Orienter au nord': ['Naar het noorden richten', 'Nach Norden ausrichten'],
+  'Ouvrir la carte': ['Open de kaart', 'Karte öffnen'],
+  'Partage en attente de connexion': [
+    'Wachten op verbinding om te delen',
+    'Teilen wartet auf Verbindung',
+  ],
+  'Pendant ce trajet, partage uniquement ta progression entre les arrêts, sans nom ni coordonnées GPS.':
+    [
+      'Deel tijdens deze rit alleen je voortgang tussen haltes, zonder naam of gps-coördinaten.',
+      'Teile auf dieser Fahrt nur deinen Fortschritt zwischen Haltestellen, ohne Namen oder GPS-Koordinaten.',
+    ],
+  'Position GPS': ['Gps-positie', 'GPS-Position'],
+  'Position indisponible': ['Locatie niet beschikbaar', 'Position nicht verfügbar'],
+  'Prépare ton trajet': ['Plan je rit', 'Plane deine Fahrt'],
+  Recalculer: ['Herberekenen', 'Neu berechnen'],
+  'Recherche indisponible': ['Zoeken niet beschikbaar', 'Suche nicht verfügbar'],
+  'Repère les arrêts proches et suis le trajet, même écran verrouillé.': [
+    'Ontdek haltes in de buurt en volg je rit, ook als je scherm vergrendeld is.',
+    'Finde Haltestellen in der Nähe und verfolge deine Fahrt auch bei gesperrtem Bildschirm.',
+  ],
+  'Sans position récente, les véhicules avancent d’après les horaires.': [
+    'Zonder recente locatie bewegen voertuigen op basis van de dienstregeling.',
+    'Ohne aktuelle Position bewegen sich Fahrzeuge nach Fahrplan.',
+  ],
+  'Suis le trajet': ['Volg je rit', 'Verfolge die Fahrt'],
+  Suivant: ['Volgende', 'Weiter'],
+  Suivre: ['Volgen', 'Folgen'],
+  Terminer: ['Afronden', 'Beenden'],
+  'Tes transports en Belgique': [
+    'Je openbaar vervoer in België',
+    'Dein Nah- und Fernverkehr in Belgien',
+  ],
+  'Touche une ligne, un véhicule ou un arrêt pour voir les horaires.': [
+    'Tik op een lijn, voertuig of halte voor de dienstregeling.',
+    'Tippe auf eine Linie, ein Fahrzeug oder eine Haltestelle, um die Fahrzeiten zu sehen.',
+  ],
+  'Tout est facultatif. Tu peux changer d’avis dans les paramètres.': [
+    'Alles is optioneel. Je kunt dit later wijzigen in de instellingen.',
+    'Alles ist freiwillig. Du kannst deine Auswahl in den Einstellungen ändern.',
+  ],
+  'Trajets proposés': ['Voorgestelde ritten', 'Vorgeschlagene Verbindungen'],
+  'Tu es arrivé à {0}': ['Je bent aangekomen bij {0}', 'Du bist bei {0} angekommen'],
+  'Un rappel à chaque arrêt pendant le trajet que tu démarres.': [
+    'Een herinnering bij elke halte tijdens je rit.',
+    'Eine Erinnerung an jeder Haltestelle während deiner Fahrt.',
+  ],
+  'Vers ici': ['Naar hier', 'Hierhin'],
+  'Ville de départ': ['Startstad', 'Startstadt'],
+  'Vitesse de marche': ['Wandelsnelheid', 'Gehgeschwindigkeit'],
+  'Voir ma correspondance': ['Mijn overstap bekijken', 'Meinen Anschluss ansehen'],
+  'Véhicules 3D': ['3D-voertuigen', '3D-Fahrzeuge'],
+  'À l’arrêt': ['Aan de halte', 'An der Haltestelle'],
   'Ouvre Haltigo Maps et autorise la localisation pour démarrer.': [
     'Open Haltigo Maps en geef toegang tot je locatie om te starten.',
     'Öffne Haltigo Maps und erlaube den Standortzugriff zum Starten.',
@@ -198,7 +349,7 @@ for (const file of new Bun.Glob('android/app/src/main/java/**/*.kt').scanSync('.
   const code = await Bun.file(file).text()
   for (const match of code.matchAll(/\b(?:tr|localized)\(\s*"([^"]+)"/g)) keys.add(match[1])
 }
-export const nativeMessages: Record<string, readonly [string, string]> = {}
+export const nativeMessages: Record<string, readonly [string, string]> = { ...messages, ...native }
 for (const key of [...keys].sort()) {
   const pair = native[key as keyof typeof native] ?? messages[key as keyof typeof messages]
   if (!pair?.[0] || !pair[1]) throw new Error('Missing Dutch or German guidance for ' + key)

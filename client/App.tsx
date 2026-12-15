@@ -175,7 +175,7 @@ function Home({
   const [picking, setPicking] = useState<Field>()
   const [fields, setFields] = useState<Fields>({})
   const phone = usePhoneLayout()
-  const [minimized, minimize] = useState(false)
+  const [minimized, minimize] = useState(() => isAndroid() && !country && !device?.tracking)
   const [focus, setFocus] = useState<Focus | undefined>(() =>
     country
       ? { points: [localMap(networks, settings.homeCity)], zoom: 14.1, instant: true }
@@ -596,7 +596,7 @@ function Home({
     setFields((v) => ({ ...v, [f]: p }))
     setActive(undefined)
     setPicking(undefined)
-    if (p.source !== 'gps' && p.source !== 'mapbox')
+    if (p.source !== 'gps' && p.source !== 'google')
       setRecent((v) => [p, ...v.filter((t) => t.name !== p.name || t.detail !== p.detail)].slice(0, 5))
     if (f === 'origin') {
       const near = tt.closest(p.coord, line)[0]
@@ -655,6 +655,7 @@ function Home({
     setWalking(false)
     push('run')
     const t = timeline.find((t) => t.key === r.run.key)
+    follow(!!t)
     setFocus(
       t
         ? { points: [(drawings.get(t.key)?.pose ?? targetPose(t, rails)).coord], zoom: 16.6 }
@@ -822,7 +823,7 @@ function Home({
     }
     const point = followPoint ?? position?.coord ?? train?.position
     if (point) {
-      follow(onboard)
+      follow(true)
       setFocus({ points: [point], zoom: 16.5 })
     }
   }
@@ -958,7 +959,7 @@ function Home({
   useEffect(() => {
     if (!followPoint || !following || inCab || screen === 'panel') return
     setFocus({ points: [followPoint], zoom: 16.3, tracking: true })
-  }, [!!followPoint, followPoint?.[0], followPoint?.[1], following, inCab, screen])
+  }, [!!followPoint, tracked?.run.key, following, inCab, screen])
   usePanelScroll(
     sidebar,
     screen,
@@ -1157,6 +1158,7 @@ function Home({
               highlights={highlights}
               pins={regional ? undefined : markers}
               follow={following || !!focus?.rider}
+              followPoint={followPoint}
               onPan={() => {
                 follow(false)
                 if (focus?.rider) setFocus(undefined)
@@ -1709,7 +1711,7 @@ export default function App() {
   useEffect(() => {
     if (device?.tracking) resume(true)
   }, [device?.tracking])
-  if (!isHomeCity(saved?.homeCity) && !resumed && !device?.tracking)
+  if (!isAndroid() && !isHomeCity(saved?.homeCity) && !resumed && !device?.tracking)
     return (
       <Welcome
         finish={(city, notifications) =>
@@ -1729,7 +1731,12 @@ function Workspace({ device, preferences }: WorkspaceProps) {
   const charleroiHome = preferences[0]?.homeCity === 'charleroi'
   const [storedMode, rememberMode] = useStored<'local' | 'belgium'>('network-mode', 'belgium')
   const [network, setMode] = useState<'local' | 'belgium'>(() =>
-    charleroiHome && !device?.trip?.ride?.operator && storedMode === 'local' ? 'local' : 'belgium',
+    // The optional station tour is the only web document launched by the
+    // native Android dashboard. It already handled language and permissions.
+    (isAndroid() && !device?.tracking) ||
+    (charleroiHome && !device?.trip?.ride?.operator && storedMode === 'local')
+      ? 'local'
+      : 'belgium',
   )
   function switchMode(mode: 'local' | 'belgium') {
     setMode(mode)

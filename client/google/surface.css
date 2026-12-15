@@ -1,0 +1,30 @@
+.google-map {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: #eef0ec;
+}
+.google-base,
+.google-overlay,
+.google-routes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+.google-base {
+  touch-action: none;
+}
+.google-overlay {
+  pointer-events: none;
+  overflow: hidden;
+  clip-path: inset(0 0 25px);
+}
+.google-map[data-underground]:not([data-guidance]) .google-overlay {
+  background: rgba(7, 23, 51, 0.74);
+}
+.google-overlay :is(button, a, [role='button']) {
+  pointer-events: auto;
+}

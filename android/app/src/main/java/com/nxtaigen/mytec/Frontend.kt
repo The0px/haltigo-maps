@@ -17,18 +17,19 @@ import java.io.InputStream
 private const val ENTRY = "$ORIGIN/android"
 private const val TILES = "tiles.openfreemap.org"
 private const val POLICY = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
-    "connect-src 'self' https://$TILES https://api.mapbox.com https://events.mapbox.com; " +
+    "connect-src 'self' https://$TILES; " +
     "img-src 'self' data: blob: https://$TILES; " +
     "worker-src 'self' blob:; font-src 'self'; manifest-src 'self'; base-uri 'none'; " +
-    "frame-src 'none'; form-action 'none'; object-src 'none'"
+    "frame-src https://$MAP_HOST; form-action 'none'; object-src 'none'"
 private val headers = mapOf("X-Content-Type-Options" to "nosniff", "Cache-Control" to "no-store",
     "Content-Security-Policy" to POLICY, "Referrer-Policy" to "strict-origin-when-cross-origin")
 private val types = mapOf("js" to "application/javascript", "css" to "text/css",
     "woff2" to "font/woff2", "woff" to "font/woff", "png" to "image/png", "svg" to "image/svg+xml",
     "mp3" to "audio/mpeg", "webmanifest" to "application/manifest+json", "webp" to "image/webp", "json" to "application/json")
 private val asset = Regex("/(?:assets/)?[a-zA-Z0-9_-][a-zA-Z0-9_.-]*")
-private val attributionHosts = setOf("www.mapbox.com", "apps.mapbox.com", "www.openstreetmap.org")
-private val endpoints = setOf("/api/live", "/api/search", "/api/walk", "/api/mapbox", "/api/transit")
+private val attributionHosts = setOf("maps.google.com", "www.google.com", "policies.google.com",
+    "www.openstreetmap.org", "www.google.be", "maps.google.be")
+private val endpoints = setOf("/api/live", "/api/search", "/api/walk", "/api/google-map", "/api/google-search", "/api/transit")
 
 private fun Uri.secureHost() = if (scheme == "https" && userInfo == null && (port == -1 || port == 443))
     host?.lowercase() else null
@@ -58,6 +59,11 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
     private var reply: JavaScriptReplyProxy? = null
     private var paused = false
     private val repo = activity.repo
+    private val frameHeaders by lazy {
+        val csp = activity.assets.open("google-policy.txt").bufferedReader().use { it.readText() }
+        headers + mapOf("Content-Security-Policy" to csp, "Referrer-Policy" to "strict-origin",
+            "Permissions-Policy" to "geolocation=(), accelerometer=(), gyroscope=(), magnetometer=(), microphone=(), camera=()")
+    }
 
     private fun local(request: WebResourceRequest): WebResourceResponse? {
         migration?.asset(request)?.let { return it }
@@ -68,8 +74,12 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
             return response("text/html", activity.assets.open("web/index.html"))
         }
         val host = url.secureHost()
-        if (request.method == "GET" && (host == TILES || host == "api.mapbox.com")) return null
-        if (request.method == "POST" && host == "events.mapbox.com" && path == "/events/v2") return null
+        if (host == MAP_HOST) {
+            if (request.method != "GET" || url.encodedQuery != null || !frameAsset(path)) return missing()
+            val mime = if (path == "/google.html") "text/html" else types[path.substringAfterLast('.')] ?: return missing()
+            return WebResourceResponse(mime, null, 200, "OK", frameHeaders, activity.assets.open("web$path"))
+        }
+        if (request.method == "GET" && host == TILES || mapResource(host, request.method)) return null
         if (!url.haltigo()) return missing()
         if (path in endpoints) return null
         if (request.method != "GET") return missing()
@@ -127,7 +137,8 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
-                if (request.isForMainFrame && request.hasGesture() && url.secureHost() in attributionHosts)
+                if (!request.isForMainFrame && (url.toString() == MAP_FRAME || url.toString() == "about:blank")) return false
+                if (request.hasGesture() && url.secureHost() in attributionHosts)
                     activity.open(android.content.Intent(android.content.Intent.ACTION_VIEW, url))
                 return true
             }
@@ -174,17 +185,13 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         presentPlans(target.build().toString())
     }
 
-    fun searchPlans(message: JSONObject) {
-        val seed = plansRequest(message) ?: return
-        presentPlans(SEARCH_PLANS, seed)
-    }
-
     @SuppressLint("SetJavaScriptEnabled")
-    private fun presentPlans(address: String, seed: String? = null) {
+    private fun presentPlans(address: String) {
         if (plans != null || paused || web == null) return
         val view = WebView(activity)
         plans = view
         view.settings.apply {
+            domStorageEnabled = true
             javaScriptEnabled = true
             allowFileAccess = false
             allowContentAccess = false
@@ -194,14 +201,6 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
         view.webViewClient = object : WebViewClient() {
-            private var initial = seed
-            override fun onPageFinished(v: WebView, url: String) {
-                val data = initial ?: return
-                if (v !== plans || url != SEARCH_PLANS || v.url != SEARCH_PLANS) return
-                initial = null
-                runCatching { v.postWebMessage(WebMessage(data), ORIGIN.toUri()) }.onFailure { fail() }
-            }
-
             private fun fail() {
                 if (view === plans) {
                     closePlans()
@@ -211,22 +210,10 @@ class Frontend(private val activity: MainActivity, private val parent: FrameLayo
 
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
-                if (!request.isForMainFrame) return url.secureHost()?.endsWith(".apple-mapkit.com") != true
+                if (!request.isForMainFrame) return url.toString() != "$ORIGIN/google.html" && url.toString() != "about:blank"
                 if (url.toString() == address) return false
-                if (address == SEARCH_PLANS && v === plans && v.url == address && request.hasGesture() &&
-                    request.method == "GET" && !request.isRedirect && url.haltigo()) {
-                    val id = plansStop(url.toString())
-                    if (id != null) {
-                        parent.post {
-                            if (view === plans && !paused && closePlans()) {
-                                send(JSONObject().put("type", "plansStop").put("id", id))
-                            }
-                        }
-                        return true
-                    }
-                }
                 if (url.toString() == "$ORIGIN/") parent.post { if (view === plans) closePlans() }
-                else if (request.hasGesture() && url.secureHost() in setOf("www.apple.com", "maps.apple.com", "legal.apple.com"))
+                else if (request.hasGesture() && url.secureHost() in attributionHosts)
                     activity.open(android.content.Intent(android.content.Intent.ACTION_VIEW, url))
                 return true
             }

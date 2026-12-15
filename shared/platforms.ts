@@ -55,7 +55,10 @@ export function boardingAxis(station: Coord, course: number) {
     if (Math.abs(p.along) > p.length / 2 - 14) continue
     // Put the running line beside the platform. This is a visual centre
     // line, not a reconstruction of a specific signal or track number.
-    const delta = p.cross - p.width / 2 - 1.86
+    // Without a surveyed rail, pick the nearer edge in a fixed geographic
+    // frame. Reversing the service must not switch sides of an island.
+    const side = Math.abs(p.cross) >= 0.3 ? Math.sign(p.cross) : turnAngle(0, p.direction) >= 0 ? 1 : -1
+    const delta = p.cross - side * (p.width / 2 + 1.86)
     const score = Math.abs(delta) + Math.abs(p.yaw) * 1.3
     if (Math.abs(delta) > 42 || score >= best) continue
     best = score

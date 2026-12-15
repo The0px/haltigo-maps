@@ -1,4 +1,4 @@
-import type { Stock } from './fleet'
+import type { Stock } from '../../shared/fleet'
 
 // Longitudinal distances here are in model metres, before map magnification.
 export const seam = (v: Stock) => (v.kind === 'bus' ? 0 : v.kind === 'tram' ? 0.49 : 0.59)

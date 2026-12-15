@@ -28,6 +28,84 @@ class SignalsTest {
         confirm(start)
     }
 
+    @Test fun signalOnlyRefinesFallbackAndNeverTriggersAnotherStop() {
+        val nav = startRide()
+        val passenger = startRide()
+        val time = start + 35
+        val good = nav.tick(time, fix(267.0,time,6.0))
+        val peer = RideSignal.own(good, fix(267.0,time,6.0), Movement(),time)!!
+        assertNull(RideSignal.own(good, fix(267.0,time-9), Movement(),time))
+        assertNull(RideSignal.own(good, fix(267.0,time), Movement(lastStep = time),time))
+        assertNull(RideSignal.own(good, fix(267.0,time).copy(accuracy = 48.0), Movement(),time))
+        val estimate = passenger.tick(time)
+        passenger.takeNotices()
+        assertTrue(estimate.canShare)
+        val fixed = estimate.assisted(peer, Movement(), Timing(first), time)
+        assertEquals(Source.PEERS, fixed.source)
+        assertTrue(fixed.progress > estimate.progress)
+        assertNull(RideSignal.own(fixed, null, Movement(), time))
+        assertEquals(Stage.RIDE, fixed.stage)
+        assertTrue(passenger.takeNotices().isEmpty())
+        assertEquals(estimate, estimate.assisted(peer, Movement(), Timing(first), time + 19))
+        assertEquals(estimate, estimate.assisted(peer.copy(step = 128), Movement(), Timing(first), time))
+        assertEquals(good, good.assisted(peer, Movement(), Timing(first), time))
+        assertEquals(Source.PHONE, passenger.tick(time+2,fix(209.0,time+2)).source)
+    }
+
+    @Test fun authenticatedNearRadioWorksOfflineButNotAcrossRunsOrEpochs() {
+        val otherFrom = first.copy(from = 1)
+        val a = ShareSession(first)
+        val b = ShareSession(otherFrom)
+        assertEquals(a.room, b.room)
+        assertNotEquals(a.room, ShareSession(first.copy(date = date.plusDays(1))).room)
+        assertNotEquals(a.request().getString("member"), b.request().getString("member"))
+        val key = "a2".repeat(32).roomKey()
+        val sender = RideTag(key)
+        val receiver = RideTag(key)
+        val measured = RideSignal.encode(first, 386.0, start)
+        val id = NearbyRiders().own(start)
+        val bytes = sender.packet(measured, start, id)
+        assertEquals(13, bytes.size)
+        assertEquals(measured, receiver.match(bytes, 67, start+4)?.sample)
+        assertNull(receiver.match(bytes, 67, start+19))
+        assertNull(receiver.match(bytes, 400, start))
+        assertNull(RideTag(ByteArray(32)).match(bytes,67,start))
+        for (i in bytes.indices) {
+            val damaged = bytes.clone()
+            damaged[i] = (damaged[i].toInt() xor 1).toByte()
+            assertNull(receiver.match(damaged,67,start))
+        }
+        assertEquals(setOf("room","member","step","at"), a.request(measured).keys().asSequence().toSet())
+        assertNull(receiver.match(sender.packet(null,start,id),67,start)?.sample)
+        assertEquals(measured, RideSharing.combine(measured,null,start+10))
+        assertNull(RideSharing.combine(measured,measured.copy(step=2),start+12))
+        assertNull(RideSharing.combine(measured,null,start+20))
+    }
+
+    @Test fun nearbyCountOnlyKeepsTemporaryOptInSignalsAndDoesNotDoubleCountAfterRotation() {
+        val near = NearbyRiders()
+        val sender = RideTag(ByteArray(32))
+        val t = start - start % 30
+        val id = near.own(t)
+        val bytes = sender.packet(null,t,id xor 1)
+        assertFalse(near.accept(sender.packet(null,t,id),-40,t))
+        assertFalse(near.accept(bytes,-95,t))
+        assertFalse(near.accept(ByteArray(6),-50,t))
+        repeat(5) { assertTrue(near.accept(bytes,-60,t+it)) }
+        assertEquals(1,near.count(t+6))
+        assertTrue(near.accept(sender.packet(null,t,id xor 2),-51,t+6))
+        assertEquals(2,near.count(t+6))
+        assertEquals(0,near.count(t+24))
+        assertTrue(near.accept(bytes,-60,t+29))
+        val next = near.own(t+30)
+        assertNotEquals(id,next)
+        assertFalse(near.accept(bytes,-60,t+31))
+        assertTrue(near.accept(sender.packet(null,t+31,next xor 1),-70,t+31))
+        assertEquals(1, near.count(t+32))
+        near.clear()
+        assertEquals(0,near.count(t+33))
+    }
+
     @Test fun motionRequiresSustainedMovementAndAQuietPeriod() {
         val filter = MotionFilter()
         var state = Movement()

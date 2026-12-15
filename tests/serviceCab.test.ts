@@ -19,15 +19,16 @@ import {
   replay,
   adjacentStop,
   cabDistance,
-} from '../client/cab/serviceCourse'
-import { tripSection, sectionGeometry } from '../client/transit/segment'
-import { scanCourse, tunnelProfile } from '../client/cab/tunnelProfile'
+} from '../shared/serviceCourse'
+import { tripSection, sectionGeometry } from '../shared/segment'
+import { scanCourse, tunnelProfile } from '../shared/tunnelProfile'
 import { passage } from '../shared/metro'
 import { tt, ride } from './network'
 import { metroService } from '../client/transit/metroService'
 import { buildRails, underground } from '../client/map/railNetwork'
-import { lookupTunnels } from '../client/cab/tunnels'
-import { stock, type Fleet } from '../client/map/fleet'
+import { lookupTunnels } from '../shared/tunnels'
+import { stock, type Fleet } from '../shared/fleet'
+import { nativeArea, nativeDisplay } from '../server/transit/mobile'
 
 function fixture(operator: Operator = 'stib', mode: Mode = 'metro', name = '1'): TripResult {
   const origin: Coord = [4.358, 50.846]
@@ -72,6 +73,41 @@ const vehicles: [Operator, Mode, string, Fleet][] = [
   ['sncb', 'train', 'S1', 'desiro'],
   ['sncb', 'train', 'IC', 'intercity'],
 ]
+describe('quais et horaires SNCB', () => {
+  test('limite les estimations de présence aux quais voyageurs connus et à proximité de l’horaire', () => {
+    const trip = fixture('sncb', 'train', 'IC')
+    expect(movingService(trip, 950)).toBeUndefined()
+    trip.calls[0].platform = '5'
+    trip.calls[2].platform = '6'
+    expect(movingService(trip, 819)).toBeUndefined()
+    expect(movingService(trip, 820)?.terminal).toEqual({ event: 'departure', platform: '5' })
+    expect(movingService(trip, 1290)?.terminal).toEqual({ event: 'arrival', platform: '6' })
+    expect(movingService(trip, 1291)).toBeUndefined()
+    trip.calls[0].board = false
+    trip.calls[2].alight = false
+    expect(movingService(trip, 960)).toBeUndefined()
+    expect(movingService(trip, 1210)).toBeUndefined()
+  })
+  test('un bulletin antérieur au départ du train ne confirme pas le départ', () => {
+    const trip = fixture('sncb', 'train', 'IC')
+    trip.calls[0].platform = '5'
+    trip.rail = { issued: 998, departures: [0] }
+    const cab = serviceCourse(trip)!
+    expect(serviceProgress(trip, 1015)).toMatchObject({ index: 0, atStop: true, pendingDeparture: true })
+    expect(cabPosition(cab, trip, 1015)?.offset).toBe(0)
+    expect(movingService(trip, 1015)?.terminal).toEqual({ event: 'pending', platform: '5' })
+    expect(serviceProgress(trip, 1040)?.routeOffset).toBeGreaterThan(0)
+    expect(serviceProgress(trip, 1100)).toMatchObject({ index: 1, atStop: true })
+    trip.rail = { issued: 1008, departures: [1] }
+    expect(serviceProgress(trip, 1015)?.pendingDeparture).toBeTrue()
+    trip.rail.departures = [0]
+    expect(serviceProgress(trip, 1015)?.pendingDeparture).toBeFalse()
+    trip.rail = { issued: 700, departures: [] }
+    expect(serviceProgress(trip, 1015)?.pendingDeparture).toBeFalse()
+    trip.rail = undefined
+    expect(serviceProgress(trip, 1015)?.routeOffset).toBeGreaterThan(0)
+  })
+})
 describe('cabines belges', () => {
   for (const [operator, mode, line, family] of vehicles) {
     test(operator + ' ' + mode + ' ' + line + ' · ' + family, () => {
@@ -82,6 +118,25 @@ describe('cabines belges', () => {
       for (const at of [950, 1000, 1047, 1100, 1105, 1110, 1150, 1199, 1200, 1210]) {
         const progress = serviceProgress(trip, at)!
         const cab = cabPosition(course, trip, at)!
+        const native = nativeDisplay(trip, at, false)
+        expect(native.family).toBe(family)
+        expect(native.offset).toBeCloseTo(cab.offset, 4)
+        expect([native.stopped, native.index, native.done, native.waiting]).toEqual([
+          cab.atStop,
+          cab.index,
+          cab.done,
+          cab.waiting,
+        ])
+        expect(native.tunnels).toBeUndefined()
+        if (native.motion) {
+          expect(native.motion.family).toBe(family)
+          const web = movingService(trip, at)!
+          expect(native.motion.time).toBe(web.time)
+          expect(native.motion.source).toBe(web.source)
+          expect(native.motion.coord).toEqual(web.coord)
+          const local = nativeArea({ stops: [], vehicles: [web], traffic: [], tracks: [] })
+          expect(local.vehicles[0]).toEqual(native.motion)
+        }
         expect(progress.routeOffset).toBeCloseTo(cab.offset, 4)
         expect([cab.atStop, cab.index, cab.done, cab.waiting]).toEqual([
           progress.atStop,
@@ -330,6 +385,9 @@ test('le trajet TEC national retrouve les quais détaillés de Charleroi seuleme
   const mapped = { ...trip, path: local.rail.path.coords, offsets: local.offsets }
   const start = run.visits[0].departure
   const atSambre = start + 30
+  const handheld = nativeDisplay(mapped, atSambre, true)
+  expect(handheld).toMatchObject({ family: 'bn', stopped: true, index: 1 })
+  expect(handheld.tunnels?.length).toBeGreaterThan(0)
   expect(adjacentStop(mapped, start, 1)).toBe(atSambre)
   expect(adjacentStop(mapped, atSambre, 1)).toBe(start + 60)
   expect(adjacentStop(mapped, atSambre, -1)).toBe(start)
@@ -347,6 +405,7 @@ test('le trajet TEC national retrouve les quais détaillés de Charleroi seuleme
   for (const [i, v] of run.visits.entries()) {
     const s = serviceProgress(mapped, passage(v, run))!.routeOffset!
     expect(s).toBeCloseTo(local.rail.offsets[i], 1)
+    expect(handheld.tunnels!.some(([a, b]) => s >= a && s <= b)).toBe(underground(local.rail, s))
     if (v.station.name === 'Palais' || v.station.name === 'Waterloo')
       expect(underground(local.rail, s)).toBeTrue()
     if (v.station.name === 'Piges') expect(underground(local.rail, s)).toBeFalse()

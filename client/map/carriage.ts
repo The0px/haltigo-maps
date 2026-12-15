@@ -2,7 +2,7 @@ import type { Vec } from '../city/space'
 import { coach } from './coach'
 import { seam } from './dimensions'
 import { panels } from './panels'
-import { stock, type Fleet, type Stock } from './fleet'
+import { stock, type Fleet, type Stock } from '../../shared/fleet'
 
 const rubber = '#181e29',
   glass = '#1a2c3f',

@@ -37,7 +37,7 @@
   cursor: grabbing;
 }
 .walking-base,
-.walking-base .map-scene.mapboxgl-map,
+.walking-base .map-scene.google-map,
 .walking-look {
   position: absolute;
   inset: 0;
@@ -50,10 +50,17 @@
 .walking-base :is(.markers, .tram-canvas) {
   display: none;
 }
-.walking-base .mapboxgl-ctrl-bottom-left {
-  bottom: calc(var(--sheet, 176px) + 54px);
-  left: var(--pad);
-  right: auto;
+.standard-street {
+  background: #f3f5f7;
+}
+.standard-street .walking-base {
+  bottom: var(--sheet, 150px);
+}
+.standard-street .walking-look {
+  bottom: calc(var(--sheet, 150px) + 26px);
+}
+.standard-street .google-overlay .be-layer {
+  display: none;
 }
 .walking-expand {
   position: absolute;
@@ -95,11 +102,6 @@
   .walking-ui[data-standard] .walking-mode {
     left: var(--pad);
     bottom: var(--pad);
-  }
-  .walking-base .mapboxgl-ctrl-bottom-left {
-    left: auto;
-    right: var(--pad);
-    bottom: calc(var(--sheet, 146px) + 5px);
   }
 }
 .walking-street canvas:focus-visible {

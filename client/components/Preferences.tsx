@@ -574,11 +574,11 @@ export function PreferencesModal({
             <Switch
               label={tr('Carte détaillée en ligne')}
               icon={Layers3}
-              active={draft.mapbox}
+              active={draft.googleMaps}
               detail={tr(
                 'Carte 3D, adresses et marche. Désactive cette option pour économiser les données. Réactivation à la prochaine ouverture.',
               )}
-              toggle={() => change({ mapbox: !draft.mapbox })}
+              toggle={() => change({ googleMaps: !draft.googleMaps })}
             />
             <Switch
               label={tr(regional ? 'Noms des arrêts' : 'Noms des stations')}

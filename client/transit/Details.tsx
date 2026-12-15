@@ -2,7 +2,7 @@ import { LegDetails } from '../components/TripOptions'
 import type { Preferences } from '../preferences'
 import { useAndroid } from '../android'
 import { followingOnDevice, TransitTracking } from './TransitTracking'
-import type { TripSection, SegmentChoice } from './segment'
+import type { TripSection, SegmentChoice } from '../../shared/segment'
 import { type ReactNode } from 'react'
 import {
   ArrowDown,
@@ -236,16 +236,20 @@ export function JourneyStops({
       : !playable
         ? tr('Trajet indisponible')
         : ended
-          ? tr('Cette course est terminée.')
-          : later
-            ? tr('Départ') + ' · ' + dayLabel(today(first), now)
-            : (current.source === 'gps' || current.source === 'network') && trip.vehicle
-              ? positionLabel(current.source, !!current.coast) +
-                ' · ' +
-                tr('Signal il y a {0} s', Math.max(0, now - trip.vehicle.time))
-              : current.source === 'updated'
-                ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
-                : tr('D’après les horaires')
+          ? trip.line.operator === 'sncb' && trip.line.mode === 'train'
+            ? tr('Arrivée estimée à') + ' ' + clock(last)
+            : tr('Cette course est terminée.')
+          : current.pendingDeparture
+            ? tr('Départ à confirmer')
+            : later
+              ? tr('Départ') + ' · ' + dayLabel(today(first), now)
+              : (current.source === 'gps' || current.source === 'network') && trip.vehicle
+                ? positionLabel(current.source, !!current.coast) +
+                  ' · ' +
+                  tr('Signal il y a {0} s', Math.max(0, now - trip.vehicle.time))
+                : current.source === 'updated'
+                  ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
+                  : tr('D’après les horaires') + ' · ' + tr('Position estimée')
   return (
     <>
       <LineSummary
@@ -264,9 +268,11 @@ export function JourneyStops({
             <strong>
               {tracking?.current != null
                 ? tr('Arrêt actuel')
-                : !tracking && current?.atStop
-                  ? tr('Arrêt estimé')
-                  : tr('Prochain arrêt')}{' '}
+                : !tracking && current?.pendingDeparture
+                  ? tr('Gare')
+                  : !tracking && current?.atStop
+                    ? tr('Arrêt estimé')
+                    : tr('Prochain arrêt')}{' '}
               · {trip.calls[focus].stop.name}
             </strong>
           ) : (

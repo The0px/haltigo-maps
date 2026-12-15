@@ -11,6 +11,7 @@ fun Frame.toWeb(fix: Fix?, measured: Long?): JSONObject {
         .put("progress", progress).put("action", action).put("warning", warning)
         .put("measured", measured).put("away", away)
         .put("index", index).put("current", current)
+        .put("assistedStep", assistedStep).put("assistedAt", assistedAt)
         .put("deadline", deadline).put("arrival", destinationTime)
     if (ride != null) result.put("ride", JSONObject().put("trip", ride.trip.id)
         .put("date", ride.date.toString()).put("from", ride.from).put("to", ride.to)

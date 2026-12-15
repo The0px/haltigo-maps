@@ -34,6 +34,7 @@ export function flatFrame(data: Uint8ClampedArray): boolean | undefined {
 }
 function sample(map: GlMap) {
   const canvas = map.getCanvas()
+  if (canvas.classList?.contains('google-routes')) return
   if (!canvas.width || !canvas.height || map.getZoom() < 9 || map.getZoom() > 19) return
   try {
     const probe = document.createElement('canvas')

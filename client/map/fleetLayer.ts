@@ -2,10 +2,10 @@ import type { MercatorCoordinate } from 'maplibre-gl'
 import type { MovingService } from '../../shared/transit'
 import { movingAt, hasRun } from '../../shared/transit'
 import { clamp } from '../../shared/geo'
-import { legAt } from './trackLeg'
+import { legAt } from '../../shared/trackLeg'
 import { VehicleCanvas } from './vehicleCanvas'
 import { groupVehicles, mapScale, type Slot } from './spacing'
-import { fleetFor, fleetZoom, stock, modelCapacity } from './fleet'
+import { fleetFor, fleetZoom, stock, modelCapacity } from '../../shared/fleet'
 import { proportions } from './dimensions'
 import { FleetModels } from './fleetModels'
 import { locateService, solveConsist, type Placement, type UnitPose } from './convoy'
@@ -48,6 +48,10 @@ export class FleetLayer extends VehicleCanvas {
       } else item.previous = undefined
     }
     return pose
+  }
+  position(run: MovingService, now: number) {
+    const item = this.items.find((i) => i.run === run)
+    return (item ? this.pose(item, now) : locateService(run, now))?.coord
   }
   private owners = new Map<string, string>()
   group(runs: MovingService[], focus: boolean, now: number) {

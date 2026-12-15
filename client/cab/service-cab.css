@@ -98,15 +98,6 @@
 .service-base :is(.markers, .tram-canvas) {
   display: none;
 }
-.service-base.map-host .mapboxgl-ctrl-bottom-left {
-  left: var(--side-safe);
-  bottom: 6px;
-  right: auto;
-  z-index: 2;
-}
-.service-base.map-host .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl {
-  margin: 0;
-}
 .service-credits {
   position: absolute;
   bottom: 5px;
@@ -120,9 +111,6 @@
   line-height: 1.35;
   color: #e3eaf3;
   text-align: right;
-}
-.service-stage:has(.mapboxgl-map) .service-credits {
-  max-width: calc(100% - var(--side-safe) * 2 - 99px);
 }
 .service-credits span {
   margin-right: 12px;

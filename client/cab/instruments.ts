@@ -15,7 +15,7 @@ import {
 } from 'three'
 import { color } from '../../shared/metro'
 import type { Line } from '../../shared/types'
-import type { Stock } from '../map/fleet'
+import type { Stock } from '../../shared/fleet'
 import { Batch } from '../city/batch'
 import { cabLayout, driverDesk } from './interior'
 import { passengerCar, saloonSign } from './saloon'

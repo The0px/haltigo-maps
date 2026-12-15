@@ -2,7 +2,7 @@ import type { Batch } from '../city/batch'
 import { offset, place, point, type Frame } from '../city/space'
 import { alloy, disc, enamel, graphite, sides, trim, tube } from './fittings'
 
-import type { Stock } from '../map/fleet'
+import type { Stock } from '../../shared/fleet'
 const rear = place(0, 0, 180)
 const red = '#ee3929'
 const floor = -1.406

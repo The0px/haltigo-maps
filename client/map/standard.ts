@@ -1,7 +1,7 @@
 import { language } from '../../shared/i18n'
 import { useSyncExternalStore } from 'react'
 import type { Map as LibreMap } from 'maplibre-gl'
-import type { Map as BoxMap } from 'mapbox-gl'
+import type { Display, GoogleSurface } from '../google/map'
 import { api } from '../api'
 import { isAndroid } from '../android'
 import { reserveMap } from './budget'
@@ -9,9 +9,7 @@ import { reserveMap } from './budget'
 type Local = typeof import('./localSdk')
 let local: Local | undefined
 
-// MapLibre registers the native Set and Error constructors in its worker
-// serializer. Loading it before GL JS can invalidate Standard tile messages.
-// Load exactly one SDK at startup and keep any fallback until the next visit.
+// Keep the fallback lazy. The ride overlay can also request local street geometry.
 export async function loadLocal() {
   local ??= await import('./localSdk')
   return local
@@ -23,9 +21,14 @@ export function cameraTools(map: LibreMap) {
   >
 }
 
-type SDK = typeof import('./standardSdk').default
-type Standard = { sdk: SDK; token: string; slowStart: boolean }
-export type StandardView = { map: BoxMap; sdk: SDK }
+type SDK = typeof import('../google/map')
+type Standard = { sdk: SDK; display: Display; slowStart: boolean }
+export type StandardView = {
+  map: LibreMap
+  sdk: SDK['cameraTools']
+  surface: GoogleSurface
+  display: Display
+}
 const engines = new WeakMap<LibreMap, StandardView>()
 const listeners = new Set<() => void>()
 let current: StandardView | undefined
@@ -56,137 +59,82 @@ export function useStandard() {
   )
 }
 export async function requestMapService(kind: 'search' | 'directions') {
-  return !!current && (await reserveMap(kind))
+  const view = current
+  if (!view || !navigator.onLine) return false
+  return await reserveMap(kind, async () => {
+    if (view !== current) return false
+    if (kind === 'directions') return true
+    const reply = await api<{ allowed: boolean }>('google-search', {}, AbortSignal.timeout(3200))
+    return reply.allowed === true && current === view
+  })
 }
+
 export async function loadStandard(): Promise<Standard | false> {
   try {
     if (
-      local ||
-      typeof WebGL2RenderingContext === 'undefined' ||
+      !navigator.onLine ||
       (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
     )
       return false
-    const installed = isAndroid()
-    let token = ''
+    const android = isAndroid()
+    let key = ''
     const allowed = await reserveMap('map', async () => {
-      const reply = await api<{ token?: string }>(
-        'mapbox',
+      const reply = await api<{ key?: string }>(
+        'google-map',
         {},
-        AbortSignal.timeout(installed ? 5000 : 2700),
+        AbortSignal.timeout(android ? 5000 : 3000),
       )
-      token = reply.token ?? ''
-      return token.startsWith('pk.')
+      key = reply.key ?? ''
+      return /^AIza[\w-]{35}$/.test(key)
     })
     if (!allowed || !navigator.onLine) return false
-    // Android reads the SDK from the signed app. Slow compilation of a
-    // local module is not a network failure.
-    const start = performance.now()
-    let timer: number | undefined
-    try {
-      const module = await Promise.race([
-        import('./standardSdk'),
-        new Promise<undefined>((resolve) => {
-          timer = window.setTimeout(() => resolve(undefined), installed ? 16000 : 5200)
-        }),
-      ])
-      const sdk = module?.default
-      return sdk?.supported() && navigator.onLine && !local
-        ? {
-            sdk,
-            token,
-            slowStart:
-              installed && (navigator.hardwareConcurrency <= 2 || performance.now() - start > 1800),
-          }
-        : false
-    } finally {
-      window.clearTimeout(timer)
+    const sdk = await import('../google/map')
+    return {
+      sdk,
+      display: { key, android, language: language() },
+      slowStart: android && navigator.hardwareConcurrency <= 2,
     }
   } catch {
     return false
   }
 }
 
-// A worker can inherit the proxy's same-origin policy independently of the
-// document. Mapbox checks the HTTPS origin, never the rider's URL or query.
-export function standardRequest(url: string) {
-  return url.startsWith('https://api.mapbox.com/')
-    ? { url, referrerPolicy: 'strict-origin' as const }
-    : { url }
-}
-
 export function startStandard(
-  provider: Standard,
+  { sdk, display }: Standard,
   container: HTMLElement,
-  options: {
+  {
+    center,
+    zoom,
+    bearing,
+    pitch,
+    locale,
+  }: {
     center: [number, number]
     zoom: number
-    pitch: number
     bearing: number
-    minZoom: number
+    pitch: number
     locale: Record<string, string>
   },
 ) {
-  const { sdk, token } = provider
-  const map = new sdk.Map({
-    ...options,
+  const surface = new sdk.GoogleSurface(
     container,
-    style: 'mapbox://styles/mapbox/standard',
-    accessToken: token,
-    transformRequest: standardRequest,
-    // Smooth roof edges on low-density screens without multiplying the
-    // framebuffer cost on a high-DPI phone or a slow WebView.
-    antialias: !provider.slowStart && window.devicePixelRatio < 1.5,
-    projection: 'mercator',
-    language: language(),
-    maxPitch: 85,
-    maxZoom: 24,
-    renderWorldCopies: false,
-    trackResize: false,
-    attributionControl: false,
-    logoPosition: 'bottom-left',
-    maxBounds: [
-      [2.24, 49.16],
-      [6.79, 51.72],
-    ],
-    config: {
-      basemap: {
-        lightPreset: 'day',
-        showPedestrianRoads: true,
-        showRoadLabels: true,
-        showTransitLabels: false,
-        showPointOfInterestLabels: false,
-        show3dObjects: options.pitch > 0,
-        show3dBuildings: true,
-        show3dTrees: true,
-        show3dFacades: false,
-        show3dLandmarks: true,
-      },
-    },
-  })
-  // Both renderers implement the GL JS camera, source and DOM APIs used
-  // by the transit overlay. Keep provider-specific calls on the typed map.
-  const metro = map as unknown as LibreMap
-  const view = { map, sdk }
-  engines.set(metro, view)
+    display,
+    { center, zoom, bearing, pitch },
+    locale['Map.Title'] || 'Google Maps',
+  )
+  const map = surface.asMap()
+  const view: StandardView = { map, surface, sdk: sdk.cameraTools, display }
+  engines.set(map, view)
   map.on('remove', () => {
     if (current === view) publish()
-    engines.delete(metro)
+    engines.delete(map)
   })
-  return metro
+  return map
 }
 export function enableStandard(map: LibreMap) {
   const view = standardOf(map)
   if (view && current !== view) publish(view)
 }
-
-export function styleStandard(view: StandardView, objects: boolean, underground: boolean) {
-  const { map } = view
-  for (const [key, value] of Object.entries({
-    lightPreset: underground ? 'night' : 'day',
-    show3dObjects: !underground && objects,
-    showRoadLabels: !underground,
-    showPlaceLabels: !underground,
-  })) {
-    if (map.getConfigProperty('basemap', key) !== value) map.setConfigProperty('basemap', key, value)
-  }
+export function styleStandard(view: StandardView, underground: boolean) {
+  view.map.getContainer().toggleAttribute('data-underground', underground)
 }

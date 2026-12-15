@@ -32,6 +32,7 @@ export type Entity = {
     stopId?: string
   }
   tripUpdate?: {
+    timestamp?: Numeric
     trip: Descriptor
     delay?: number
     stopTimeUpdate?: {

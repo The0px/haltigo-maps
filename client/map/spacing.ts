@@ -1,6 +1,6 @@
 import type { MovingService } from '../../shared/transit'
 import { proportions } from './dimensions'
-import { fleetFor, footprint, stock, type Fleet } from './fleet'
+import { fleetFor, footprint, stock, type Fleet } from '../../shared/fleet'
 import type { Placement } from './convoy'
 
 export function mapScale(

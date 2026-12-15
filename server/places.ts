@@ -3,7 +3,7 @@ import type { Coord, Place, PlaceKind, Walk, WalkSummary } from '../shared/types
 import { distance, inBelgium } from '../shared/geo'
 import { addressQuery, placeLabels, searchCenter } from '../shared/address'
 import { destinations, geocodeText } from '../shared/destinations'
-import type { MapboxService } from './mapbox'
+import type { GoogleMapsService } from './googleMaps'
 import { localWalk, walkSeconds, type FootQuery } from './foot'
 import { isWalkingPace } from '../shared/walking'
 export { walkSeconds, type FootQuery } from './foot'
@@ -114,22 +114,7 @@ export function photonPlace({ properties: p, geometry }: PhotonFeature): Place[]
     { name, detail: detail || placeLabels[kind], coord: geometry.coordinates, source: 'photon', kind },
   ]
 }
-export async function search(query: string, provider?: MapboxService, language: Language = 'fr') {
-  if (provider) {
-    try {
-      const matches = await provider.find(query, language)
-      if (matches.length) {
-        const combined = destinations(query, matches)
-        if (combined.some((p) => !p.approximate)) return combined
-      }
-    } catch {
-      /* Continue with Belgian public data. */
-    }
-  }
-  return publicSearch(query)
-}
-
-const publicSearch = cached(
+export const search = cached(
   async (query: string) => {
     const q = addressQuery(query)
     if (q.text.length < 3) return []
@@ -193,7 +178,8 @@ const urlCoords = (points: Coord[]) =>
 const root = 'https://routing.openstreetmap.de/routed-foot/'
 export async function walk(
   { origin, points, mode, pace }: FootQuery,
-  provider?: MapboxService,
+  provider?: GoogleMapsService,
+  language: Language = 'fr',
 ): Promise<Walk | (WalkSummary | null)[]> {
   if (
     !inBelgium(origin) ||
@@ -212,21 +198,13 @@ export async function walk(
   if (pace !== undefined && !isWalkingPace(pace)) throw new PublicError('Allure de marche invalide.')
   const request = { origin, points, mode, pace }
   if (mode === 'route' && provider) {
-    try {
-      const data = await provider.directions<RouteData>(urlCoords([origin, points[0]]))
-      if (data) {
-        const route = decodeRoute(data, pace, 'mapbox')
-        if (distance(origin, route.path[0]) <= 50 && distance(points[0], route.path.at(-1)!) <= 50)
-          return route
-      }
-    } catch {
-      /* The local graph remains available for gaps in coverage. */
-    }
+    const route = await provider.directions(origin, points[0], pace, language)
+    if (route) return route
   }
   return publicWalk(request)
 }
 
-function decodeRoute(d: RouteData, pace: FootQuery['pace'], source: 'osrm' | 'mapbox'): Walk {
+function decodeRoute(d: RouteData, pace: FootQuery['pace']): Walk {
   const route = d.routes?.[0]
   if (
     !route ||
@@ -238,7 +216,7 @@ function decodeRoute(d: RouteData, pace: FootQuery['pace'], source: 'osrm' | 'ma
     route.geometry.coordinates.length < 2 ||
     !route.geometry.coordinates.every(inBelgium) ||
     !route.legs?.length ||
-    d.waypoints?.some((w) => w.distance > (source === 'mapbox' ? 50 : 350))
+    d.waypoints?.some((w) => w.distance > 350)
   )
     throw new PublicError('Aucun chemin piéton trouvé. Essaie un point proche de la rue.', 422)
   const steps = route.legs.flatMap((l) => l.steps)
@@ -256,7 +234,7 @@ function decodeRoute(d: RouteData, pace: FootQuery['pace'], source: 'osrm' | 'ma
   return {
     distance: route.distance,
     duration: walkSeconds(route.duration, pace),
-    source,
+    source: 'osrm',
     startGap: d.waypoints?.[0]?.distance,
     endGap: d.waypoints?.[1]?.distance,
     path: route.geometry.coordinates,
@@ -301,7 +279,7 @@ async function remoteWalk({
       root + 'route/v1/foot/' + coords + '?geometries=geojson&overview=full&steps=true',
       9000,
     )
-    return decodeRoute(d, pace, 'osrm')
+    return decodeRoute(d, pace)
   }
   const indexes = points.map((_, i) => i + 1).join(';')
   const d = await json<TableData>(

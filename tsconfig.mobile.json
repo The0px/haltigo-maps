@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["mobile/**/*.ts", "android/scripts/**/*.ts", "ios/*.ts", "client/vite-env.d.ts"]
+}

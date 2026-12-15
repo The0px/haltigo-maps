@@ -1,8 +1,8 @@
-import { legAt } from './trackLeg'
+import { legAt } from '../../shared/trackLeg'
 import { bearing, clamp, distance, turnAngle, type Track } from '../../shared/geo'
 import { displayedCoord, traceOf, tracedOffset, type MovingService } from '../../shared/transit'
 import type { Coord } from '../../shared/types'
-import { stock, type Fleet } from './fleet'
+import { stock, type Fleet } from '../../shared/fleet'
 import { maximumBend, wheelbaseScale } from './dimensions'
 import { maxBend, type Articulation } from './motion'
 

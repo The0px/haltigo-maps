@@ -1,3 +1,4 @@
+import { nativeFoot } from '../shared/footGuidance'
 import { isLanguage } from '../shared/i18n'
 import { gunzipSync } from 'node:zlib'
 import { resolve, sep } from 'node:path'
@@ -7,10 +8,11 @@ import { NationalService } from './transit/service'
 import { acceptsGzip, BundleCache, compressedJson, riderLive } from './encoding'
 import { PushService } from './push'
 import { AndroidRelease } from './androidRelease'
-import { createMapbox } from './mapbox'
-import { AppleMaps, appleConfig, plansHeaders } from './appleMaps'
+import { createGoogleMaps } from './googleMaps'
+import { googleMapPolicy } from '../shared/googlePolicy'
 import { Timetable } from '../shared/metro'
 import { nextTrams } from '../shared/plans'
+import { RideShare } from './rideShare'
 import { accessPolicy, acceptsOrigin, routeOrigin, RequestBudget } from './access'
 import { search, walk, PublicError } from './places'
 import { nowSeconds, today } from '../shared/time'
@@ -60,8 +62,9 @@ function respond(value: unknown, status = 200) {
 export async function serve(port: number, dev = false) {
   const access = accessPolicy(Bun.env, dev)
   const budget = new RequestBudget()
-  const mapbox = createMapbox(Bun.env, access.publicOrigin)
-  const plans = new AppleMaps(appleConfig(Bun.env, access.publicOrigin, access.legacyOrigin))
+  const rideShare = new RideShare()
+  setInterval(() => rideShare.expire(nowSeconds()), 5000).unref()
+  const googleMaps = createGoogleMaps(Bun.env, access.publicOrigin)
   const android = new AndroidRelease(resolve(import.meta.dir, '../.cache/android-version'))
   const bundle = new BundleCache()
   let state: ReturnType<typeof prepare>
@@ -198,6 +201,17 @@ export async function serve(port: number, dev = false) {
             }
             const data = await req.json().catch(() => null)
             if (!data) throw new PublicError('Requête vide.')
+            if (path === '/api/ride-share') {
+              if (
+                url.search ||
+                (access.publicOrigin &&
+                  (route.origin !== access.publicOrigin ||
+                    req.headers.get('origin') !== access.publicOrigin))
+              )
+                return respond({}, 403)
+              const answer = rideShare.exchange(data, nowSeconds())
+              return respond(answer.body, answer.status)
+            }
             if (path === '/api/transit') {
               if (
                 access.publicOrigin &&
@@ -222,10 +236,12 @@ export async function serve(port: number, dev = false) {
               const tt = await snapshot.timetable()
               return respond({ passages: nextTrams(tt, station, nowSeconds(), data.line) })
             }
-            if (path === '/api/plans') return respond(await plans.handle(data, state.network.stations))
-            const sameSite = !access.publicOrigin || req.headers.get('origin') === route.origin
-            if (path === '/api/mapbox') return respond(sameSite ? (mapbox?.open() ?? {}) : {})
-            const provider = data.mapbox === true && sameSite ? mapbox : undefined
+            const sameSite =
+              !access.publicOrigin ||
+              (route.origin === access.publicOrigin && req.headers.get('origin') === access.publicOrigin)
+            const maps = sameSite ? googleMaps : undefined
+            if (path === '/api/google-map') return respond(maps?.open() ?? {})
+            if (path === '/api/google-search') return respond(maps?.search() ?? { allowed: false })
             if (path === '/api/search') {
               if (
                 typeof data.query !== 'string' ||
@@ -233,15 +249,17 @@ export async function serve(port: number, dev = false) {
                 data.query.length > 175
               )
                 throw new PublicError('Précise ton adresse.')
-              return respond(
-                await search(
-                  data.query.trim(),
-                  provider,
-                  isLanguage(data.language) ? data.language : 'fr',
-                ),
-              )
+              return respond(await search(data.query.trim()))
             }
-            if (path === '/api/walk') return respond(await walk(data, provider))
+            if (path === '/api/walk') {
+              const lang = isLanguage(data.language) ? data.language : 'fr'
+              const route = await walk(data, data.googleMaps === true ? maps : undefined, lang)
+              if (data.native === true && !Array.isArray(route)) {
+                const foot = nativeFoot(route, lang)
+                return respond({ ...foot, distance: route.distance, source: route.source })
+              }
+              return respond(route)
+            }
           }
           return respond({ message: 'Requête inconnue' }, 404)
         }
@@ -257,8 +275,16 @@ export async function serve(port: number, dev = false) {
             ? 'private, max-age=31536000, immutable'
             : 'private, no-cache',
           'Content-Security-Policy':
-            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://tiles.openfreemap.org https://api.mapbox.com https://events.mapbox.com; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
-          ...(path === '/plans.html' ? plansHeaders : {}),
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://tiles.openfreemap.org; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors " +
+            (path === '/plans.html' ? "'self'" : "'none'"),
+          ...(path === '/google.html'
+            ? {
+                'Content-Security-Policy': googleMapPolicy,
+                'Referrer-Policy': 'strict-origin',
+                'Permissions-Policy':
+                  'geolocation=(), accelerometer=(), gyroscope=(), magnetometer=(), microphone=(), camera=()',
+              }
+            : {}),
         })
       } catch (error) {
         if (error instanceof PublicError) return respond({ message: error.message }, error.status)

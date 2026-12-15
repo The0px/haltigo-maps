@@ -1,12 +1,11 @@
-import { stopResponse, type PlansSearch, type PlansStop } from './plans/protocol'
 import { receiveNativeLanguage } from './language'
-import { languages, type Language, type LanguageSetting } from '../shared/i18n'
+import { type Language, type LanguageSetting } from '../shared/i18n'
 import { useSyncExternalStore } from 'react'
-import { stepText, type Ride } from '../shared/journey'
+import { type Ride } from '../shared/journey'
 import type { Timetable } from '../shared/metro'
 import type { Fix, Progress } from '../shared/tracking'
 import type { Walk } from '../shared/types'
-import { walkCourse } from '../shared/walking'
+import { nativeFoot } from '../shared/footGuidance'
 import type { Preferences } from './preferences'
 import type { Operator, TripResult } from '../shared/transit'
 
@@ -23,7 +22,7 @@ export type NativeTrip = {
   stage: 'WALK' | 'WAIT' | 'RIDE' | 'ALIGHT' | 'DONE'
   title: string
   detail: string
-  source: 'PHONE' | 'TEC' | 'USER' | 'SENSOR' | 'CLOCK' | 'WAIT' | 'STALE'
+  source: 'PHONE' | 'TEC' | 'USER' | 'SENSOR' | 'PEERS' | 'CLOCK' | 'WAIT' | 'STALE'
   label: string
   action?: string
   warning?: string
@@ -34,6 +33,9 @@ export type NativeTrip = {
   index?: number
   current?: number
   measured?: number
+  assistedStep?: number
+  assistedAt?: number
+  sharing?: { connected: boolean; radio: boolean; ready: boolean; nearby?: number }
   away?: boolean
   fix?: Fix
   ride?: {
@@ -87,11 +89,11 @@ type Command =
   | ReturnType<typeof transitCommand>
   | { type: 'permission'; permission: 'locate' | 'motion' | 'notify' }
   | { type: 'language'; setting: LanguageSetting }
-  | PlansSearch
   | { type: 'plans'; station: string; line?: string }
   | { type: 'wake'; enabled: boolean }
   | { type: 'preferences'; voice?: boolean; sensors?: boolean; stops?: boolean }
   | { type: 'confirm'; stage: NativeTrip['stage'] }
+  | { type: 'share'; key: string; enabled: boolean }
   | { type: 'correct'; key: string; index: number }
 
 export function isAndroid() {
@@ -142,14 +144,12 @@ function back() {
 export function connectAndroid() {
   if (!isAndroid()) return
   window.HaltigoNative!.onmessage = (event) => {
-    let message: NativeState | PlansStop | { type: 'back' | 'showTrip' }
+    let message: NativeState | { type: 'back' | 'showTrip' }
     try {
       message = JSON.parse(event.data)
     } catch {
       return
     }
-    if (stopResponse(message))
-      window.dispatchEvent(new CustomEvent('haltigo-plans-stop', { detail: message }))
     if (message?.type === 'back') back()
     if (message?.type === 'showTrip') window.dispatchEvent(new Event('haltigo-trip'))
     if (message?.type !== 'state') return
@@ -161,21 +161,6 @@ export function connectAndroid() {
 }
 
 export type AndroidRequest = { rides?: Ride[]; before?: Walk; after?: Walk; deadline?: number }
-
-function foot(walk?: Walk) {
-  if (!walk || walk.path.length < 2 || walk.distance < 1) return
-  const { offsets } = walkCourse(walk)
-  return {
-    path: walk.path,
-    duration: Math.max(1, Math.round(walk.duration)),
-    cues: walk.steps.map((step, i) => ({
-      at: offsets[i],
-      text: stepText(step),
-      // A language change while walking must also reach the locked-screen service.
-      labels: Object.fromEntries(languages.map((code) => [code, stepText(step, code)])),
-    })),
-  }
-}
 
 // Only transfer the rider's selected itinerary to this app's own native process.
 export function androidJourney(
@@ -194,8 +179,8 @@ export function androidJourney(
       start: from.station.id,
       end: to.station.id,
     })),
-    before: foot(before),
-    after: foot(after),
+    before: nativeFoot(before),
+    after: nativeFoot(after),
     deadline,
   }
   const payload = JSON.stringify(plan)
@@ -289,6 +274,7 @@ export function androidProgress(tt: Timetable, ride: Ride, trip?: NativeTrip): P
           TEC: 'tec',
           USER: 'hybrid',
           SENSOR: 'hybrid',
+          PEERS: 'hybrid',
           CLOCK: 'timetable',
           WAIT: 'waiting',
           STALE: 'lost',
@@ -303,7 +289,7 @@ export function androidProgress(tt: Timetable, ride: Ride, trip?: NativeTrip): P
     next,
     remaining: rest.length,
     coord: phone && trip.fix ? trip.fix.coord : path.at(offset),
-    measured: trip.measured ?? (phone ? trip.fix?.time : undefined) ?? 0,
+    measured: trip.assistedAt ?? trip.measured ?? (phone ? trip.fix?.time : undefined) ?? 0,
     accuracy: phone ? trip.fix?.accuracy : undefined,
     observed: source === 'gps' || source === 'tec',
     completed: current?.index === to.index && !trip.away,

@@ -37,7 +37,12 @@ test('only the isolated signer has access to the release environment', () => {
   expect(build.environment).toBeUndefined()
   expect(announce.environment).toBeUndefined()
   expect(release.environment).toBe('mytec-android')
-  expect(JSON.stringify([build, announce])).not.toContain('secrets.')
+  // Only the SDK key restricted to the signed application is packaged.
+  // Signing keys and the server key remain inaccessible to Gradle.
+  const key = '${{ secrets.GOOGLE_MAPS_ANDROID_KEY }}'
+  expect(build.steps.filter((s) => JSON.stringify(s).includes(key))).toHaveLength(1)
+  expect(JSON.stringify(build).replace(key, '')).not.toMatch(/\bsecrets\b/)
+  expect(JSON.stringify(announce)).not.toMatch(/\bsecrets\b/)
   expect(JSON.stringify(release)).not.toMatch(/actions\/checkout|gradlew/)
   const commands = release.steps.map((s) => s.run ?? '').join('\n')
   expect(commands).toContain('android.permission.REQUEST_INSTALL_PACKAGES')

@@ -8,7 +8,7 @@ import { location } from '../shared/space'
 import { nearbyPlatforms, stationYard } from '../client/cab/stationYard'
 import { Batch } from '../client/city/batch'
 import { place } from '../client/city/space'
-import { legAt } from '../client/map/trackLeg'
+import { legAt } from '../shared/trackLeg'
 import { solveConsist } from '../client/map/convoy'
 
 const north: Coord = [4.3607, 50.8605]

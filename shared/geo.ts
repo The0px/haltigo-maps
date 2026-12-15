@@ -19,14 +19,15 @@ export function move(p: Coord, angle: number, meters: number): Coord {
   ]
 }
 
+export const transitBounds = { west: 2.45, south: 49.45, east: 6.45, north: 51.55 } as const
 export const inBelgium = (p: unknown): p is Coord =>
   Array.isArray(p) &&
   p.length === 2 &&
   p.every(Number.isFinite) &&
-  p[0] >= 2.45 &&
-  p[0] <= 6.45 &&
-  p[1] >= 49.45 &&
-  p[1] <= 51.55
+  p[0] >= transitBounds.west &&
+  p[0] <= transitBounds.east &&
+  p[1] >= transitBounds.south &&
+  p[1] <= transitBounds.north
 export function track(coords: Coord[]) {
   const lengths = [0]
   for (let i = 1; i < coords.length; i++)

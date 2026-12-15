@@ -6,6 +6,7 @@ import { RealtimeFeed, type Channel } from './realtime'
 import { publicStops, area, lineView, searchNetwork, timetable, viewTrip, tripProgress } from './explore'
 import { connections } from './router'
 import { feedPath } from './schema'
+import { nativeArea, nativeDisplay } from './mobile'
 import { clearGeometry } from './geometry'
 
 export type Task =
@@ -58,12 +59,15 @@ function answer(q: TransitQuery) {
       const run = net.agencies.find((a) => a.id === q.operator)?.find(q.ref, q.day)
       if (run) {
         const trip = viewTrip(run, q.language)
-        return q.action === 'progress' ? tripProgress(trip) : trip
+        const result = q.action === 'progress' ? tripProgress(trip) : trip
+        return q.native ? { ...result, display: nativeDisplay(trip, now, q.action === 'trip') } : result
       }
       break
     }
-    case 'area':
-      return area(net, q, q.language, q.at ?? now)
+    case 'area': {
+      const local = area(net, q, q.language, q.at ?? now)
+      return q.native ? nativeArea(local) : local
+    }
     case 'plan':
       return connections(net, q, q.language, now)
   }
@@ -90,7 +94,7 @@ self.onmessage = async ({ data }: MessageEvent<Task>) => {
       .filter((a) => agencies.includes(a.id))
       // Some cancellations appear only in the alerts feed. Route searches
       // must use the same notices as the board, even on a cold worker.
-      .map((a) => a.rt!.refresh())
+      .map((a) => a.rt!.refresh(query.action === 'trip' || query.action === 'progress'))
     if (refresh.length)
       await Promise.race([Promise.all(refresh), Bun.sleep(query.action === 'area' ? 450 : 2350)])
     if (Date.now() > until) throw Error('Expired')

@@ -5,6 +5,7 @@ import kotlin.math.*
 enum class Source(private val text: () -> String, val estimated: Boolean = false) {
     PHONE({ tr("Position du téléphone") }), TEC({ tr("Véhicule localisé par le TEC") }), USER({ tr("Station indiquée") }),
     SENSOR({ tr("Estimation avec les capteurs") }, true), CLOCK({ tr("Estimation horaire") }, true),
+    PEERS({ tr("Estimation partagée") }, true),
     WAIT({ tr("En attente de localisation") }), STALE({ tr("Dernière position connue") }, true);
 
     val label: String get() = text()
@@ -12,7 +13,8 @@ enum class Source(private val text: () -> String, val estimated: Boolean = false
 
 data class Tracking(
     val offset: Double, val source: Source, val stop: Int?, val previous: Int, val next: Int,
-    val eta: Long, val nextTime: Long, val tunnel: Boolean, val away: Boolean
+    val eta: Long, val nextTime: Long, val tunnel: Boolean, val away: Boolean,
+    val anchor: Double, val measuredAt: Long, val offRoute: Boolean
 )
 
 class RideTracker(val ride: Ride, started: Long) {
@@ -148,6 +150,6 @@ class RideTracker(val ride: Ride, started: Long) {
         val next = served.firstOrNull { it > previous } ?: served.last()
         val eta = timing.arrive(ride.to) + drift
         return Tracking(position, quality, current, previous, next, eta, schedule(timing, next) + drift,
-            ride.pattern.tunnels.any { position in it }, away)
+            ride.pattern.tunnels.any { position in it }, away, anchor, anchorTime, far)
     }
 }

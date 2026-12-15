@@ -1,0 +1,222 @@
+import XCTest
+@testable import Haltigo
+
+final class HaltigoTests: XCTestCase {
+    let a = Geo(4.439026, 50.403964)
+    let b = Geo(4.443, 50.405)
+    let c = Geo(4.455, 50.408)
+
+    private func trip() -> Trip {
+        let line = Line(id: "sncb:1", name: "S61", title: "Test", color: "#005c2b", operator: "sncb", mode: .train)
+        let path = [a, b, c]
+        let calls: [Visit] = path.enumerated().map { i, point in
+            let stop = Stop(id: "sncb:\(i)", name: "Quai \(i)", operator: "sncb", coord: point, modes: [.train], names: nil)
+            let at = 1000 + i * 120
+            return Visit(stop: stop, arrival: at, departure: at + 15, scheduledArrival: at, scheduled: at + 15,
+                         platform: "10", plannedPlatform: nil, status: "updated", estimated: nil, board: true, alight: true)
+        }
+        let display = Display(at: 1200, family: "desiro", index: 2, stopped: true, waiting: false, pending: false,
+                              done: false, offset: Course(path).length, motion: nil, tunnels: [[10, 90]])
+        return Trip(line: line, ref: "train", day: "2026-12-15", destination: "C", number: "4181",
+                    platformKey: "10", path: path, offsets: [0,1,2], schematic: false, gaps: nil, calls: calls, alerts: [], display: display)
+    }
+
+    func testDecodeScheduledJourneyBeforeRequestingWalkingLinks() throws {
+        let wire = Data(#"{"journeys":[{"departure":965,"arrival":1240,"walk":55,"metres":50,"legs":[]}]}"#.utf8)
+        let result = try JSONDecoder().decode(JourneyResult.self, from: wire)
+        let journey = try XCTUnwrap(result.journeys.first)
+        XCTAssertTrue(journey.paths.isEmpty)
+        XCTAssertEqual(journey.arriveAt, 1240)
+        XCTAssertEqual(journey.leaveAt, 965)
+    }
+
+    func testWalkingLinksRespectTheSelectedStationAndArrivalDeadline() {
+        let run = trip()
+        func leg(_ i: Int, _ walk: Double) -> Leg {
+            Leg(ref: run.ref, day: run.day, destination: run.destination, line: run.line, number: run.number,
+                from: run.calls[i], to: run.calls[i+1], start: i, end: i+1, path: run.path, schematic: false,
+                gaps: nil, walk: walk, metres: walk * 1.2)
+        }
+        let basic = Journey(departure: 965, arrival: 1240, walk: 0, metres: 0, legs: [leg(0,50),leg(1,0)], alerts: nil)
+        let from = Place(name:"Départ",coord:c)
+        let to = Place(name:"Arrivée",coord:b)
+        XCTAssertEqual(basic.links(origin: from, destination: to).map(\.index), [0])
+        let entrance = Place(name: "Quai", coord: b, stop: run.calls[2].stop)
+        var journey = Journey(departure: 965, arrival: 1295, walk: 55, metres: 50, legs: basic.legs, alerts: nil)
+        XCTAssertNil(journey.link(2, origin: from, destination: entrance))
+        XCTAssertEqual(journey.links(origin: from, destination: to).map(\.index), [0,2])
+        XCTAssertEqual(journey.walkingSeconds, 105)
+        XCTAssertEqual(journey.walkingMetres, 110)
+        journey.paths = [0: Walk(path:[c,a],cues:[],duration:120,distance:110,source:nil),
+                         1: Walk(path:[b,c],cues:[],duration:100,distance:100,source:nil),
+                         2: Walk(path:[c,b],cues:[],duration:120,distance:110,source:nil)]
+        XCTAssertEqual(journey.leaveAt,895)
+        XCTAssertEqual(journey.arriveAt,1360)
+        XCTAssertTrue(journey.transferAtRisk(1, margin:60))
+        XCTAssertFalse(journey.transferAtRisk(0, margin:60))
+        XCTAssertNotNil(journey.path(from:from, to:to))
+        XCTAssertNil(journey.path(from:to, to:run.calls[0].stop.point))
+    }
+
+    @MainActor func testRollingDirectionsQuota() throws {
+        let name = "app.haltigo.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName:name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let budget = DirectionsBudget(daily:2, maximum:3, day:100, window:300)
+        XCTAssertTrue(budget.reserve(at:101, defaults:defaults))
+        XCTAssertTrue(budget.reserve(at:151, defaults:defaults))
+        XCTAssertFalse(budget.reserve(at:200, defaults:defaults))
+        XCTAssertTrue(budget.reserve(at:358, defaults:defaults))
+        XCTAssertFalse(budget.reserve(at:400, defaults:defaults))
+        XCTAssertTrue(budget.reserve(at:401, defaults:defaults))
+        XCTAssertNotNil(DirectionsBudget.limits)
+    }
+
+    func testCoordinatesAndBrusselsTime() throws {
+        let data = try JSONEncoder().encode(a)
+        let pair = try JSONDecoder().decode([Double].self, from: data)
+        XCTAssertEqual(pair, [4.439026, 50.403964])
+        XCTAssertTrue(a.inRegion)
+        XCTAssertFalse(Geo(a.lat, a.lon).inRegion)
+        XCTAssertEqual(clock(0), "01:00")
+        XCTAssertEqual(try JSONDecoder().decode(Geo.self, from: data), a)
+        XCTAssertThrowsError(try JSONDecoder().decode(Geo.self, from: Data("[50, 222]".utf8)))
+    }
+    func testPlatformMovementNeedsSameStopsAndSequence() {
+        let source = trip()
+        var stops = source.calls.map { call in
+            Call(stop: StopReference(id: call.stop.id), arrival: call.arrival, departure: call.departure,
+                 scheduledArrival: call.scheduledArrival, scheduled: call.scheduled, platform: call.platform, plannedPlatform: nil,
+                 status: call.status, estimated: false, board: true, alight: true)
+        }
+        func update(_ platform: String) -> TripUpdate {
+            TripUpdate(ref: source.ref, day: source.day, line: source.line, platformKey: platform, calls: stops, alerts: [], display: source.display)
+        }
+        XCTAssertNotNil(source.updating(update("10")))
+        XCTAssertNil(source.updating(update("1")))
+        stops.swapAt(1,2)
+        XCTAssertNil(source.updating(update("10")))
+        XCTAssertTrue(source.underground(30))
+        XCTAssertFalse(source.underground(91))
+    }
+    func testOriginAndOppositePlatformStaySeparate() throws {
+        let source = trip()
+        let other = Geo(4.439173, 50.404547)
+        let ride = try XCTUnwrap(RideRoute(source, from: 0, to: 2))
+        XCTAssertGreaterThan(try XCTUnwrap(ride.course.closest(other)).distance, 35)
+        let atPlatform = Reading(point: a, time: 1200, accuracy: 10, speed: 0, bearing: 0)
+        let observed = try XCTUnwrap(ride.progress(source, now: 1200, fix: atPlatform, stepping: false, prior: nil, hint: nil))
+        XCTAssertEqual(observed.index, 0)
+        XCTAssertTrue(observed.confirmed)
+        XCTAssertEqual(observed.sample?.step, 0)
+        let wrong = Reading(point: other, time: 1200, accuracy: 10, speed: 0, bearing: 0)
+        let estimated = try XCTUnwrap(ride.progress(source, now: 1201, fix: wrong, stepping: false, prior: observed, hint: nil))
+        XCTAssertFalse(estimated.confirmed)
+        XCTAssertNil(estimated.sample)
+        let stale = try XCTUnwrap(ride.progress(source, now: 1260, fix: atPlatform, stepping: false, prior: observed, hint: nil))
+        XCTAssertEqual(stale.source, .stale)
+        XCTAssertNil(stale.sample)
+    }
+    func testRideSharingQuantizesWithoutEchoingOrRawCoordinates() throws {
+        let trip = trip()
+        let ride = try XCTUnwrap(RideRoute(trip, from: 0, to: 2))
+        let encoded = Assistance.Sample.measured(72, stops: ride.offsets, from: 0, to: 2, at: 1200)
+        let decoded = try XCTUnwrap(encoded.decode(ride.offsets, from: 0, to: 2))
+        XCTAssertEqual(decoded, 72, accuracy: 35)
+        let peer = try XCTUnwrap(ride.progress(trip, now: 1201, fix: nil, stepping: false, prior: nil, hint: encoded))
+        XCTAssertEqual(peer.source, .peer)
+        XCTAssertNil(peer.sample)
+        XCTAssertFalse(peer.confirmed)
+        let first = Assistance(trip.run, count: 3), other = Assistance(trip.run, count: 3)
+        XCTAssertEqual(first.room, other.room)
+        XCTAssertNotEqual(first.member, other.member)
+        let payload = Assistance.Payload(room: first.room, member: first.member, step: encoded.step, at: encoded.at)
+        let fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any]
+        XCTAssertEqual(Set(try XCTUnwrap(fields).keys), ["room", "member", "step", "at"])
+    }
+    func testStoppedVehicleDistinguishesUpdatesFromMeasurements() {
+        let run = trip()
+        func display(_ source: String, pending: Bool = false) -> Display {
+            let item = Vehicle(line: run.line, ref: run.ref, day: run.day, destination: run.destination, source: source,
+                               next: "A", number: "4181", coord: a, index: 0, time: 1200, until: nil, samples: nil,
+                               trace: nil, family: "desiro", turns: nil)
+            return Display(at: 1200, family: "desiro", index: 0, stopped: true, waiting: false, pending: pending,
+                           done: false, offset: 0, motion: item)
+        }
+        XCTAssertEqual(display("gps").stopDescription(at: 1201), "À l’arrêt")
+        XCTAssertEqual(display("updated").stopDescription(at: 1201), "Arrêt estimé")
+        XCTAssertEqual(display("updated", pending: true).quality(at: 1201), "Départ à confirmer")
+        XCTAssertEqual(display("updated", pending: true).stopDescription(at: 1201), "Départ")
+        XCTAssertNil(display("gps").stopDescription(at: 1237))
+        XCTAssertNil(display("updated").position(at: 1246))
+        XCTAssertEqual(display("updated").quality(at: 1246), "Position indisponible")
+        XCTAssertFalse(run.underground(90))
+    }
+    func testMotionStopsAndReversals() throws {
+        let motion = Motion(points: [0,0,500,0], motion: [0,0,4,10,12,10,18,30], coast: nil)
+        XCTAssertEqual(motion.offset(6), 10)
+        XCTAssertEqual(motion.offset(15), 20)
+        XCTAssertEqual(motion.offset(31), 30)
+        let course = Course([a, b, a])
+        let end = course.metres[1]
+        let pose = VehiclePosition(coord: b, track: course, offset: end, turns: [end])
+        XCTAssertEqual(try XCTUnwrap(pose.heading(20)), a.heading(b), accuracy: 0.01)
+        let model = Model(count: 4, unit: 25.5, bend: 10, height: 4.7, first: 0, vertices: 15)
+        let joints = try XCTUnwrap(model.poses(at: pose, bearing: a.heading(b), scale: 1))
+        XCTAssertEqual(joints.count, 7)
+        XCTAssertEqual(joints[3].x, 0, accuracy: 0.01)
+        XCTAssertEqual(joints[3].y, 0, accuracy: 0.01)
+        XCTAssertEqual(joints[6].y - joints[0].y, 76.5, accuracy: 0.1)
+    }
+    func testBadLocationPausesWalking() {
+        let route = Walk(path: [a,b], cues: [], duration: 200, distance: a.distance(b), source: nil)
+        var guide = WalkProgress(route)
+        guide.update(Reading(point: b, time: 900, accuracy: 10, speed: 0, bearing: 0), now: 1000)
+        XCTAssertFalse(guide.arrived)
+        guide.update(Reading(point: b, time: 1001, accuracy: 64, speed: 0, bearing: 0), now: 1001)
+        XCTAssertFalse(guide.fresh)
+        guide.update(Reading(point: b, time: 1002, accuracy: 6, speed: 0, bearing: 0), now: 1002)
+        XCTAssertTrue(guide.arrived)
+    }
+    func testVehiclePerspectiveFollowsZoomAndTiltWithoutChangingAnchor() throws {
+        let center = CGPoint(x: 196, y: 241)
+        let size = CGSize(width: 393, height: 852)
+        let rad = Double.pi / 180
+        let latY = asinh(tan(a.lat * rad))
+        let focal = 1125.0
+        for z in [12.4, 16, 18.85, 20] {
+            for tilt in [0.0, 29, 45, 67.5] {
+                for az in [0.0, 40, 190, 325] {
+                    let unit = 256 * pow(2.0, z) / (2 * Double.pi)
+                    let t = tilt * rad, yaw = az * rad
+                    let lens = try XCTUnwrap(GroundLens(center: center, size: size) { p in
+                        let h = center.y - p.y
+                        let up = h / (cos(t) - sin(t) * h / focal)
+                        let right = (p.x - center.x) * (1 + up * sin(t) / focal)
+                        let lon = self.a.lon + (right * cos(yaw) + up * sin(yaw)) / (unit * rad)
+                        let north = latY + (up * cos(yaw) - right * sin(yaw)) / unit
+                        return Geo(lon, atan(sinh(north)) / rad)
+                    })
+                    XCTAssertEqual(turn(az, lens.bearing), 0, accuracy: 0.0001)
+                    XCTAssertEqual(lens.angle, t, accuracy: 0.0001)
+                    for y in [45.0, 156.0, 241, 411, 630] {
+                        let ppm = unit * (1 + (y - center.y) * tan(t) / focal) / (6371008.8 * cos(a.lat * rad))
+                        XCTAssertEqual(lens.pointsPerMetre(latitude: a.lat, y: y), ppm, accuracy: 0.0001)
+                    }
+                }
+            }
+        }
+        XCTAssertNil(GroundLens(center: center, size: size) { _ in self.a })
+    }
+
+    func testNativeResources() throws {
+        let models = try XCTUnwrap(bundleData("fleet", as: [String: Model].self))
+        XCTAssertEqual(models.count, 11)
+        let blob = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "fleet", withExtension: "bin")))
+        for model in models.values { XCTAssertLessThanOrEqual((model.first + model.vertices) * 16, blob.count) }
+        XCTAssertEqual(City.home(.nl, id: nil).region, "flanders")
+        XCTAssertEqual(City.home(.de, id: nil).id, "eupen")
+        XCTAssertEqual(Language.nl.text("Favoris"), "Favorieten")
+        XCTAssertEqual(Language.de.text("Horaires"), "Fahrplan")
+    }
+}

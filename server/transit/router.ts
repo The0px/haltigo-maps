@@ -24,7 +24,7 @@ import {
   type Run,
   type Schedule,
 } from './network'
-import { pathFor } from './geometry'
+import { geometryFor } from './geometry'
 import { callTime } from './realtime'
 import { distance } from '../../shared/geo'
 
@@ -63,8 +63,8 @@ function describe(solution: Solution, reverse: boolean, lang: Language, now: num
   if (!reverse) hops.reverse()
   const legs = hops.map(({ run, start, end, prev }, i): TransitLeg => {
     const p = run.pattern,
-      shape = pathFor(p)
-    const call = (i: number) => ({ stop: platformStop(p, i, lang), ...callTime(run, i) })
+      { geometry: shape, platforms } = geometryFor(run)
+    const call = (i: number) => ({ stop: platformStop(p, i, lang, platforms[i]), ...callTime(run, i) })
     const from = call(start)
     const to = call(end)
     // Report the inbound vehicle even before the passenger gets on. Send

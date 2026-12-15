@@ -1,0 +1,2 @@
+// Private local team selection applies to the app and Live Activity.
+#include? "Development.xcconfig"

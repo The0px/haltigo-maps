@@ -31,7 +31,7 @@ function device() {
   return { host: { navigator, localStorage }, data }
 }
 
-describe('Plafonds Mapbox', () => {
+describe('Plafonds Google Maps', () => {
   const epoch = 2147483648000
   for (const kind of Object.keys(mapLimits) as MapUse[]) {
     for (const scope of ['device', 'server'] as const) {

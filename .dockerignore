@@ -15,6 +15,7 @@
 !data/rails.json
 !data/tunnels.json
 !data/platforms.json
+!data/station-ways.json.gz
 !data/infrabel.json.gz
 !data/relief.json
 !data/scenery.json.gz

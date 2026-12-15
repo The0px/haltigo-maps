@@ -1,8 +1,7 @@
-import { tr, language } from '../shared/i18n'
+import { tr } from '../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { Place } from '../shared/types'
 import { api } from './api'
-import { requestMapService } from './map/standard'
 
 type Batch = { query: string; options: Place[]; busy: boolean; error?: string }
 type Result = Pick<Batch, 'query' | 'options'>
@@ -64,9 +63,8 @@ export function useDestinations(active: boolean, text: string) {
       ? setTimeout(async () => {
           try {
             const signal = AbortSignal.any([c.signal, AbortSignal.timeout(7000)])
-            const mapbox = await requestMapService('search')
             if (c.signal.aborted) return
-            const options = await api<Place[]>('search', { query, mapbox, language: language() }, signal)
+            const options = await api<Place[]>('search', { query }, signal)
             if (!c.signal.aborted) {
               completed = true
               update({ query, options, busy: false })

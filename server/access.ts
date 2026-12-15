@@ -69,11 +69,12 @@ export function acceptsOrigin(req: Request, origin: string, dev: boolean) {
 const limits = new Map([
   ['/api/transit', 100],
   ['/api/transit/plan', 12],
-  ['/api/mapbox', 8],
+  ['/api/google-map', 8],
+  ['/api/google-search', 20],
   ['/api/walk', 120],
   ['/api/search', 45],
   ['/api/push', 30],
-  ['/api/plans', 15],
+  ['/api/ride-share', 72],
   ['/api/passages', 15],
 ])
 export class RequestBudget {

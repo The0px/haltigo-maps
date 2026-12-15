@@ -1,4 +1,4 @@
-// MapLibre and MapKit handle their own touch events. Cancel only the browser's
+// MapLibre and Google Maps handle their own touch events. Cancel only the browser's
 // default page pinch, after the map has received both pointers, including
 // mixed touches (e.g. a station label and a sheet) and dialogs in portals.
 export function guardMapPinch(event: TouchEvent, installed = false) {

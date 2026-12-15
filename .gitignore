@@ -25,3 +25,14 @@ signing.properties
 android/.idea/
 android/**/password
 android/**/keystore/
+ios/Secrets.xcconfig
+ios/Development.xcconfig
+ios/Generated/
+ios/.build/
+ios/DerivedData/
+ios/**/*.xcuserstate
+ios/**/xcuserdata/
+*.mobileprovision
+*.xcarchive
+*.dSYM
+*.ipa

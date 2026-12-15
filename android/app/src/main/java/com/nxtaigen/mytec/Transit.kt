@@ -12,7 +12,7 @@ data class TransitRequest(
     fun query(refresh: Boolean = false): JSONObject = JSONObject()
         .put("action", if (refresh) "progress" else "trip")
         .put("operator", operator).put("ref", ref).put("day", date.toString())
-        .put("language", AppLanguages.phrases.language)
+        .put("language", AppLanguages.phrases.language).put("native", true)
 
     private fun checkReply(data: JSONObject): List<JSONObject> {
         require(data.getString("ref") == ref && data.getString("day") == date.toString())
@@ -57,7 +57,7 @@ data class TransitRequest(
         val route = label(line.getString("name")).take(28)
         val number = if (operator == "sncb") data.optString("number").take(8) else ""
         val pattern = Pattern(listOf(route,number).filter { it.isNotBlank() }.joinToString(" "),
-            label(data.getString("destination")), stops, path, noBoard, noExit, emptyList())
+            label(data.getString("destination")), stops, path, noBoard, noExit, data.optJSONObject("display").tunnels(path.total))
         val ride = Ride(Trip(ref, "", pattern, departures, arrivals, operator), date, from, to)
         val current = read(data, ride, at)
         val plan = Plan(listOf(ride), transit = this, snapshot = current)
@@ -75,6 +75,7 @@ data class TransitRequest(
         for ((i, c) in calls.withIndex()) {
             require(c.getJSONObject("stop").getString("id") == ride.stops[i].station.id)
             require(c.getLong("scheduled") == ride.departure(i))
+            require(c.getLong("scheduledArrival") == ride.arrival(i))
             when (c.getString("status")) {
                 "cancelled" -> cancelled = true
                 "skipped" -> skipped.add(i)

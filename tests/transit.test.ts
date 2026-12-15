@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
 import { cutShape, hasAlignment, routeSegments } from '../shared/routeShape'
+import { crossings, refineJourney } from '../client/transit/journeyWalks'
 import { connectionKey, journeyChoice } from '../client/transit/live'
 import { lookupNames } from '../server/transit/stations'
 import { buildFeed, stopLabel } from '../server/transit/import'
@@ -19,7 +20,7 @@ import {
   area,
 } from '../server/transit/explore'
 import { connections } from '../server/transit/router'
-import { RealtimeFeed, callTime } from '../server/transit/realtime'
+import { RealtimeFeed, callTime, bridgeRailGaps } from '../server/transit/realtime'
 import { networksFor, parseQuery } from '../server/transit/query'
 import { alignPlatform, throughPlatform, trainGeometry } from '../server/transit/railway'
 import { nowSeconds, localTime, plusDay } from '../shared/time'
@@ -45,6 +46,31 @@ import { transitCommand } from '../client/android'
 import { boardingOptions, followingOnDevice } from '../client/transit/TransitTracking'
 import { distance, bearing, turnAngle } from '../shared/geo'
 
+test('S19 4030 · recale Marchienne entre le passage à Roux et l’arrivée à Charleroi sans inventer de relevé', () => {
+  const seconds = (minutes: number) => minutes * 60
+  const times: [number, number][] = [
+    [13, 14],
+    [17, 18],
+    [22, 22],
+  ].map(([a, d]) => [seconds(a), seconds(d)])
+  const calls: Parameters<typeof bridgeRailGaps>[0] = [
+    { arrival: seconds(32), departure: seconds(33) },
+    {},
+    { arrival: seconds(42), departure: seconds(42) },
+  ]
+  bridgeRailGaps(calls, 3, (i) => times[i])
+  expect(calls[0].departure).toBe(seconds(33))
+  expect(calls[1].estimated).toBeTrue()
+  expect(calls[1].arrival).toBeGreaterThan(seconds(36))
+  expect(calls[1].departure).toBeLessThan(seconds(38))
+  expect(calls[2]).toEqual({ arrival: seconds(42), departure: seconds(42) })
+  const open = [calls[0], {}, {}]
+  bridgeRailGaps(open, 3, (i) => times[i])
+  expect(open[2]).toMatchObject({ estimated: true, arrival: seconds(41) })
+  const skipped = [calls[0], { skipped: true }, calls[2]]
+  bridgeRailGaps(skipped, 3, (i) => times[i])
+  expect(skipped[1]).toEqual({ skipped: true })
+})
 const root = mkdtempSync(join(tmpdir(), 'haltigo-transit-'))
 const day = '2026-12-14'
 const at = (hhmm: string) => localTime(day, hhmm)
@@ -416,6 +442,7 @@ describe('Horaires belges', () => {
     expect(next.calls[0].platform).toBe('8')
     expect(next.vehicle).toBeUndefined()
     expect(applyProgress(old, { ...change, day: plusDay(day) })).toBeUndefined()
+    expect(applyProgress(old, { ...change, platformKey: 'different-track' })).toBeUndefined()
     change.calls[1].stop.id = 'another'
     expect(applyProgress(old, change)).toBeUndefined()
   })
@@ -570,6 +597,22 @@ describe('Correspondances et suivi', () => {
     const choice = connections(net, { ...plan, at: at('09:40') }, 'fr', now).journeys[0]
     expect(choice.arrival).toBe(at('09:30') + choice.walk)
     expect(choice.walk).toBeGreaterThan(60)
+    const links = crossings(choice, undefined, [4.371, 50.845])
+    expect(links.at(-1)?.index).toBe(choice.legs.length)
+    const foot = { distance: 1180, duration: 860, path: [], steps: [] }
+    const calculated = refineJourney(
+      choice,
+      new Map([
+        [choice.legs.length, foot],
+        [1, foot],
+      ]),
+      60,
+    )
+    expect(calculated.journey.arrival).toBe(at('09:30') + 860)
+    expect(calculated.journey.legs[1].metres).toBe(1180)
+    expect(calculated.atRisk).toBeTrue()
+    expect(calculated.journey.legs[1].from.departure).toBe(choice.legs[1].from.departure)
+    expect(calculated.journey.arrival).toBeGreaterThan(at('09:40'))
     expect(connections(net, { ...plan, at: at('09:40') }, 'fr', at('08:01')).journeys).toHaveLength(0)
   })
   test('respecte le mode et la ligne imposés', () => {
@@ -601,6 +644,10 @@ describe('Correspondances et suivi', () => {
         },
       ],
     })
+    const mapped = viewTrip(run, 'fr', now)
+    expect(mapped.platformKey).toBeTruthy()
+    expect(mapped.calls[1].platform).toBe('5')
+    expect(mapped.rail).toEqual({ issued: now, departures: [] })
     const changed = callTime(run, 1)
     expect(changed).toMatchObject({
       platform: '5',
@@ -633,6 +680,58 @@ describe('Correspondances et suivi', () => {
     expect(stale.journeys[0].legs[0].updatedAt).toBeUndefined()
     expect(connectionKey(stale.journeys[0])).toBe(key)
     expect(stale.journeys[0].arrival).toBe(at('09:10'))
+    rt('sncb')
+  })
+  test('conserve un retard de train comme estimation sans inventer un départ pendant une coupure', () => {
+    const agency = feed('sncb')
+    const stamp = at('08:23')
+    let t = stamp
+    const live = new RealtimeFeed(agency, undefined, () => t)
+    const run = agency.find('first', day)!
+    const station = net.stop('sncb:A')!
+    const send = (delay: number) =>
+      live.gtfs('updates', {
+        header: { timestamp: t },
+        entity: [
+          {
+            id: '4162',
+            tripUpdate: {
+              trip: { tripId: 'first', startDate: '20261214' },
+              stopTimeUpdate: [
+                { stopId: 'A', stopSequence: 1, departure: { delay } },
+                { stopId: 'C', stopSequence: 3, arrival: { delay } },
+              ],
+            },
+          },
+        ],
+      })
+    send(900)
+    expect(viewTrip(run, 'fr', t).calls[0].status).toBe('updated')
+    t += 311
+    const old = viewTrip(run, 'fr', t)
+    expect(old.time).toBeUndefined()
+    expect(old.calls[0]).toMatchObject({ status: 'planned', estimated: true, departure: at('08:35') })
+    expect(timetable(net, station, { stop: 'sncb:A', at: t }, 'fr').departures[0]).toMatchObject({
+      status: 'planned',
+      estimated: true,
+      departure: at('08:35'),
+    })
+    expect(old.calls[1].platform).toBe('2')
+    expect(serviceProgress(old, t)).toMatchObject({ index: 0, waiting: true, source: 'planned' })
+    expect(callTime(run, 0).departure).toBe(at('08:20'))
+    t += 5
+    live.gtfs('updates', { header: { timestamp: t }, entity: [] })
+    expect(viewTrip(run, 'fr', t).calls[0].estimated).toBeTrue()
+    t += 3
+    send(0)
+    expect(viewTrip(run, 'fr', t).calls[0]).toMatchObject({ departure: at('08:20'), status: 'updated' })
+    t += 3
+    live.gtfs('updates', { header: { timestamp: t }, entity: [] })
+    expect(viewTrip(run, 'fr', t).calls[0].estimated).toBeUndefined()
+    t += 1
+    send(900)
+    t += 601
+    expect(viewTrip(run, 'fr', t).calls[0].departure).toBe(at('08:20'))
     rt('sncb')
   })
   test('rattache une annulation annoncée par le TEC au seul voyage concerné', () => {

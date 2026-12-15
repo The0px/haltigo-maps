@@ -3,8 +3,8 @@ import { routeSegments } from '../../shared/routeShape'
 import type { Timetable } from '../../shared/metro'
 import { isCharleroi, metroService } from './metroService'
 import { useTunnel } from './useTunnel'
-import { AppleSearchButton } from '../components/PlansButton'
-import { cities, cityIds, cityName, homeFor, localMap } from '../regions'
+import { GooglePlaces } from '../components/GooglePlaces'
+import { cities, cityIds, cityName, localMap } from '../regions'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
@@ -40,8 +40,8 @@ import { areaInterval, connectionKey, journeyChoice, liveWindow, serviceInterval
 import { MapAction } from '../mobile'
 import { useAndroid } from '../android'
 import { AndroidResume } from '../components/AndroidControls'
-import { followingOnDevice } from './TransitTracking'
-import { tripSection, sectionGeometry, type SegmentChoice } from './segment'
+import { followingOnDevice, sharedOffset } from './TransitTracking'
+import { tripSection, sectionGeometry, type SegmentChoice } from '../../shared/segment'
 import type { Line } from '../../shared/types'
 import { asPlace, type useLocation } from '../location'
 import { useDestinations } from '../useDestinations'
@@ -62,8 +62,8 @@ import {
 } from './TransitHome'
 import { TimeMenu, type TimeMode } from '../components/JourneyTime'
 import { ChoiceField } from '../components/ChoiceField'
-import { footRequest } from '../footRequest'
-import { requestMapService } from '../map/standard'
+import { WalkingNotice } from '../components/WalkingNotice'
+import { useJourneyWalks } from './journeyWalks'
 import type { WalkPlan } from '../walk/course'
 import type { Focus } from '../map/MetroMap'
 import {
@@ -399,7 +399,7 @@ export function TransitPanel({
   const trip = useMemo(() => {
     const value = detail.value
     if (!value) return
-    const base = preview ? { ...value, vehicle: undefined } : value
+    const base = preview ? { ...value, vehicle: undefined, rail: undefined } : value
     return local
       ? { ...base, path: local.rail.path.coords, offsets: local.offsets, schematic: false }
       : base
@@ -411,7 +411,21 @@ export function TransitPanel({
   )
   const tripTime = previewAt ?? now
   const onSection = !section?.partial || (tripTime >= section.departure && tripTime <= section.arrival)
-  const { journey, index: choice, key: journeyKey, changed } = journeyChoice(result.value, preferred)
+  const {
+    journey: scheduledJourney,
+    index: choice,
+    key: journeyKey,
+    changed,
+  } = journeyChoice(result.value, preferred)
+  const paths = useJourneyWalks(
+    requestPlan,
+    scheduledJourney,
+    form.from?.coord,
+    form.to?.coord,
+    pace,
+    margin,
+  )
+  const { journey } = paths
   // Keep the active connection in sync between routing refreshes. The
   // trip request reuses the geometry and polls only changes after that.
   const liveLeg =
@@ -439,8 +453,18 @@ export function TransitPanel({
           tripTime,
         )
       : undefined
+  const assisted =
+    trip &&
+    riding &&
+    progress &&
+    !progress.done &&
+    progress.source !== 'gps' &&
+    progress.source !== 'network'
+      ? sharedOffset(trip, onBoard, tripTime)
+      : undefined
   const metres =
-    trip && platform != null ? courseOf(trip.path).lengths[platform] : (drawn ?? progress?.routeOffset)
+    assisted ??
+    (trip && platform != null ? courseOf(trip.path).lengths[platform] : (drawn ?? progress?.routeOffset))
   const tunnel = useTunnel(
     onSection && !onBoard?.away && (riding || (progress && !progress.done && !progress.waiting))
       ? trip
@@ -618,13 +642,8 @@ export function TransitPanel({
     const task = (walking.current = new AbortController())
     footStatus(tr('Calcul…'))
     try {
-      const useMap = await requestMapService('directions')
-      const path = await footRequest(
-        { origin: a.coord, points: [b.coord], mode: 'route', pace },
-        task.signal,
-        useMap,
-      )
-      if (!Array.isArray(path) && !task.signal.aborted) {
+      const path = await paths.get(a.coord, b.coord, true)
+      if (!task.signal.aborted) {
         walk({
           leg: 'direct',
           live: false,
@@ -672,17 +691,10 @@ export function TransitPanel({
     if (variant && line.value) return routeSegments(variant, line.value.line.color)
     if (!journey) return []
     const segments: Segment[] = []
-    let prev = form.from?.coord
-    for (const leg of journey.legs) {
-      if (prev && leg.walk)
-        segments.push({ path: [prev, leg.from.stop.coord], color: '#405bdd', dashed: true })
-      segments.push(...routeSegments(leg, leg.line.color))
-      prev = leg.to.stop.coord
-    }
-    if (form.to && prev && journey.walk)
-      segments.push({ path: [prev, form.to.coord], color: '#405bdd', dashed: true })
+    for (const { path } of paths.walks.values()) segments.push({ path, color: '#405bdd', dashed: true })
+    for (const leg of journey.legs) segments.push(...routeSegments(leg, leg.line.color))
     return segments
-  }, [geometry, trip?.line.color, trip?.schematic, variant, journey, form])
+  }, [geometry, trip?.line.color, trip?.schematic, variant, journey, paths.walks])
   const markers = useMemo(() => {
     if (geometry) return geometry.stops
     if (variant) return variant.stops
@@ -699,8 +711,12 @@ export function TransitPanel({
   useEffect(() => {
     if (!follow && (selected || segments.length)) overview()
   }, [selected, variant, journeyKey, trip?.ref, trip?.day, section?.from, section?.to])
+  const following =
+    !cab && follow && onSection && progress && !progress.done && trip
+      ? trip.line.operator + '/' + trip.day + '/' + trip.ref
+      : undefined
   useEffect(() => {
-    if (!cab && follow && onSection && progress && !progress.done)
+    if (following && progress)
       focus({
         points: [trip && drawn != null ? courseOf(trip.path).at(drawn) : progress.coord],
         tracking: true,
@@ -714,7 +730,7 @@ export function TransitPanel({
               ? 17.1
               : 17.65,
       })
-  }, [cab, follow, onSection, progress?.index, trip, previewAt, preview || !follow ? 0 : now])
+  }, [following, previewAt])
   const actions = useRef({ position, overview, openTrip, openBoard, pick, input })
   actions.current = { position, overview, openTrip, openBoard, pick, input }
   const vehicles = useMemo(() => {
@@ -726,6 +742,18 @@ export function TransitPanel({
       })
     if (!trip) return area.value?.vehicles ?? emptyVehicles
     if (!onSection) return emptyVehicles
+    if (assisted != null && progress) {
+      const course = courseOf(trip.path)
+      const vehicle = movingService(trip, tripTime, {
+        ...progress,
+        coord: course.at(assisted),
+        routeOffset: assisted,
+      })
+      // Do not accelerate from the hint back onto the scheduled trace.
+      if (vehicle?.trace) vehicle.trace.motion.length = 2
+      if (vehicle && onBoard?.assistedAt) vehicle.until = onBoard.assistedAt + 18
+      return vehicle ? [vehicle] : []
+    }
     const vehicle = movingService(trip, tripTime, progress)
     return vehicle ? [vehicle] : emptyVehicles
   }, [
@@ -736,6 +764,8 @@ export function TransitPanel({
     trip,
     onSection,
     previewAt,
+    assisted,
+    onBoard?.assistedAt,
     (trip || liveLeg) && !preview && Math.floor(now / 5),
   ])
   useLayoutEffect(() => {
@@ -764,6 +794,7 @@ export function TransitPanel({
       anchors,
       vehicles,
       selected: selected?.id,
+      following,
       move: (next) => {
         cover((old) => coverageFor(next, old))
         setWhere((old) =>
@@ -783,6 +814,7 @@ export function TransitPanel({
     })
   }, [
     cab,
+    following,
     tunnelMap,
     vehicles,
     segments,
@@ -1076,15 +1108,7 @@ export function TransitPanel({
                     {gps ? tr('Localisation en cours…') : tr('Ma position')}
                   </button>
                 )}
-                {input && (
-                  <AppleSearchButton
-                    key={input}
-                    query={text}
-                    city={nearbyCity ?? preferences.homeCity ?? homeFor(language())}
-                    filter={filter}
-                    choose={pick}
-                  />
-                )}
+
                 {!!active && (
                   <button className="be-quiet" onClick={() => changeFilter({})}>
                     {[
@@ -1106,6 +1130,7 @@ export function TransitPanel({
                         {stops(stopResults, pick)}
                       </>
                     )}
+                    {input && <GooglePlaces key={input} query={text} choose={pick} />}
                     {input && !!places.options.length && (
                       <>
                         <h3>{tr('Adresses et lieux')}</h3>
@@ -1307,9 +1332,9 @@ export function TransitPanel({
                     )}
                     <TripOptions
                       now={now}
-                      options={result.value.journeys.map((j) => ({
-                        departure: j.departure,
-                        arrival: j.arrival,
+                      options={result.value.journeys.map((j, i) => ({
+                        departure: i === choice ? journey.departure : j.departure,
+                        arrival: i === choice ? journey.arrival : j.arrival,
                         lines: j.legs.map((l) => l.line.name),
                         via: j.legs[0]?.from.stop.name ?? '',
                       }))}
@@ -1321,8 +1346,25 @@ export function TransitPanel({
                       }}
                     />
                     {page.options.arriveBy && (
-                      <ArrivalStatus arrival={journey.arrival} deadline={page.options.at} />
+                      <ArrivalStatus
+                        arrival={journey.arrival}
+                        deadline={page.options.at}
+                        transferAtRisk={paths.atRisk}
+                      />
                     )}
+                    {paths.atRisk && (
+                      <p role="status" className="be-notice">
+                        {tr(
+                          'La marche risque de te faire manquer la correspondance. Choisis un autre trajet.',
+                        )}
+                      </p>
+                    )}
+                    {paths.failed && (
+                      <p role="status" className="be-notice">
+                        {tr('Chemin piéton indisponible. Touche l’étape à pied pour réessayer.')}
+                      </p>
+                    )}
+                    {paths.notice && <WalkingNotice walk={paths.notice} />}
                     <Proposal
                       trip={journey}
                       open={openTrip}

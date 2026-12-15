@@ -16,7 +16,7 @@ export type RideSettings = {
 }
 export type MapSettings = {
   threeD: boolean
-  mapbox: boolean
+  googleMaps: boolean
   tunnelMode: boolean
   stationLabels: boolean
   reduceMotion: boolean
@@ -55,8 +55,13 @@ export const paceOptions = () =>
     }
   })
 
+export function googleEnabled(values: { googleMaps?: boolean; mapbox?: boolean }) {
+  return (values.googleMaps ?? values.mapbox) !== false
+}
 export function preferencesFor(tt: Timetable, raw: unknown = {}): Preferences {
-  const values = (raw && typeof raw === 'object' ? raw : {}) as Partial<Preferences>
+  const values = (raw && typeof raw === 'object' ? raw : {}) as Partial<Preferences> & {
+    mapbox?: boolean
+  }
   const homeLine = values.homeLine && tt.lines.includes(values.homeLine) ? values.homeLine : ''
   const stations = Object.values(tt.data.stations).filter((s) => !homeLine || s.lines.includes(homeLine))
   const station =
@@ -77,7 +82,7 @@ export function preferencesFor(tt: Timetable, raw: unknown = {}): Preferences {
     sensors: values.sensors !== false,
     walkCompass: values.walkCompass !== false,
     threeD: values.threeD !== false,
-    mapbox: values.mapbox !== false,
+    googleMaps: googleEnabled(values),
     tunnelMode: values.tunnelMode !== false,
     stationLabels: values.stationLabels !== false,
     reduceMotion: values.reduceMotion === true,

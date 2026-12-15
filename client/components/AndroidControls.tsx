@@ -11,6 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Smartphone,
+  UsersRound,
   TramFront,
   Undo2,
   X,
@@ -209,6 +210,52 @@ export function AndroidResume({ onShow }: { onShow?: () => void } = {}) {
   )
 }
 
+export function AndroidShare({ trip }: { trip: NativeTrip }) {
+  const ride = trip.ride
+  if (!ride || trip.stage !== 'RIDE' || trip.away) return null
+  const state = trip.sharing
+  const count = state?.nearby
+  return (
+    <section className="preference-block ride-sharing">
+      <h3>
+        <UsersRound size={18} /> {tr('Suivi partagé')}
+      </h3>
+      {!state ? (
+        <p className="hint">
+          {tr(
+            'Ta progression entre les arrêts aide les voyageurs du même véhicule. Haltigo la partage par Internet et Bluetooth, sans nom ni coordonnées GPS. Le partage s’arrête à la descente.',
+          )}
+        </p>
+      ) : (
+        <>
+          {count !== undefined && (
+            <strong>
+              {count === 1 ? tr('1 voyageur à proximité') : tr('{0} voyageurs à proximité', count)}
+            </strong>
+          )}
+          <p className="hint">
+            {!state.ready
+              ? tr('Connexion nécessaire pour démarrer le relais.')
+              : state.radio
+                ? tr('Relais Bluetooth actif')
+                : state.connected
+                  ? tr('Partage par Internet uniquement')
+                  : tr('Partage en pause')}
+          </p>
+        </>
+      )}
+      <p className="hint">{tr('Seuls les voyageurs qui participent avec Haltigo sont comptés.')}</p>
+      <button
+        className="soft-btn"
+        type="button"
+        onClick={() => android({ type: 'share', key: ride.key, enabled: !state })}
+      >
+        {state ? tr('Arrêter le partage') : tr('Partager pour ce trajet')}
+      </button>
+    </section>
+  )
+}
+
 export function AndroidTripModal({
   trip,
   tt,
@@ -270,6 +317,7 @@ export function AndroidTripModal({
             {trip.action}
           </button>
         )}
+        <AndroidShare trip={trip} />
         {ride && aboard && (
           <>
             <button type="button" className="soft-btn" onClick={() => modal.finish(() => resume(ride))}>

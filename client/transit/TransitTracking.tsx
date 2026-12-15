@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { BellRing, MapPin, Navigation } from 'lucide-react'
 import { tr } from '../../shared/i18n'
 import { clock } from '../../shared/time'
-import { serviceProgress, type TripResult } from '../../shared/transit'
+import { serviceProgress, courseOf, type TripResult } from '../../shared/transit'
 import { android, isAndroid, transitCommand, useAndroid, type NativeTrip } from '../android'
 import type { Preferences } from '../preferences'
 import { ChoiceField } from '../components/ChoiceField'
 import { Modal, useModal } from '../components/Modal'
 import { AndroidResume } from '../components/AndroidControls'
 
-import type { SegmentChoice } from './segment'
+import type { SegmentChoice } from '../../shared/segment'
 type Props = { trip: TripResult; selection: SegmentChoice; now: number; preferences: Preferences }
 
 export function followingOnDevice(trip: TripResult, active?: NativeTrip) {
@@ -17,6 +17,33 @@ export function followingOnDevice(trip: TripResult, active?: NativeTrip) {
   return ride?.operator === trip.line.operator && ride.trip === trip.ref && ride.date === trip.day
     ? ride
     : undefined
+}
+// Presentation only. Reconstruct the quantised leg on the displayed shape.
+// A shared hint may never confirm a departure, arrival or boarding.
+export function sharedOffset(trip: TripResult, active: NativeTrip | undefined, at: number) {
+  const ride = followingOnDevice(trip, active)
+  const step = active?.assistedStep
+  if (
+    !ride ||
+    !active?.assistedAt ||
+    active.source !== 'PEERS' ||
+    active.stage !== 'RIDE' ||
+    active.away ||
+    active.assistedAt > at + 3 ||
+    at - active.assistedAt > 18 ||
+    step == null ||
+    !Number.isInteger(step) ||
+    step < ride.from * 64 ||
+    step >= ride.to * 64 ||
+    ride.to >= trip.calls.length
+  )
+    return
+  const i = Math.floor(step / 64)
+  const lengths = courseOf(trip.path).lengths
+  const a = lengths[trip.offsets[i]],
+    b = lengths[trip.offsets[i + 1]]
+  if (!Number.isFinite(a + b) || b < a) return
+  return a + (b - a) * ((step % 64) / 64)
 }
 export function boardingOptions(trip: TripResult, now: number, selection: SegmentChoice) {
   const calls = trip.calls

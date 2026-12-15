@@ -1,8 +1,15 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
     id 'jacoco'
 }
 
+def publicMapsKeys = new Properties()
+def localMapsFile = rootProject.file('../.cache/google-native.properties')
+if (localMapsFile.isFile() && !System.getenv('GITHUB_ACTIONS')) {
+    localMapsFile.withInputStream { publicMapsKeys.load(it) }
+}
+def mapsKey = System.getenv('GOOGLE_MAPS_ANDROID_KEY') ?: publicMapsKeys.getProperty('GOOGLE_MAPS_ANDROID_KEY', '')
 def releaseInfo = new groovy.json.JsonSlurper().parse(rootProject.file('version.json'))
 def keys = new File(System.getProperty('user.home'), '.android/mytec')
 def secret = new File(keys, 'password')
@@ -11,12 +18,15 @@ def canSign = !System.getenv('GITHUB_ACTIONS') && certificate.isFile() && secret
 
 android {
     namespace 'com.nxtaigen.mytec'
-    compileSdk 36
-    buildFeatures { buildConfig true }
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
+    buildFeatures { buildConfig true; compose true }
     defaultConfig {
         applicationId 'com.nxtaigen.mytec'
         minSdk 28
         targetSdk 36
+        manifestPlaceholders = [mapsKey: mapsKey] // Android SDK only
         versionCode releaseInfo.code
         versionName releaseInfo.version
     }
@@ -62,7 +72,8 @@ def copyNetwork = tasks.register('copyNetwork', Exec) {
         new File(repository, 'data/rails.json'), new File(repository, 'data/scenery.json.gz'),
         new File(repository, 'data/foot.json.gz'),
         fileTree('src/main/java') { include '**/*.kt' }, rootProject.file('scripts/assets.ts'), rootProject.file('scripts/translations.ts'),
-        new File(repository, 'client/map/railNetwork.ts'), fileTree(new File(repository, 'shared')))
+        fileTree(new File(repository, 'client/map')), new File(repository,'client/regions.ts'),
+        fileTree(new File(repository, 'mobile')), fileTree(new File(repository, 'shared')))
     outputs.dir generated
     commandLine 'bun', 'android/scripts/assets.ts', generated
 }
@@ -79,10 +90,24 @@ def buildWeb = tasks.register('buildWeb', Exec) {
 }
 android.sourceSets.main.assets.srcDirs(generated, webAssets)
 tasks.named('preBuild').configure { dependsOn(copyNetwork, buildWeb) }
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    doFirst {
+        if (!(mapsKey ==~ /AIza[\w-]{35}/)) {
+            throw new GradleException('Set the restricted Android Maps SDK key before packaging a release.')
+        }
+    }
+}
 tasks.withType(Test).configureEach { systemProperty 'assets', generated.absolutePath }
 
 dependencies {
-    implementation 'androidx.activity:activity-ktx:1.11.0'
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3:1.5.0'
+    implementation 'androidx.compose.material:material-icons-core:1.7.8'
+    implementation 'com.google.android.gms:play-services-maps:20.1.0'
     implementation 'androidx.core:core-ktx:1.17.0'
     implementation 'androidx.webkit:webkit:1.14.0'
     implementation 'com.google.android.gms:play-services-location:21.3.0'

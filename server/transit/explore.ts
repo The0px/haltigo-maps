@@ -38,7 +38,8 @@ import {
 import { canBoard } from './schema'
 import { callTime } from './realtime'
 import { corridors } from './corridors'
-import { pathFor, reported } from './geometry'
+import { stationWays } from './stationWays'
+import { geometryFor, pathFor, reported } from './geometry'
 
 function rank(n: string, q: string, words: string[]) {
   if (!q) return 0
@@ -159,7 +160,7 @@ export function timetable(
         const run = { pattern: p, day, row }
         const when = dep(run, i)
         if (when < at - 21600 || when > until + 3600) continue
-        const time = callTime(run, i)
+        const time = callTime(run, i, true)
         if (time.departure < at || time.departure > until) continue
         all.push({ run, index: i, time })
       }
@@ -246,12 +247,24 @@ export function lineView(route: Route, at: number, lang: Language): LineResult {
 function tripGeometry(run: Run, lang: Language, now: number, preview = false): TripResult {
   const service = info(run, lang),
     p = run.pattern
-  const geometry = pathFor(p)
-  const calls = p.nodes.map((_, i) => ({ stop: platformStop(p, i, lang), ...callTime(run, i) }))
+  const { geometry, platforms, key } = geometryFor(run)
+  const calls = p.nodes.map((_, i) => ({
+    stop: platformStop(p, i, lang, platforms[i]),
+    ...callTime(run, i, !preview),
+  }))
+  const issued =
+    p.agency.id === 'sncb' && p.route.line.mode === 'train' && !preview
+      ? p.agency.rt?.fresh('updates')
+      : undefined
+  const rail = issued
+    ? (p.agency.rt?.prediction(run.day.date, p, run.row)?.rail ?? { issued, departures: [] })
+    : undefined
   return {
     ...service,
     calls,
     ...geometry,
+    platformKey: key,
+    rail,
     vehicle: preview ? undefined : reported(p, service.ref, service.day, geometry, calls, now),
     alerts: [],
   }
@@ -274,6 +287,8 @@ export function tripProgress(trip: TripResult): TripProgress {
     time,
     alertsTime,
     alerts,
+    rail: trip.rail,
+    platformKey: trip.platformKey,
     calls: trip.calls.map(({ stop, ...times }) => ({ stop: { id: stop.id }, ...times })),
   }
 }
@@ -331,7 +346,9 @@ export function area(
             arr(run, p.stops.length - 1) < now - 5400
           )
             continue
-          const prediction = p.agency.rt?.prediction(day.date, p, row)
+          const prediction = preview
+            ? p.agency.rt?.prediction(day.date, p, row)
+            : p.agency.rt?.displayTimes(day.date, p, row)
           if (prediction?.cancelled) continue
           const at = prediction?.calls[i]?.departure ?? t
           if (Math.abs(at - now) > Math.max(720, input.radius / 5)) continue
@@ -402,7 +419,10 @@ export function area(
     ...agency.rt?.status(lang, [...routes], stops),
   }))
   const tracks = input.tracks
-    ? corridors(seen, new Set(near.slice(0, 90).map((v) => v.node)))
+    ? [
+        ...stationWays(input.center, input.radius, input),
+        ...corridors(seen, new Set(near.slice(0, 90).map((v) => v.node))),
+      ]
     : undefined
   return { stops, vehicles, traffic, tracks }
 }

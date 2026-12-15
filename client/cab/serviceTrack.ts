@@ -9,8 +9,8 @@ import { lineColor } from '../transit/common'
 import { nameBoard, signGeometry } from './signs'
 import { stationYard } from './stationYard'
 import { rails, steel } from './rails'
-import { tunnelProfile, tunnelStep as step } from './tunnelProfile'
-import { cabDistance, type ServiceCourse } from './serviceCourse'
+import { tunnelProfile, tunnelStep as step } from '../../shared/tunnelProfile'
+import { cabDistance, type ServiceCourse } from '../../shared/serviceCourse'
 
 export const span = 72
 // Seal the widening where the running tunnel joins the platform hall.

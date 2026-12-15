@@ -1,0 +1,290 @@
+package com.nxtaigen.mytec
+
+import java.io.File
+import kotlin.math.*
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class NativeMapTest {
+    private val a = Point(4.439026, 50.403964)
+    private val b = Point(4.443, 50.405)
+    private val c = Point(4.455, 50.408)
+    private val line = Line("sncb:1", "sncb", "train", "S61", "Charleroi-Central", "#005c2b")
+    private val key = RunKey("A", "2026-12-15", "sncb")
+    private val train = PublicService(key, line, "Charleroi-Central", "4181")
+
+    private fun service(): JSONObject {
+        val coords = listOf(a, b, c)
+        val calls = JSONArray()
+        for ((i, p) in coords.withIndex()) {
+            val t = 1500 + i * 120
+            val station = Place("Gare $i", p, "sncb:$i", "sncb", listOf("train"))
+            calls.put(
+                JSONObject()
+                    .put("stop", station.stored())
+                    .put("scheduled", t + 30)
+                    .put("scheduledArrival", t)
+                    .put("arrival", t + 600)
+                    .put("departure", t + 630)
+                    .put("board", i < 2)
+                    .put("alight", i > 0)
+                    .put("status", "updated")
+                    .put("platform", "10"),
+            )
+        }
+        return JSONObject()
+            .put("line", line.json())
+            .put("ref", key.ref)
+            .put("day", key.day)
+            .put("destination", train.destination)
+            .put("number", "4181")
+            .put("calls", calls)
+            .put("path", JSONArray(coords.map(Point::json)))
+            .put("offsets", JSONArray("[0,1,2]"))
+            .put("platformKey", "10")
+            .put(
+                "display",
+                JSONObject()
+                    .put("at", 2080)
+                    .put("index", 0)
+                    .put("tunnels", JSONArray("[[125,350]]")),
+            )
+    }
+
+    @Test
+    fun recentTrainIsOnItsPlatformAndLateUpdatesStayLate() {
+        val raw = service()
+        val run = MapRun.read(raw)
+        assertEquals(600, run.calls.first().time.arrival - run.calls.first().time.plannedArrival)
+        assertEquals("10", run.calls.first().time.platform)
+        assertEquals(1, run.tunnels.size)
+        assertTrue(run.canBoard(0, 2, 2100))
+        assertFalse(run.canBoard(2, 0, 2100))
+        assertEquals(train, run.service)
+        assertEquals(a, run.path.at(0.0))
+        val arrival = run.calls.last().time.arrival
+        val changes = raw.getJSONArray("calls")
+        changes.getJSONObject(2).put("arrival", arrival + 50)
+        raw.remove("path")
+        val next = requireNotNull(run.updated(raw))
+        assertSame(run.path, next.path)
+        assertEquals(arrival + 50, next.calls.last().time.arrival)
+        assertEquals(run.tunnels, next.tunnels)
+        raw.put("platformKey", "1")
+        assertNull(run.updated(raw))
+        raw.put("platformKey", "10")
+        changes.getJSONObject(0).put("scheduledArrival", 1000)
+        assertNull(run.updated(raw))
+        changes.getJSONObject(0).put("scheduledArrival", 1500)
+        changes.getJSONObject(2).getJSONObject("stop").put("id", "sncb:wrong")
+        assertNull(run.updated(raw))
+    }
+
+    @Test
+    fun nextLegRequiresTheSameDateDirectionOperatorAndPlatformPair() {
+        val run = MapRun.read(service())
+        val legs =
+            (0..1).map { i ->
+                Leg(train, run.calls[i], run.calls[i + 1], i, i + 1, run.path.points, false, 0)
+            }
+        val trip = Journey(2100, 2360, 0, 0, legs, emptyList())
+        val first = run.request(0, 1)
+        assertEquals(1, trip.nextLeg(first))
+        assertEquals(2, trip.nextLeg(run.request(1, 2)))
+        assertNull(trip.nextLeg(first.copy(date = first.date.plusDays(1))))
+        assertNull(trip.nextLeg(first.copy(operator = "stib")))
+        assertNull(trip.nextLeg(first.copy(first = "sncb:wrong")))
+        assertNull(trip.nextLeg(first.copy(last = "sncb:wrong")))
+        assertNull(trip.nextLeg(first.copy(from = 1, to = 0)))
+        assertNull(trip.nextLeg(null))
+    }
+
+    @Test
+    fun tunnelAndStopLabelsUseOnlyFreshProgress() {
+        val data = service()
+        val row = data.getJSONObject("display").put("stopped", true).put("offset", 125.0)
+        row.put(
+            "motion",
+            service().put("coord", a.json()).put("time", 2080).put("source", "updated"),
+        )
+        val run = MapRun.read(data)
+        assertTrue(run.inTunnel(2080))
+        assertFalse(run.inTunnel(2126))
+        val stops = requireNotNull(run.display)
+        assertEquals(tr("Arrêt estimé"), stops.stopLabel(2080))
+        assertNull(stops.stopLabel(2126))
+        assertEquals(tr("Départ"), stops.copy(pending = true).stopLabel(2080))
+        assertFalse(run.copy(display = stops.copy(done = true)).inTunnel(2080))
+        assertFalse(run.copy(display = stops.copy(waiting = true)).inTunnel(2080))
+        assertFalse(run.copy(display = stops.copy(offset = 350.0)).inTunnel(2080))
+        row.getJSONObject("motion").put("source", "gps")
+        assertEquals(tr("À l’arrêt"), MapRun.read(data).display?.stopLabel(2080))
+    }
+
+    @Test
+    fun onlyActualWalkingLinksMoveTheDepartureAndArrivalDeadlines() {
+        val run = MapRun.read(service())
+        val first = Leg(train, run.calls[0], run.calls[1], 0, 1, listOf(a, b), false, 50, 15)
+        val transfer = Leg(train, run.calls[1], run.calls[2], 1, 2, listOf(b, c), false, 0)
+        val ride = Journey(2080, 2340, 0, 0, listOf(first, transfer), emptyList())
+        val entrance = Place("Gare", b, run.calls[2].stop.stopId, "sncb")
+        assertNull(ride.link(2, null, entrance))
+        val final = ride.copy(walk = 55, metres = 50)
+        assertNull(final.link(2, null, entrance))
+        val destination = Place("Gare", b)
+        val start = Place("Départ", c)
+        assertEquals(2, final.link(2, start, destination)?.index)
+        assertNull(final.link(1, start, destination))
+        assertEquals(0, final.link(0, start, destination)?.index)
+        assertEquals(105, final.walkingSeconds)
+        assertEquals(65, final.walkingMetres)
+        fun path(a: Point, b: Point) =
+            Pedestrian(Foot(Path(listOf(a, b)), 120, emptyList()), destination, 110, false, null)
+        val journey = final.copy(paths = mapOf(0 to path(c, a), 2 to path(c, b), 1 to path(b, c)))
+        assertEquals(2010L, journey.leaveAt)
+        assertEquals(2460L, journey.arriveAt)
+        assertTrue(journey.transferAtRisk(1, 60))
+        assertFalse(journey.transferAtRisk(0, 60))
+        assertNotNull(journey.path(start, destination))
+        assertNull(journey.path(destination, start.copy(point = a)))
+    }
+
+    @Test
+    fun deviceQuotaHonoursTheRollingWindow() {
+        val policy =
+            DirectionsBudget(
+                JSONObject().put("maximum", 3).put("daily", 2).put("day", 100).put("window", 300),
+            )
+        assertEquals("[200]", policy.reserve(200, "[]"))
+        assertNull(policy.reserve(200, "[101,151]"))
+        assertNull(policy.reserve(400, "[101,151,358]"))
+        assertEquals("[151,358,401]", policy.reserve(401, "[101,151,358]"))
+        assertNull(policy.reserve(20, "[101,151]"))
+    }
+
+    @Test
+    fun favoritesOnlyKeepUnmodifiedPublishedTimes() {
+        val run = MapRun.read(service())
+        val departure = Departure(train, 0, run.calls[0].time)
+        val snapshot = Departures(run.calls[0].stop, List(48) { departure }).stored(1200)
+        assertEquals(32, snapshot.list("departures").size)
+        val published = Departure(snapshot.list("departures").first())
+        assertEquals("planned", published.time.status)
+        assertFalse(published.time.estimated)
+        assertEquals("", published.time.platform)
+        assertEquals(1530L, published.time.departure)
+        assertEquals(1500L, published.time.arrival)
+    }
+
+    @Test
+    fun cameraRaysMatchAtAllTiltsAndZoomLevels() {
+        val cx = 540
+        val cy = 887
+        val f = 2738.0
+        val rad = PI / 180
+        val y = asinh(tan(a.lat * rad))
+        for (z in listOf(12.2, 15.8, 18.75, 20.0)) for (t in listOf(0.0, 33.0, 58.4, 67.5)) {
+            for (az in listOf(0.0, 27.0, 183.0, 331.0)) {
+                val tilt = t * rad
+                val yaw = az * rad
+                val s = 768 * 2.0.pow(z) / (2 * PI)
+                fun ray(px: Int, py: Int): Point {
+                    val h = cy - py
+                    val forward = h / (cos(tilt) - sin(tilt) * h / f)
+                    val lateral = (px - cx) * (1 + forward * sin(tilt) / f)
+                    val dx = (lateral * cos(yaw) + forward * sin(yaw)) / s
+                    val dy = (forward * cos(yaw) - lateral * sin(yaw)) / s
+                    return Point(a.lon + dx / rad, atan(sinh(y + dy)) / rad)
+                }
+                val lens = requireNotNull(GroundLens.read(cx, cy, 160, 2140, ::ray))
+                for (u in listOf(25, 112, 540, 999)) for (v in listOf(87, 438, 817, 1402)) {
+                    val hit = requireNotNull(lens.project(ray(u, v)))
+                    assertEquals(u.toDouble(), hit.x.toDouble(), 0.05)
+                    assertEquals(v.toDouble(), hit.y.toDouble(), 0.05)
+                }
+            }
+        }
+        assertNull(GroundLens.read(0, 0, 0, 0) { _, _ -> a })
+        assertNull(GroundLens.read(cx, cy, 128, 2000) { _, _ -> null })
+        assertNull(GroundLens.read(cx, cy, 128, 2000) { _, _ -> a })
+    }
+
+    @Test
+    fun reversalNeverLeavesLongTrainsAtRightAngles() {
+        val path = Path(listOf(a, b, a))
+        val halfway = path.metresAt(1)
+        val model = FleetModel(4, 22.0, 18.0, 4.0, 0, 12)
+        val stop = MapPose(b, path, halfway, listOf(halfway))
+        val out = MapPose(path.at(halfway + 2), path, halfway + 2, listOf(halfway))
+        for (delta in listOf(-55.0, -12.0, 0.0, 23.0, 54.0)) {
+            assertEquals(a.bearing(b), stop.heading(delta)!!, 0.01)
+            assertEquals(b.bearing(a), out.heading(delta)!!, 0.01)
+        }
+        val offsets = model.poses(stop, 92.0, 2.0)!!
+        assertEquals(0f, offsets[12], 0.001f)
+        assertEquals(0f, offsets[13], 0.001f)
+        for (i in 0 until 6) {
+            val d =
+                hypot(offsets[i * 4] - offsets[i * 4 + 4], offsets[i * 4 + 1] - offsets[i * 4 + 5])
+            assertEquals(11f, d, 0.001f)
+        }
+    }
+
+    @Test
+    fun animationNeverSuppliesFalseTelemetry() {
+        val time = 3900
+        val fixed =
+            service()
+                .put("coord", a.json())
+                .put("time", time)
+                .put("source", "gps")
+                .put(
+                    "trace",
+                    JSONObject()
+                        .put("points", JSONArray("[0,0,500,0]"))
+                        .put("motion", JSONArray("[0,0,5,20,10,20]")),
+                )
+        val vehicle = MapVehicle(fixed)
+        assertEquals(0.0, vehicle.pose(3900.0)!!.offset, 0.01)
+        assertEquals(10.0, vehicle.pose(3902.5)!!.offset, 0.01)
+        assertEquals(20.0, vehicle.pose(3909.0)!!.offset, 0.01)
+        assertNull(vehicle.pose(3936.1))
+        assertEquals(a, vehicle.point)
+        val pred = Prediction(12.5, 26.0)
+        assertEquals(0.0, pred.travel(0.0), 0.001)
+        assertTrue(pred.travel(2.0) < 26.0)
+        assertEquals(26.0, pred.travel(120.0), 0.001)
+    }
+
+    @Test
+    fun fleetContainsAllElevenModelsAndValidPartNumbers() {
+        val dir = File(requireNotNull(System.getProperty("assets")))
+        val models = JSONObject(File(dir, "fleet.json").readText())
+        val bin = File(dir, "fleet.bin").readBytes()
+        assertEquals(11, models.length())
+        for (name in models.keys()) {
+            val model = FleetModel(models.getJSONObject(name))
+            assertTrue(model.vertices > 60 && model.vertices % 3 == 0)
+            assertTrue(model.first + model.vertices <= bin.size / 16)
+            for (n in model.first until model.first + model.vertices) assertTrue(
+                (bin[n * 16 + 15].toInt() and 255) in 0..(2 * model.cars - 2),
+            )
+        }
+        val cities = HomeCity.read(File(dir, "cities.json").readText())
+        assertTrue(cities.all { it.point.inBelgium() })
+        assertTrue(
+            supportedLanguages.all { lang -> cities.any { it.id == HomeCity.default(lang) } },
+        )
+    }
+
+    @Test
+    fun filtersDropImpossibleModeCombinations() {
+        assertTrue(MapFilter().mode("train").operator("sncb").supports(line))
+        assertFalse(MapFilter().mode("train").operator("tec").supports(line))
+        assertNull(MapFilter("sncb", "train").operator("stib").mode)
+        assertNull(MapFilter("delijn", "bus").mode("metro").operator)
+        assertNull(MapFilter().line(line).mode("bus").line)
+    }
+}

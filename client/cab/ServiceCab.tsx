@@ -8,10 +8,9 @@ import { clock, meters, nowSeconds } from '../../shared/time'
 import { passageAt } from '../../shared/passage'
 import { served, type TripResult } from '../../shared/transit'
 import { useClock } from '../data'
-import { standardOf } from '../map/standard'
-import type { SegmentChoice } from '../transit/segment'
+import type { SegmentChoice } from '../../shared/segment'
 import { LineBadge, lineColor } from '../transit/common'
-import { CityCredits, FreeMapCredits, MapCredits, OsmCredits } from '../city/Credits'
+import { CityCredits, FreeMapCredits, OsmCredits } from '../city/Credits'
 import { viewport, type ViewFailure } from '../city/viewport'
 import { advance, interpolate, type Travel } from './path'
 import type { MetroService } from '../transit/metroService'
@@ -25,7 +24,7 @@ import {
   cabPosition,
   replay,
   type ServiceCourse,
-} from './serviceCourse'
+} from '../../shared/serviceCourse'
 
 type Props = {
   trip: TripResult
@@ -258,8 +257,6 @@ function PlaybackView({
                 <CityCredits cab />
               ) : simple || !map ? (
                 <OsmCredits />
-              ) : standardOf(map) ? (
-                <MapCredits />
               ) : (
                 <FreeMapCredits>
                   <OsmCredits />

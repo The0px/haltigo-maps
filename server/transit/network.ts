@@ -70,8 +70,8 @@ export function station(node: Node, lang: Language): TransitStop {
   const { name, names, id, operator, coord, modes } = node.stop
   return { name: names[lang] || name, id, operator, coord, modes }
 }
-export function platformStop(p: Pattern, i: number, lang: Language): TransitStop {
-  return { ...station(p.nodes[i], lang), coord: p.agency.book.platforms[p.stops[i]].coord }
+export function platformStop(p: Pattern, i: number, lang: Language, platform = p.stops[i]): TransitStop {
+  return { ...station(p.nodes[i], lang), coord: p.agency.book.platforms[platform].coord }
 }
 export function routeColor({ name, mode, color, operator }: LineData) {
   return operator === 'tec' && mode === 'metro' ? (colors[name] ?? color) : color

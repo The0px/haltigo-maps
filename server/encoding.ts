@@ -78,17 +78,20 @@ export class BundleCache {
     }
     if (!canCompress || !acceptsGzip(req.headers.get('accept-encoding')))
       return new Response(file, { headers })
-    let bytes = this.files.get(path)
+    // A rebuild can replace the app shell while the local server is running.
+    // The compressed entry must follow the same revision as the raw file.
+    const key = path + ':' + file.lastModified + ':' + file.size
+    let bytes = this.files.get(key)
     if (!bytes) {
       const promise = file
         .bytes()
         .then((body) => compress(body, { level: 6 }))
         .catch((err) => {
-          this.files.delete(path)
+          this.files.delete(key)
           throw err
         })
       if (this.files.size >= 100) this.files.delete(this.files.keys().next().value!)
-      this.files.set(path, promise)
+      this.files.set(key, promise)
       bytes = promise
     }
     return new Response(new Uint8Array(await bytes), {

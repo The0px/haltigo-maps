@@ -1,7 +1,5 @@
 import { startLanguage, useLanguage } from '../language'
-import { setLanguage, tr } from '../../shared/i18n'
-import { searchRequest } from './protocol'
-import { PlaceSearch } from './PlaceSearch'
+import { tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MapPinned, TramFront, X } from 'lucide-react'
@@ -10,7 +8,7 @@ import { color } from '../../shared/metro'
 import { clock, dayLabel, nowSeconds, today } from '../../shared/time'
 import { bindGestures } from '../gestures'
 import { api } from '../api'
-import { openMap, type PlansMap } from './mapkit'
+import { openMap, type PlansMap } from './accessPlan'
 import '../fonts.css'
 import './page.css'
 
@@ -101,24 +99,6 @@ function Board() {
 }
 
 function Access({ map, index, select }: { map: PlansMap; index: number; select: (i: number) => void }) {
-  const [street, label] = useState<string | null>()
-  useEffect(() => {
-    const work = new AbortController()
-    label(undefined)
-    const timer = window.setTimeout(() => work.abort('timeout'), 11000)
-    void api<{ street: string | null }>('plans', { station: stationId, entry: index }, work.signal)
-      .then((result) => {
-        if (!work.signal.aborted) label(result.street)
-      })
-      .catch(() => {
-        if (!work.signal.aborted || work.signal.reason === 'timeout') label(null)
-      })
-      .finally(() => clearTimeout(timer))
-    return () => {
-      clearTimeout(timer)
-      work.abort()
-    }
-  }, [index])
   const multiple = map.entries.length > 1
   const hint = map.entries.length ? tr('Entrée piétonne') : tr('Point d’arrêt TEC')
   return (
@@ -145,13 +125,9 @@ function Access({ map, index, select }: { map: PlansMap; index: number; select: 
         </div>
       )}
       <p aria-live="polite">
-        {street === undefined
-          ? tr('Localisation de la rue…')
-          : street
-            ? tr('Rue proche ·') + ' ' + street
-            : map.entries.length
-              ? tr('Entrée indiquée sur le plan.')
-              : tr('Emplacement indicatif de l’arrêt.')}
+        {map.entries.length
+          ? tr('Entrée indiquée sur le plan.')
+          : tr('Emplacement indicatif de l’arrêt.')}
       </p>
     </section>
   )
@@ -196,14 +172,14 @@ function Page() {
         </header>
       )}
       <main>
-        <section className="plan" aria-label={tr('Accès à la station sur Apple Plans')}>
-          <div className="apple-view" data-map-surface="" ref={view} />
+        <section className="plan" aria-label={tr('Accès à la station')}>
+          <div className="access-map" data-map-surface="" ref={view} />
           {!map && (
             <div className="status" role="status">
               <MapPinned size={31} />
               {problem ? (
                 <>
-                  <strong>{tr('Apple Plans est indisponible')}</strong>
+                  <strong>{tr('Carte indisponible')}</strong>
                   <span>{tr('Tu peux consulter les horaires ci-dessous.')}</span>
                   <button type="button" onClick={() => location.reload()}>
                     {tr('Réessayer')}
@@ -224,36 +200,4 @@ function Page() {
   )
 }
 const root = createRoot(document.getElementById('root')!)
-if (search.get('search') === '1') {
-  // Wait for the initiating app. Search text must never appear in a URL.
-  function receive(event: MessageEvent) {
-    if (
-      framed ? event.origin !== location.origin || event.source !== window.parent : event.source !== null
-    )
-      return
-    const config = searchRequest(event.data)
-    if (!config) return
-    window.removeEventListener('message', receive)
-    clearTimeout(deadline)
-    stopLanguage()
-    setLanguage(config.language)
-    document.documentElement.lang = config.language
-    document.title = tr('Apple Plans')
-    root.render(<PlaceSearch config={config} />)
-  }
-  window.addEventListener('message', receive)
-  const deadline = window.setTimeout(
-    () =>
-      root.render(
-        <header>
-          {tr('Apple Plans est indisponible')}
-          {!framed && (
-            <a href="/" aria-label={tr('Retour à Haltigo Maps')}>
-              <X size={23} />
-            </a>
-          )}
-        </header>,
-      ),
-    6500,
-  )
-} else root.render(<Page />)
+root.render(<Page />)

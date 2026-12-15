@@ -1,6 +1,6 @@
 import { Queue } from './queue'
 import { tr } from './i18n'
-import { bearing, clamp, distance, mix, turnAngle } from './geo'
+import { bearing, clamp, distance, mix, track, turnAngle } from './geo'
 import { pavementRoute, type Sides, type Stretch } from './pavements'
 import { paceAdjustment } from './walking'
 import type { Coord, Step, Walk, WalkSummary, WalkingPace } from './types'
@@ -53,6 +53,41 @@ function endpoints(snap: Snap, reverse: boolean) {
   return ends
 }
 
+function turnModifier(turn: number) {
+  const side = turn > 0 ? 'right' : 'left'
+  const angle = Math.abs(turn)
+  return angle < 22 ? 'straight' : angle < 48 ? 'slight ' + side : angle < 132 ? side : 'sharp ' + side
+}
+
+// Providers can supply only the line. Measure direction on either side of
+// each bend so a kerb, a single noisy vertex or a curve gives at most one cue.
+export function pathSteps(points: Coord[]): Step[] {
+  const route = track(points)
+  const turns: { index: number; angle: number }[] = []
+  for (let i = 1; i < points.length - 1; i++) {
+    const at = route.lengths[i]
+    if (at < 3 || route.total - at < 3) continue
+    const here = points[i]
+    const turn = turnAngle(bearing(route.at(at - 8), here), bearing(here, route.at(at + 8)))
+    if (Math.abs(turn) < 38) continue
+    const prev = turns.at(-1)
+    if (prev && at - route.lengths[prev.index] < 7 && turn * prev.angle > 0) {
+      if (Math.abs(turn) > Math.abs(prev.angle)) {
+        prev.index = i
+        prev.angle = turn
+      }
+    } else turns.push({ index: i, angle: turn })
+  }
+  const anchors = [{ index: 0, angle: 0 }, ...turns, { index: points.length - 1, angle: 0 }]
+  return anchors.map(({ index, angle }, i) => ({
+    type: i === 0 ? 'depart' : i === anchors.length - 1 ? 'arrive' : 'turn',
+    name: '',
+    modifier: angle ? turnModifier(angle) : undefined,
+    coord: points[index],
+    distance: route.lengths[anchors[i + 1]?.index ?? index] - route.lengths[index],
+  }))
+}
+
 function directions(start: Coord, hops: Hop[], origin: Coord, target: Coord, pace?: WalkingPace) {
   const { parts, shift } = pavementRoute(hops, origin, target)
   const pavements: number[] = []
@@ -81,9 +116,7 @@ function directions(start: Coord, hops: Hop[], origin: Coord, target: Coord, pac
     const prev = steps.at(-1)
     const name = road.kind === 'steps' && !road.name ? tr('les escaliers') : road.name
     if (!prev || prev.name !== name || (angle >= 48 && prev.distance > 3)) {
-      const side = turn > 0 ? 'right' : 'left'
-      const modifier =
-        angle < 22 ? 'straight' : angle < 48 ? 'slight ' + side : angle < 132 ? side : 'sharp ' + side
+      const modifier = turnModifier(turn)
       steps.push({
         type: !prev ? 'depart' : modifier === 'straight' ? 'new name' : 'turn',
         modifier: !prev ? undefined : modifier,

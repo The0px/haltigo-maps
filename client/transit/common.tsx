@@ -92,7 +92,7 @@ export function CallClock({
 }) {
   const at = arrival ? call.arrival : call.departure
   const scheduled = arrival ? call.scheduledArrival : call.scheduled
-  const shifted = call.status === 'updated' && minuteDifference(call, arrival) !== 0
+  const shifted = (call.status === 'updated' || call.estimated) && minuteDifference(call, arrival) !== 0
   return (
     <span className="be-clock" data-shifted={shifted || undefined}>
       {now !== undefined ? <TransportTime time={at} now={now} /> : clock(at)}
@@ -126,13 +126,15 @@ export function ServiceStatus({
       >
         {cancelled
           ? tr(time.status === 'cancelled' ? 'Course supprimée' : 'Arrêt non desservi')
-          : time.status === 'updated'
-            ? delay > 0
-              ? tr('Retard de {0} min', delay)
-              : delay < 0
-                ? tr('En avance de {0} min', -delay)
-                : tr('À l’heure')
-            : tr('Prévu')}
+          : time.estimated
+            ? tr('Heure estimée')
+            : time.status === 'updated'
+              ? delay > 0
+                ? tr('Retard de {0} min', delay)
+                : delay < 0
+                  ? tr('En avance de {0} min', -delay)
+                  : tr('À l’heure')
+              : tr('Prévu')}
       </span>
     </span>
   )

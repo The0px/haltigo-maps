@@ -1,3 +1,4 @@
+import { WalkingNotice } from './WalkingNotice'
 import { tr, locale } from '../../shared/i18n'
 import { motionReduced } from '../motion'
 import type { OpenWalk, Leg } from '../walk/course'
@@ -134,6 +135,7 @@ export function WalkLeg({
         </div>
         <ChevronDown size={16} />
       </button>
+      <WalkingNotice walk={path} />
       {path.distance > 0 && path.path.length > 1 && (
         <div className="walk-launch">
           <button

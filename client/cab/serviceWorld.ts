@@ -14,7 +14,8 @@ import {
 import { clamp } from '../../shared/geo'
 import { hasAlignment } from '../../shared/routeShape'
 import type { TripResult } from '../../shared/transit'
-import { standardOf } from '../map/standard'
+import { loadLocal, standardOf } from '../map/standard'
+import { cityStyle } from '../map/style'
 import { streetBlocks } from './streetBlocks'
 import { borrowMap } from '../map/guideCamera'
 import { renderScale } from '../render'
@@ -22,7 +23,7 @@ import { dispose } from './camera'
 import { cabPaint } from './materials'
 import { tramInterior, type Readout } from './instruments'
 import type { Gaze } from './look'
-import { cabDistance, type ServiceCourse } from './serviceCourse'
+import { cabDistance, type ServiceCourse } from '../../shared/serviceCourse'
 import { serviceTrack, span } from './serviceTrack'
 
 const rad = Math.PI / 180
@@ -43,15 +44,60 @@ function daylight() {
   return texture
 }
 
+// A driver's eye needs a ground-level camera. Keep the Google map intact
+// and use OpenFreeMap footprints for the local cab, just like the offline
+// renderer. Only the visible neighbourhood is built, never Google tiles.
+async function cabPlan(host: HTMLElement, signal: AbortSignal, center: [number, number]) {
+  const sdk = await loadLocal()
+  if (signal.aborted) return
+  const container = document.createElement('div')
+  container.className = 'map-scene'
+  container.setAttribute('aria-hidden', 'true')
+  host.append(container)
+  try {
+    const map = new sdk.Map({
+      container,
+      center,
+      zoom: 15.5,
+      pixelRatio: 1,
+      style: cityStyle(),
+      trackResize: false,
+      interactive: false,
+      attributionControl: false,
+      fadeDuration: 0,
+      renderWorldCopies: false,
+    })
+    return await new Promise<GlMap | undefined>((resolve) => {
+      let closed = false
+      const end = () => {
+        if (closed) return
+        closed = true
+        clearTimeout(deadline)
+        signal.removeEventListener('abort', end)
+        map.remove()
+        container.remove()
+        resolve(undefined)
+      }
+      const deadline = window.setTimeout(end, 9000)
+      signal.addEventListener('abort', end, { once: true })
+      map.once('load', () => {
+        if (closed) return
+        clearTimeout(deadline)
+        if (map.getLayer('buildings')) map.setLayoutProperty('buildings', 'visibility', 'none')
+        resolve(map)
+      })
+    })
+  } catch {
+    container.remove()
+    return
+  }
+}
 function background(map: GlMap | undefined, host: HTMLElement) {
-  if (!map) return
+  if (!map || standardOf(map)) return
   let view: ReturnType<typeof borrowMap> | undefined
   try {
     view = borrowMap(map, host)
-    view.change('show3dObjects', true)
-    view.change('show3dFacades', true)
-    if (!standardOf(map)) view.layer('buildings', 'none')
-    view.change('showRoadLabels', false)
+    view.layer('buildings', 'none')
     map.resize()
     return view
   } catch {
@@ -81,9 +127,7 @@ export function serviceWorld(
   const interior = new Scene()
   interior.add(cab.root)
   const head = new PerspectiveCamera(66, 1, 0.034, 24)
-  // The GL map has a camera-to-centre distance of 1.5 viewport heights.
-  // Match that lens on the road, independently of the wider dashboard view.
-  const camera = new PerspectiveCamera((2 * Math.atan(1 / 3)) / rad, 1, 0.1, 157)
+  const camera = new PerspectiveCamera(60, 1, 0.1, 157)
   const sky = new Color('#e0ebee')
   const horizon = daylight()
   const night = new Color('#242934')
@@ -96,7 +140,9 @@ export function serviceWorld(
   ground.rotation.x = -Math.PI * 0.5
   ground.position.y = -0.45
   scene.add(ground)
+  const abort = new AbortController()
   let view = background(hasAlignment(trip) ? map : undefined, host)
+  let streets = view ? map : undefined
   let aligned = true
   // Many GTFS stops have a long dwell. The UI can keep its clock ticking
   // without drawing the same 3D frame while the driver and vehicle are still.
@@ -106,9 +152,21 @@ export function serviceWorld(
     refresh()
   }
   let last: { s: number; yaw: number; tilt: number; readout: Readout; dark: boolean } | undefined
-  let town =
-    view && map && !standardOf(map) ? streetBlocks(map, scene, course, surfaces, invalidate) : undefined
-  let track = serviceTrack(course, trip, tunnels, !view, !view || !!town)
+  let town = streets ? streetBlocks(streets, scene, course, surfaces, invalidate) : undefined
+  let track = serviceTrack(course, trip, tunnels, !town, true)
+  if (map && standardOf(map) && hasAlignment(trip)) {
+    void cabPlan(host, abort.signal, trip.calls[course.first].stop.coord)
+      .then((plan) => {
+        if (!plan || abort.signal.aborted) return
+        streets = plan
+        town = streetBlocks(plan, scene, course, surfaces, invalidate)
+        reset()
+        track = serviceTrack(course, trip, tunnels, false, true)
+        backdrop()
+        invalidate()
+      })
+      .catch(() => abort.abort())
+  }
   let leg = course.direction(course.stops[course.first])
   const chunks = new Map<number, ReturnType<typeof track.section>>()
   function reset() {
@@ -116,18 +174,13 @@ export function serviceWorld(
     chunks.clear()
   }
   function backdrop() {
-    simplified(!view || !aligned)
-    ground.visible = !view || !aligned || !!town
-    camera.fov =
-      aligned && view && !town ? (2 * Math.atan(1 / 3)) / rad : clamp(74 - 14 * camera.aspect, 49, 67)
+    simplified(!town || !aligned)
+    camera.fov = clamp(74 - 14 * camera.aspect, 49, 67)
     camera.updateProjectionMatrix()
   }
   let width = 0,
     height = 0,
-    ratio = 0,
-    prevOffset = -Infinity,
-    lastYaw = 0,
-    lastPitch = 0
+    ratio = 0
   function resize(w: number, h: number) {
     if (w < 1 || h < 1 || (width === w && height === h)) return
     width = w
@@ -139,8 +192,7 @@ export function serviceWorld(
     head.updateProjectionMatrix()
     backdrop()
     cab.resize(w, h, head.fov)
-    if (view) map?.resize()
-    prevOffset = -Infinity
+    streets?.resize()
   }
   function draw(s: number, info: Readout, quality: number, gaze: Gaze) {
     if (!width || !height) return false
@@ -178,7 +230,7 @@ export function serviceWorld(
     const matched = course.aligned(s)
     if (aligned !== matched) {
       aligned = matched
-      prevOffset = -Infinity
+
       backdrop()
     }
     const underground = track.dark(s)
@@ -186,32 +238,23 @@ export function serviceWorld(
     const inside = underground && [18, 42, 69, 96, 123, 150].every((d) => track.dark(s + d * look))
     // Hide the ground behind the far clipping plane, keeping the light
     // of a real portal visible. Pause the base GL map when fully enclosed.
-    scene.background = inside ? night : aligned && view && !town ? null : horizon
+    scene.background = inside ? night : horizon
     const id = Math.floor(s / span)
     camera.position.set(0, course.height, 0)
     camera.rotation.set((pitch - 90) * rad, -heading * rad, 0, 'YXZ')
     head.rotation.set(gaze.tilt, gaze.yaw, 0, 'YXZ')
-    if (
-      view &&
-      (town ||
-        (aligned &&
-          !inside &&
-          (Math.abs(s - prevOffset) > 0.025 || heading !== lastYaw || pitch !== lastPitch)))
-    ) {
+    if (town) {
       try {
-        if (town) town.move(eye, s, width, height, inside || !aligned)
-        else view.aim({ point: eye, heading, pitch, altitude: course.height })
-        prevOffset = s
-        lastYaw = heading
-        lastPitch = pitch
+        town.move(eye, s, width, height, inside || !aligned)
       } catch {
-        const previous = view
-        view = undefined
-        town?.dispose()
+        town.dispose()
         town = undefined
-        previous.restore()
+        streets = undefined
+        view?.restore()
+        view = undefined
+        abort.abort()
         reset()
-        track = serviceTrack(course, trip, tunnels, true)
+        track = serviceTrack(course, trip, tunnels, true, true)
         backdrop()
       }
     }
@@ -260,13 +303,13 @@ export function serviceWorld(
     restore() {
       dirty = true
       cab.restore()
-      prevOffset = -Infinity
     },
     dispose() {
       try {
         town?.dispose()
         view?.restore()
       } finally {
+        abort.abort()
         reset()
         horizon.dispose()
         dispose(ground, surfaces)

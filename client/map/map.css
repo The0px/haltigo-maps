@@ -10,11 +10,11 @@
   overflow: hidden;
 }
 .map-host .map-scene,
-.map-host :is(.maplibregl-canvas-container, .mapboxgl-canvas-container) {
+.map-host :is(.maplibregl-canvas-container, .google-overlay) {
   position: absolute;
   inset: 0;
 }
-.map-host .map-scene.mapboxgl-map,
+.map-host .map-scene.google-map,
 .map-host .map-scene.maplibregl-map {
   font: inherit;
 }
@@ -22,30 +22,23 @@
    planner, timetables, and dialogs retain the browser's reading zoom. */
 .map-shell,
 .map-host,
-.map-host :is(.maplibregl-canvas-container, .mapboxgl-canvas-container),
+.map-host :is(.maplibregl-canvas-container, .google-overlay),
 .map-shell .markers,
 .map-shell button {
   touch-action: none;
 }
-.map-host .map-scene.mapboxgl-map {
-  position: absolute;
-}
-.map-host .mapboxgl-ctrl-bottom-left {
-  left: calc(var(--map-left, 0px) + 6px);
-  bottom: 6px;
+.app:has(.google-base) .data-link {
+  left: 100px;
+  right: auto;
 }
 @media (max-width: 760px), (max-height: 580px) {
-  .map-host .mapboxgl-ctrl-bottom-left {
-    left: auto;
-    right: max(5px, env(safe-area-inset-right));
+  .map-shell:has(.google-base) .map-host {
     bottom: var(--edge, 0px);
   }
-  .map-host .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl {
-    margin: 0;
-  }
-  .map-shell:has(.mapboxgl-map) .credits {
-    max-width: calc(100% - 96px);
-    font-size: clamp(9px, 2.4vw, 10px);
+  .app:has(.google-base) .data-link {
+    left: auto;
+    right: max(0px, env(safe-area-inset-right));
+    bottom: calc(26px + var(--edge, 0px));
   }
 }
 .tram-canvas {

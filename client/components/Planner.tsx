@@ -1,4 +1,4 @@
-import { AppleSearchButton } from './PlansButton'
+import { GooglePlaces } from './GooglePlaces'
 import { placeLabels } from '../../shared/address'
 import { tr, locale, localizedMessage } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
@@ -152,7 +152,6 @@ export function Planner({
   tt,
   fields,
   filters,
-  line,
   schedule,
   onFields,
   onChoose,
@@ -327,14 +326,6 @@ export function Planner({
                   </button>
                 </>
               )}
-              <AppleSearchButton
-                key={active}
-                local
-                line={line}
-                query={query}
-                stations={tt.data.stations}
-                choose={(station) => take(stationPlace(station))}
-              />
             </div>
             {!searching && (
               <div className="suggest-label">
@@ -381,6 +372,7 @@ export function Planner({
                 </button>
               )
             })}
+            <GooglePlaces key={active} query={query} choose={take} />
             {busy && !results.length && (
               <p className="search-status" role="status">
                 <Search size={14} />{' '}

@@ -1,3 +1,4 @@
+import { followVehicle } from '../map/followVehicle'
 import type { GeoJSONSource, Map as GlMap } from 'maplibre-gl'
 import type { FeatureCollection, LineString } from 'geojson'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -7,11 +8,12 @@ import { distance } from '../../shared/geo'
 import type { Coord } from '../../shared/types'
 import { cameraTools, guiding } from '../map/standard'
 import { canFrame } from '../map/viewport'
-import { fleetFor, fleetZoom, footprint } from '../map/fleet'
+import { fleetFor, fleetZoom, footprint } from '../../shared/fleet'
 import type { FleetLayer } from '../map/fleetLayer'
 import { intersects, markerObstacles } from '../map/markers'
 import {
   displayedCoord,
+  pinName,
   movingAt,
   type AreaTrack,
   type MovingService,
@@ -20,9 +22,9 @@ import {
   type TransitStop,
 } from '../../shared/transit'
 import type { MetroService } from './metroService'
-import type { TunnelPath } from '../cab/tunnelProfile'
+import type { TunnelPath } from '../../shared/tunnelProfile'
 import type { Area } from './coverage'
-import type { SegmentChoice } from './segment'
+import type { SegmentChoice } from '../../shared/segment'
 import { LineBadge, operatorLabel, stopIcon } from './common'
 import { ChevronRight, Signpost } from 'lucide-react'
 import { Modal, useModal } from '../components/Modal'
@@ -50,6 +52,7 @@ export interface TransitDisplay {
   tracks?: AreaTrack[]
   at?: number
   selected?: string
+  following?: string
   locate: () => void
   reset: () => void
   choose: (stop: TransitStop) => void
@@ -58,6 +61,50 @@ export interface TransitDisplay {
   pan: () => void
 }
 const source = 'haltigo-network'
+const groundWays = source + '-ways'
+
+// At street scale distinguish the two station entrances, a bus lane
+// and the individual tracks. All of them use the same camera as the fleet.
+function drawWays(map: GlMap, routes: AreaTrack[]) {
+  const data: FeatureCollection<LineString> = {
+    type: 'FeatureCollection',
+    features: routes
+      .filter((t) => t.kind && t.path.length > 1)
+      .map((t) => ({
+        type: 'Feature',
+        properties: { kind: t.kind },
+        geometry: { type: 'LineString', coordinates: t.path },
+      })),
+  }
+  const layer = map.getSource(groundWays) as GeoJSONSource | undefined
+  if (layer) {
+    layer.setData(data)
+    return
+  }
+  map.addSource(groundWays, { type: 'geojson', data })
+  const layers = [
+    ['lane', '#a8b8c8', 12, 0.75],
+    ['lane', '#d2dde8', 10, 0.98],
+    ['lane', '#ffffff', 1, 0.75],
+    ['rail', '#728398', 3.2, 0.86],
+    ['rail', '#e7eaef', 1.4, 1],
+  ] as const
+  for (const [index, [kind, color, width, opacity]] of layers.entries())
+    map.addLayer({
+      id: groundWays + '-' + index,
+      source: groundWays,
+      type: 'line',
+      minzoom: kind === 'lane' ? 16 : 16.5,
+      filter: ['==', ['get', 'kind'], kind],
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': color,
+        'line-width': width,
+        'line-opacity': opacity,
+        ...(index === 2 ? { 'line-dasharray': [4, 6] } : {}),
+      },
+    })
+}
 function drawSource(map: GlMap, segments: Segment[], background = false) {
   const data: FeatureCollection<LineString> = {
     type: 'FeatureCollection',
@@ -96,15 +143,33 @@ function drawSource(map: GlMap, segments: Segment[], background = false) {
     })
   }
 }
+function terminalLabel(v: MovingService) {
+  return v.terminal
+    ? [
+        tr(
+          v.terminal.event === 'pending'
+            ? 'Départ à confirmer'
+            : v.terminal.event === 'departure'
+              ? 'Départ prévu'
+              : 'Arrivée prévue',
+        ),
+        clock(v.when),
+        tr('Voie {0}', v.terminal.platform),
+      ].join(' · ')
+    : undefined
+}
 function vehicleLabel(v: MovingService) {
-  return v.line.name + ' · ' + v.destination + ' · ' + positionLabel(v.source, !!v.trace?.coast)
+  return [
+    v.line.name,
+    v.number,
+    v.destination,
+    terminalLabel(v),
+    positionLabel(v.source, !!v.trace?.coast),
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
-function pinName(stop: TransitStop) {
-  if (stop.operator !== 'tec') return stop.name
-  // LETEC prefixes local stops with the municipality in uppercase.
-  return stop.name.replace(/^(?:[\p{Lu}.'’()-]{2,}\s+)+(?=\p{Lu}\p{Ll})/u, '')
-}
 export function TransitLayer({
   map,
   view,
@@ -191,8 +256,22 @@ export function TransitLayer({
 
   current.current = view
   useLayoutEffect(() => {
+    if (!view.following || suspended) return
+    return followVehicle(
+      map,
+      (time) => {
+        const state = current.current
+        const run = state.vehicles[0]
+        if (!run || !state.following || state.cabin || paused.current) return
+        const when = state.at ?? time
+        return fleet.current?.position(run, when) ?? displayedCoord(run, when)
+      },
+      !!reduced,
+    )
+  }, [map, view.following, suspended, reduced])
+  useLayoutEffect(() => {
     const changed = () => {
-      if (paused.current || guiding(map)) return
+      if (paused.current || guiding(map) || current.current.following) return
       const c = map.getCenter()
       const zoom = map.getZoom()
       const container = map.getContainer()
@@ -219,12 +298,16 @@ export function TransitLayer({
     }
   }, [map, suspended])
   useLayoutEffect(() => {
-    const routes = view.segments.length ? view.segments : (view.tracks ?? [])
+    drawWays(map, view.tracks ?? [])
+  }, [map, view.tracks])
+  useLayoutEffect(() => {
+    const routes = view.segments.length ? view.segments : (view.tracks ?? []).filter((t) => !t.kind)
     if (routes.length || map.getSource(source)) drawSource(map, routes, !view.segments.length)
   }, [map, view.segments, view.tracks])
   useLayoutEffect(
     () => () => {
       try {
+        if (map.getSource(groundWays)) drawWays(map, [])
         if (map.getSource(source)) drawSource(map, [])
       } catch {
         /* GL context was released */
@@ -240,7 +323,7 @@ export function TransitLayer({
       container
         .closest('.app')
         ?.querySelectorAll(
-          '.sidebar,.top-controls>*,.data-link,.map-tools,.credits,.mapboxgl-ctrl-logo,.maplibregl-ctrl-attrib',
+          '.sidebar,.top-controls>*,.data-link,.map-tools,.credits,.maplibregl-ctrl-attrib',
         ) ?? [],
     )
     const elements = Array.from(host.children as HTMLCollectionOf<HTMLElement>)
@@ -430,6 +513,7 @@ export function TransitLayer({
             if (group) setChoices(group)
             else view.select(v)
           }}
+          title={terminalLabel(v)}
           aria-label={vehicleLabel(v)}
         >
           <LineBadge line={v.line} />
@@ -469,7 +553,7 @@ export function TransitLayer({
               <span className="be-copy">
                 <strong>{v.destination}</strong>
                 <small>
-                  {operatorLabel(v.line.operator)} · {v.next} · {clock(v.when)}
+                  {operatorLabel(v.line.operator)} · {v.next} · {terminalLabel(v) ?? clock(v.when)}
                 </small>
               </span>
               <ChevronRight size={18} />

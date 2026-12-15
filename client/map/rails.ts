@@ -3,7 +3,7 @@ import type { GeoJSONSource, LayerSpecification, Map as GlMap } from 'maplibre-g
 import { standardOf } from './standard'
 import type { Coord, Line } from '../../shared/types'
 import { color } from '../../shared/metro'
-import type { TunnelPath } from '../cab/tunnelProfile'
+import type { TunnelPath } from '../../shared/tunnelProfile'
 import { lineGap, lineOffset, type Segment } from './railNetwork'
 export type Highlight = { coords: Coord[]; line?: Line }
 

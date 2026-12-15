@@ -1,0 +1,2 @@
+// The restricted public iOS SDK key is supplied only to the app target.
+#include? "Secrets.xcconfig"

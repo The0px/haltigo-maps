@@ -1,4 +1,4 @@
-import { match, lineOffset, type Span } from '../../shared/railSurvey'
+import { alignSpans, mapOffset, match, lineOffset, type Span } from '../../shared/railSurvey'
 export { lineGap, lineOffset, type Span } from '../../shared/railSurvey'
 import type { Station, Coord, Line } from '../../shared/types'
 import type { Timetable, Visit } from '../../shared/metro'
@@ -171,11 +171,7 @@ export function buildRails(tt: Timetable) {
     // Use the same station anchors as the smoothed rails. The two directions
     // can run on different tracks, with slightly different tunnel mouths.
     const mapped = mappings[index]
-    function align(spans: Span[] = []): Span[] {
-      if (!mapped) return []
-      const convert = (s: number) => mapOffset(mapped.offsets, offsets, s)
-      return spans.map(([a, b]): Span => [convert(a), convert(b)]).filter(([a, b]) => b > a)
-    }
+    const align = (spans: Span[] = []) => (mapped ? alignSpans(mapped.offsets, offsets, spans) : [])
     return {
       path,
       line: p.line,
@@ -200,12 +196,6 @@ export function railOffset(rail: Rail, offset: number) {
 }
 export function scheduleOffset(rail: Rail, meters: number) {
   return mapOffset(rail.offsets, rail.schedule, meters)
-}
-function mapOffset(schedule: number[], offsets: number[], offset: number) {
-  const i = schedule.findIndex((s, i) => i > 0 && s >= offset)
-  if (i < 0) return offsets.at(-1)!
-  const t = clamp((offset - schedule[i - 1]) / Math.max(0.01, schedule[i] - schedule[i - 1]), 0, 1)
-  return offsets[i - 1] + t * (offsets[i] - offsets[i - 1])
 }
 
 export function inSpan(spans: Span[] | undefined, offset: number) {

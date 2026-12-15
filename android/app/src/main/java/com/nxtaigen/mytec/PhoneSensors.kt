@@ -16,7 +16,8 @@ import kotlin.math.*
 fun Context.allowed(name: String) = checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 fun Context.canLocate() = allowed(Manifest.permission.ACCESS_FINE_LOCATION) || allowed(Manifest.permission.ACCESS_COARSE_LOCATION)
 fun Context.canDetect() = Build.VERSION.SDK_INT < 29 || allowed(Manifest.permission.ACTIVITY_RECOGNITION)
-fun Context.canNotify() = Build.VERSION.SDK_INT < 33 || allowed(Manifest.permission.POST_NOTIFICATIONS)
+fun Context.canNotify() = (Build.VERSION.SDK_INT < 33 || allowed(Manifest.permission.POST_NOTIFICATIONS)) &&
+    getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
 private const val ACTIVITY_ACTION = "com.nxtaigen.mytec.MOTION"
 
 class ActivityReceiver : BroadcastReceiver() {
@@ -38,7 +39,7 @@ class ActivityReceiver : BroadcastReceiver() {
 }
 
 @SuppressLint("MissingPermission") // Runtime checks guard start, provider fallback and activity requests.
-class PhoneSensors(private val context: Context, private val changed: () -> Unit) :
+class PhoneSensors(private val context: Context, private val navigation: Boolean = true, private val changed: () -> Unit) :
     SensorEventListener, LocationListener {
     private val system = context.getSystemService(LocationManager::class.java)
     private val sensors = context.getSystemService(SensorManager::class.java)
@@ -73,14 +74,14 @@ class PhoneSensors(private val context: Context, private val changed: () -> Unit
         if (active || !context.canLocate()) return
         active = true
         lastArrival = SystemClock.elapsedRealtime()
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L)
-            .setMinUpdateIntervalMillis(1500L).setWaitForAccurateLocation(false)
-            .setMaxUpdateAgeMillis(8000L).setMaxUpdateDelayMillis(3000L).build()
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, if (navigation) 1800L else 1500L)
+            .setMinUpdateIntervalMillis(900L).setWaitForAccurateLocation(false)
+            .setMaxUpdateAgeMillis(6000L).setMaxUpdateDelayMillis(0L).build()
         runCatching {
             fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
                 .addOnFailureListener { fallback() }
         }.onFailure { fallback() }
-        setMotion(context.prefs.getBoolean("sensors", true))
+        if (navigation) setMotion(context.prefs.getBoolean("sensors", true))
     }
 
     private fun stopMotion() {
@@ -187,7 +188,7 @@ class PhoneSensors(private val context: Context, private val changed: () -> Unit
 
     fun close() {
         active = false
-        stopMotion()
+        if (navigation) stopMotion()
         runCatching { fused.removeLocationUpdates(callback) }
         runCatching { system.removeUpdates(this) }
         fix = null

@@ -42,7 +42,7 @@ data class Plan(
 
     companion object {
         const val MAX_MESSAGE = 480000
-        private fun foot(json: JSONObject?): Foot? {
+        internal fun foot(json: JSONObject?): Foot? {
             if (json == null) {
                 return null
             }

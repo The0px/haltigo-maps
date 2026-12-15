@@ -12,7 +12,7 @@ import { platformsAt } from '../../shared/platforms'
 import { avenue, structure } from '../city/streets'
 import { dispose } from './camera'
 import { building } from './facades'
-import type { ServiceCourse } from './serviceCourse'
+import type { ServiceCourse } from '../../shared/serviceCourse'
 
 type Outline = {
   layer: { id: string }
@@ -119,7 +119,7 @@ export function stationCanopies(eye: Coord, heading: number) {
 }
 
 // Work in the same east/south axes as the Charleroi streets. Only the free
-// vector style is sampled. Mapbox Standard owns its buildings and facades.
+// vector style is sampled. Google Maps is a separate display layer.
 export function* streetPlan(
   features: Outline[],
   eye: Coord,

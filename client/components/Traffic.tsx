@@ -175,7 +175,7 @@ export function About({ tt, now, back, offline }: InfoProps) {
         <h3>{tr('Vie privée')}</h3>
         <p>
           {tr(
-            'Les premières suggestions proviennent d’un index local. À partir de trois caractères, une pause dans la saisie peut envoyer le texte à Mapbox ou aux services ICAR (SPW) et Photon. Quand le fond Mapbox est actif, Mapbox reçoit les zones affichées et les extrémités des chemins à pied à calculer. Tu peux le couper dans Paramètres → Carte.',
+            'À partir de trois caractères, une pause peut envoyer ta recherche aux services ICAR (SPW) et Photon. Si la carte Google Maps est active, Google reçoit aussi ton adresse IP, les zones affichées, tes recherches et les points de départ et d’arrivée des marches à calculer. Tu peux couper Google Maps dans Paramètres → Carte.',
           )}
         </p>
         <p>
@@ -190,9 +190,13 @@ export function About({ tt, now, back, offline }: InfoProps) {
           )}
         </p>
         <p>
-          {tr(
-            'Apple Plans se charge à ta demande. Apple reçoit la zone affichée, les recherches faites dans sa fenêtre et les accès publics consultés. Haltigo reçoit une zone approximative pour trouver les arrêts. Seul l’arrêt choisi sert au trajet. Ton GPS et ton itinéraire ne sont pas envoyés à Apple.',
-          )}
+          <a href="https://www.google.com/help/terms_maps/" target="_blank" rel="noreferrer">
+            {tr('Conditions de Google Maps')}
+          </a>
+          {' · '}
+          <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">
+            {tr('Confidentialité de Google')}
+          </a>
         </p>
         <p>
           {tr(

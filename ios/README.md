@@ -1,0 +1,52 @@
+# Haltigo Maps for iPhone and iPad
+
+Haltigo uses SwiftUI and Liquid Glass on iOS 26 and later. The standard Google Maps SDK displays the base map. `HaltigoMap.swift` controls the camera, route geometry and labels. `Fleet.swift` uses Metal to draw the same articulated vehicles as Android. There is no embedded website. The main bundle identifier is `app.haltigo.maps`. Its Live Activity extension is `app.haltigo.maps.JourneyLive`.
+
+## Local setup
+
+Use Bun, the iOS 26 SDK or newer and Xcode with Swift 6. The project was tested with Xcode 27.3. Xcode resolves the pinned [Maps SDK for iOS](https://github.com/googlemaps/ios-maps-sdk) through Swift Package Manager. Keep the resolved package file and the project in version control.
+
+1. Provide the public `GOOGLE_MAPS_IOS_KEY` through the build environment or as one line in the ignored `.cache/google-native.properties` file with mode 600. Restrict it to the Maps SDK for iOS and the exact application bundle ID. Do not put an Android, website, Routes or transit service key in the iOS app.
+2. Run the following from the root of the repository.
+
+```sh
+bun install --frozen-lockfile
+bun run typecheck:mobile
+bun ios/prepare.ts --assets-only
+```
+
+3. Open `ios/Haltigo.xcodeproj`, select **Haltigo** and choose an iOS 26+ simulator. No Apple account is needed for a simulator. For a device, put the team selection in the ignored `ios/Development.xcconfig` file using `DEVELOPMENT_TEAM = <your-team-id>`. Xcode uses it for the main app and its extension. Verify both provisioning profiles, then let Xcode sign the targets. Run on a device you control. The unsigned product from a CI check cannot be installed on a physical iPhone.
+
+The preparation script generates the asset catalogue, maps, meshes, city list and language catalogue under `ios/Generated/`, plus the private build setting in `ios/Secrets.xcconfig`. Only the main application reads it. To change file membership, capabilities or target settings, edit `project.yml` and run `bun ios/prepare.ts` with XcodeGen installed. Commit the regenerated project and any changed property lists. Never commit generated keys, provisioning profiles or personal team settings.
+
+## Verification
+
+Run the web and API suite with `bun run check`. To build the complete unsigned device product and verify the app and extension use the following commands.
+
+```sh
+xcodebuild -project ios/Haltigo.xcodeproj -scheme Haltigo -configuration Release \
+  -destination 'generic/platform=iOS' -derivedDataPath .cache/haltigo-ios \
+  -jobs 1 CODE_SIGNING_ALLOWED=NO build
+bun ios/verify.ts .cache/haltigo-ios/Build/Products/Release-iphoneos/Haltigo.app
+```
+
+The manual `iOS build` GitHub workflow verifies an unsigned build on main. It uses the repository secret `GOOGLE_MAPS_IOS_KEY` to prepare assets. It does not publish an app or upload certificates.
+
+`HaltigoTests` checks platform identity, perspective, progress, walking deadlines, peer messages and offline handling. `HaltigoUITests` uses its own simulator profile and the local API. Start `bun start` with existing Belgian timetable indexes in `.cache/gtfs/` first. Choose a dedicated iPhone simulator with a matching installed runtime and pass its identifier as `HALTIGO_SIMULATOR`. UI tests run with `-FreshProfile` and `-LocalAPI`. These switches are for debug simulator builds only.
+
+```sh
+xcodebuild -project ios/Haltigo.xcodeproj -scheme Haltigo -configuration Debug \
+  -destination "platform=iOS Simulator,id=$HALTIGO_SIMULATOR" \
+  -derivedDataPath .cache/haltigo-ios -parallel-testing-enabled NO \
+  -jobs 1 CODE_SIGNING_ALLOWED=NO test
+```
+
+Check the first launch, declining optional permissions, French, Dutch and German, Charleroi-Central to Bruxelles-Midi with an arrival deadline and M2 in Charleroi. Inspect the portrait and landscape attachments. Test the screen lock, background location, Live Activity, speech and notifications on a real device separately. A stopped service, a missed train, a tunnel and an unavailable GPS fix all need distinct visual states.
+
+## Passenger data
+
+- `Network.swift` sends HTTPS requests to the Haltigo API using an ephemeral session. No operator credentials are present. An area request uses the map centre. Planning and walking require endpoints. The map provider receives the displayed area.
+- An explicit favorite can keep one day of planned times on the phone without live updates. Live map data, detailed walking links and motion samples stay out of that cache. The device budget stores only timestamps.
+- `LocationFeed.swift` requests When In Use location. Background updates apply during guidance started by the rider. The system can suspend updates. `LiveGuide.swift` manages notifications, speech and the Live Activity. End guidance to stop the session. Keep preview separate.
+- `Assistance` in `RideProgress.swift` shares a coarse progress value only after opting in for a current trip. An assisted estimate cannot confirm an arrival. The iOS client uses the server. Bluetooth relay and nearby participant counting are currently Android features.
+- The standard native basemap has no map ID or Street View. Leave paid loads disabled. Do not persist Google route endpoints, polylines or search results in the app bundle, diagnostic output or offline storage.

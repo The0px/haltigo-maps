@@ -132,23 +132,25 @@ export function RidePanel({
     ? guide
       ? tr('Essai vocal')
       : tr('Aperçu du trajet')
-    : ownTrip && app?.trip?.source === 'USER'
-      ? tr('Station indiquée')
-      : hybrid
-        ? tr('Capteurs · estimé')
-        : p.source === 'gps'
-          ? tr((p.accuracy ?? 0) > 50 ? 'Position approximative' : 'Position du téléphone')
-          : p.source === 'tec'
-            ? tr('Position TEC')
-            : p.source === 'outside'
-              ? tr('Hors du tracé')
-              : p.source === 'lost'
-                ? tr('Signal perdu')
-                : p.source === 'conflict'
-                  ? tr('Signal TEC incertain')
-                  : p.source === 'waiting'
-                    ? tr('Rame en approche')
-                    : tr('Estimation horaire')
+    : ownTrip && app?.trip?.source === 'PEERS'
+      ? tr('Estimation partagée')
+      : ownTrip && app?.trip?.source === 'USER'
+        ? tr('Station indiquée')
+        : hybrid
+          ? tr('Capteurs · estimé')
+          : p.source === 'gps'
+            ? tr((p.accuracy ?? 0) > 50 ? 'Position approximative' : 'Position du téléphone')
+            : p.source === 'tec'
+              ? tr('Position TEC')
+              : p.source === 'outside'
+                ? tr('Hors du tracé')
+                : p.source === 'lost'
+                  ? tr('Signal perdu')
+                  : p.source === 'conflict'
+                    ? tr('Signal TEC incertain')
+                    : p.source === 'waiting'
+                      ? tr('Rame en approche')
+                      : tr('Estimation horaire')
   const timeLeft = minutes(p.arrival - at)
   const warning = run.cancelled || to.skipped || from.skipped
   const push = useRidePush(

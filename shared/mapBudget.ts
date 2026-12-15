@@ -1,5 +1,6 @@
 // An extra day at the edges covers 31-day billing periods across time zones.
-// Search Box uses /forward with auto_complete, billed per request.
+// Google Cloud also limits each API per Pacific calendar day. These rolling
+// limits keep working across local midnight and Android or web upgrades.
 export const mapLimits = {
   map: { device: [30, 375], server: [90, 1350] },
   directions: { device: [40, 500], server: [80, 1500] },

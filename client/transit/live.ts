@@ -36,6 +36,7 @@ export function liveWindow(at: number | undefined, now: number) {
 }
 export function serviceInterval(operator: Operator, focused: boolean) {
   if (operator === 'tec') return focused ? 5000 : 7500
+  if (operator === 'sncb' && focused) return 5000
   return operator === 'stib' ? 15000 : 30000
 }
 

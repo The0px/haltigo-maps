@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { hasAlignment } from '../../shared/routeShape'
 import type { TripResult } from '../../shared/transit'
 import { underground, type Rail } from '../map/railNetwork'
-import type { tunnelProfile } from '../cab/tunnelProfile'
+import type { tunnelProfile } from '../../shared/tunnelProfile'
 
 type Survey = {
   path: TripResult['path']
@@ -19,7 +19,7 @@ export function useTunnel(trip: TripResult | undefined, offset: number | undefin
       return
     }
     let current = true
-    void import('../cab/tunnelProfile')
+    void import('../../shared/tunnelProfile')
       .then(({ tunnelProfile }) => {
         if (current) save({ path: trip.path, profile: tunnelProfile(trip) })
       })

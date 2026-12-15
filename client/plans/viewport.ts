@@ -1,6 +1,6 @@
 import type { Coord } from '../../shared/types'
 
-// MapKit's automatic framing can zoom out to the whole country in a short
+// Automatic framing can zoom out to the whole country in a short
 // WebView. Reserve room for pin heads and controls in the actual viewport.
 export function placeBounds(points: Coord[], width: number, height: number) {
   if (!points.length || width < 1 || height < 1) return

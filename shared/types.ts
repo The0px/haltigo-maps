@@ -129,7 +129,7 @@ export interface Place {
   name: string
   detail: string
   coord: Coord
-  source: 'icar' | 'photon' | 'osm' | 'gps' | 'pin' | 'station' | 'mapbox'
+  source: 'icar' | 'photon' | 'osm' | 'gps' | 'pin' | 'station' | 'google'
   kind?: PlaceKind
   approximate?: boolean
   station?: string
@@ -147,7 +147,8 @@ export interface Step {
   coord: Coord
 }
 export interface Walk extends WalkSummary {
-  source?: 'local' | 'osrm' | 'mapbox'
+  source?: 'local' | 'osrm' | 'google'
+  warnings?: string[]
   startGap?: number
   endGap?: number
   // Nearby public streets for the guidance inset. Pairs of endpoints in microdegrees.

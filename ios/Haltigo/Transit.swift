@@ -1,0 +1,352 @@
+import Foundation
+
+typealias Seconds = Int
+
+enum Language: String, CaseIterable, Identifiable, Codable {
+    case fr, nl, de
+    var id: String { rawValue }
+    var name: String { switch self { case .fr: "Français"; case .nl: "Nederlands"; case .de: "Deutsch" } }
+    var locale: Locale { Locale(identifier: rawValue + "_BE") }
+    static let system = Language(rawValue: String(Locale.preferredLanguages.first?.prefix(2) ?? "fr")) ?? .fr
+    private static let words = bundleData("phrases", as: [String: [String]].self) ?? [:]
+
+    func text(_ key: String, _ args: String...) -> String {
+        var label = key
+        if self != .fr, let pair = Self.words[key], pair.count == 2 {
+            label = pair[self == .nl ? 0 : 1]
+        }
+        for (i, value) in args.enumerated() {
+            label = label.replacingOccurrences(of: "{\(i)}", with: value)
+        }
+        return label
+    }
+
+    func network(_ id: String) -> String {
+        switch id {
+        case "sncb": self == .nl ? "NMBS" : "SNCB"
+        case "stib": self == .nl ? "MIVB" : "STIB"
+        case "tec": "TEC"
+        default: "De Lijn"
+        }
+    }
+}
+
+func bundleData<T: Decodable>(_ resource: String, as type: T.Type) -> T? {
+    guard let url = Bundle.main.url(forResource: resource, withExtension: "json"),
+          let data = try? Data(contentsOf: url) else { return nil }
+    return try? JSONDecoder().decode(type, from: data)
+}
+
+let brusselsTime = TimeZone(identifier: "Europe/Brussels") ?? .gmt
+func clock(_ seconds: Seconds) -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = brusselsTime
+    let time = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: Double(seconds)))
+    return String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0)
+}
+func unixTime() -> Int { Int(Date.now.timeIntervalSince1970) }
+
+struct City: Decodable, Identifiable, Hashable {
+    let id, region: String
+    let names: [String: String]
+    let coord: Geo
+
+    func name(_ lang: Language) -> String { names[lang.rawValue] ?? names["fr"] ?? id }
+    static let all = bundleData("cities", as: [City].self) ?? []
+    static func home(_ lang: Language, id: String?) -> City {
+        let start = id ?? (lang == .nl ? "antwerp" : lang == .de ? "eupen" : "charleroi")
+        return all.first { $0.id == start } ?? City(id: "brussels", region: "brussels",
+            names: ["fr": "Bruxelles", "nl": "Brussel", "de": "Brüssel"], coord: Geo(4.35678, 50.84542))
+    }
+}
+
+enum Transport: String, CaseIterable, Codable, Identifiable {
+    case train, bus, tram, metro
+    var id: String { rawValue }
+    var label: String {
+        switch self { case .train: "Train"; case .bus: "Bus"; case .tram: "Tram"; case .metro: "Métro" }
+    }
+    var symbol: String {
+        switch self { case .train: "train.side.front.car"; case .bus: "bus.fill"; case .tram: "tram.fill"; case .metro: "tram.tunnel.fill" }
+    }
+    func supports(_ network: String?) -> Bool {
+        guard let network else { return true }
+        switch self {
+        case .train: return network == "sncb"
+        case .metro: return ["tec", "stib"].contains(network)
+        case .bus: return true
+        case .tram: return network != "sncb"
+        }
+    }
+}
+
+struct Line: Codable, Hashable, Identifiable {
+    let id, name, title, color: String
+    let `operator`: String
+    let mode: Transport
+}
+
+struct Stop: Codable, Hashable, Identifiable {
+    let id, name: String
+    let `operator`: String
+    let coord: Geo
+    let modes: [Transport]
+    let names: [String: String]?
+    var short: String? = nil
+    func label(_ lang: Language) -> String { names?[lang.rawValue] ?? name }
+    var point: Place { Place(name: name, coord: coord, stop: self) }
+}
+
+struct Place: Decodable, Hashable, Identifiable {
+    let name: String
+    var detail: String?
+    let coord: Geo
+    var stop: Stop?
+    var id: String { stop?.id ?? "\(coord.lon)_\(coord.lat)_\(name)" }
+    var endpoint: Endpoint { Endpoint(stop: stop?.id, coord: stop == nil ? coord : nil) }
+}
+
+struct Endpoint: Encodable, Sendable {
+    let stop: String?
+    let coord: Geo?
+}
+
+struct SearchResult: Decodable {
+    let stops: [Stop]
+    let lines: [Line]
+    static let empty = SearchResult(stops: [], lines: [])
+}
+
+struct Warning: Decodable, Hashable { let title, detail: String }
+struct RunID: Hashable, Sendable {
+    let ref, day, agency: String
+    var id: String { "\(agency)|\(day)|\(ref)" }
+}
+
+protocol Service {
+    var line: Line { get }
+    var ref: String { get }
+    var day: String { get }
+    var number: String? { get }
+    var destination: String { get }
+}
+extension Service {
+    var run: RunID { RunID(ref: ref, day: day, agency: line.operator) }
+    var badge: String {
+        if let n = number, !n.isEmpty, line.mode == .train, !line.name.contains(n) { return "\(line.name) \(n)" }
+        return line.name
+    }
+}
+
+protocol Timed {
+    var status: String { get }
+    var departure: Seconds { get }
+    var scheduled: Seconds { get }
+    var platform: String? { get }
+    var estimated: Bool? { get }
+}
+extension Timed {
+    var cancelled: Bool { status == "cancelled" || status == "skipped" }
+    var delay: Int { Int((Double(departure - scheduled) / 60).rounded()) }
+    var quality: String {
+        if cancelled { return status == "skipped" ? "Arrêt non desservi" : "Supprimé" }
+        if status == "updated" { return "En direct" }
+        return estimated == true ? "Heure estimée" : "Prévu"
+    }
+}
+
+struct Departure: Codable, Identifiable, Service, Timed {
+    let line: Line
+    let ref, day, destination, status: String
+    let number, platform: String?
+    let index, departure, scheduled: Int
+    let estimated: Bool?
+    var id: String { "\(run.id)|\(index)" }
+}
+
+struct Board: Decodable {
+    let stop: Stop
+    let departures: [Departure]
+    let nearby: [Stop]
+    let alerts: [Warning]
+}
+
+struct LineDetail: Decodable {
+    let line: Line
+    let variants: [Branch]
+    let alerts: [Warning]
+    struct Branch: Decodable, Identifiable {
+        let destination, ref, day: String
+        let stops: [Stop]
+        let path: [Geo]
+        var id: String { "\(day)|\(ref)" }
+    }
+}
+struct Call<S: Decodable & Sendable>: Decodable, Timed {
+    let stop: S
+    let arrival, departure, scheduledArrival, scheduled: Seconds
+    let platform, plannedPlatform: String?
+    let status: String
+    let estimated: Bool?
+    let board, alight: Bool
+    func replacingStop(_ original: Stop) -> Call<Stop> {
+        Call<Stop>(stop: original, arrival: arrival, departure: departure, scheduledArrival: scheduledArrival,
+                   scheduled: scheduled, platform: platform, plannedPlatform: plannedPlatform, status: status,
+                   estimated: estimated, board: board, alight: alight)
+    }
+}
+typealias Visit = Call<Stop>
+struct StopReference: Decodable { let id: String }
+
+struct JourneyResult: Decodable { let journeys: [Journey] }
+struct Journey: Decodable, Identifiable {
+    let departure, arrival: Seconds
+    let walk, metres: Double
+    let legs: [Leg]
+    let alerts: [Warning]?
+    // Detailed footpaths are resolved locally after opening this journey.
+    private enum CodingKeys: String, CodingKey { case departure, arrival, walk, metres, legs, alerts }
+    var paths = [Int: Walk]()
+    var id: String { "\(departure)|" + legs.map(\.id).joined(separator: ":") }
+}
+struct Leg: Decodable, Identifiable, Service {
+    let ref, day, destination: String
+    let line: Line
+    let number: String?
+    let from, to: Visit
+    let start, end: Int
+    let path: [Geo]
+    let schematic: Bool
+    let gaps: [[Int]]?
+    let walk, metres: Double
+    var id: String { "\(run.id)|\(start)|\(end)" }
+}
+
+struct Vehicle: Decodable, Identifiable, Service {
+    let line: Line
+    let ref, day, destination, source, next: String
+    let number: String?
+    let coord: Geo
+    let index, time: Int
+    let until: Int?
+    let samples: [Geo]?
+    let trace: Motion?
+    let family: String?
+    let turns: [Double]?
+    var id: String { run.id }
+    var label: String {
+        switch source {
+        case "gps": "Position GPS"
+        case "network": "En direct"
+        case "updated": "Heure estimée"
+        default: "D’après les horaires"
+        }
+    }
+}
+struct Display: Decodable {
+    let at: Seconds
+    let family: String
+    let index: Int?
+    let stopped, waiting, pending, done: Bool?
+    let offset: Double?
+    let motion: Vehicle?
+    var tunnels: [[Double]]?
+
+    func current(at now: Seconds) -> Bool { (-3...45).contains(now - at) }
+    func position(at now: Double) -> VehiclePosition? {
+        guard current(at: Int(now)), let motion else { return nil }
+        return VehicleTrack(motion).position(now)
+    }
+    func quality(at now: Seconds) -> String {
+        guard current(at: now) else { return "Position indisponible" }
+        if pending == true { return "Départ à confirmer" }
+        if done == true { return "Course terminée" }
+        if waiting == true { return "Départ prévu" }
+        guard let motion, position(at: Double(now)) != nil else { return "D’après les horaires" }
+        return motion.label
+    }
+    func stopDescription(at now: Seconds) -> String? {
+        guard current(at: now), done != true else { return nil }
+        if waiting == true || pending == true { return "Départ" }
+        guard position(at: Double(now)) != nil else { return nil }
+        guard stopped == true else { return "Prochain arrêt" }
+        return motion?.source == "gps" || motion?.source == "network" ? "À l’arrêt" : "Arrêt estimé"
+    }
+}
+struct Trip: Decodable, Service {
+    let line: Line
+    let ref, day, destination: String
+    let number, platformKey: String?
+    let path: [Geo]
+    let offsets: [Int]
+    let schematic: Bool
+    let gaps: [[Int]]?
+    var calls: [Visit]
+    var alerts: [Warning]
+    var display: Display?
+
+    var validShape: Bool {
+        calls.count >= 2 && offsets.count == calls.count && path.count >= 2 &&
+        offsets.allSatisfy(path.indices.contains) && zip(offsets, offsets.dropFirst()).allSatisfy { $0 <= $1 }
+    }
+    func accepts(_ leg: Leg) -> Bool {
+        guard run == leg.run, calls.indices.contains(leg.start), calls.indices.contains(leg.end), leg.start < leg.end else { return false }
+        let board = calls[leg.start], alight = calls[leg.end]
+        return board.stop.id == leg.from.stop.id && alight.stop.id == leg.to.stop.id &&
+            board.scheduled == leg.from.scheduled && alight.scheduledArrival == leg.to.scheduledArrival &&
+            !board.cancelled && !alight.cancelled && board.board && alight.alight
+    }
+    func updating(_ update: TripUpdate) -> Trip? {
+        guard ref == update.ref, day == update.day, line.id == update.line.id, line.operator == update.line.operator,
+              platformKey == update.platformKey, calls.count == update.calls.count,
+              zip(calls, update.calls).allSatisfy({ original, newer in
+                  original.stop.id == newer.stop.id && original.scheduled == newer.scheduled &&
+                  original.scheduledArrival == newer.scheduledArrival
+              }) else { return nil }
+        var result = self
+        result.calls = zip(calls, update.calls).map { $1.replacingStop($0.stop) }
+        result.alerts = update.alerts
+        result.display = update.display
+        result.display?.tunnels = display?.tunnels
+        return result
+    }
+    func underground(_ metres: Double) -> Bool {
+        display?.tunnels?.contains { $0.count == 2 && $0[0] <= metres && metres < $0[1] } ?? false
+    }
+}
+struct TripUpdate: Decodable {
+    let ref, day: String
+    let line: Line
+    let platformKey: String?
+    let calls: [Call<StopReference>]
+    let alerts: [Warning]
+    let display: Display?
+}
+
+struct Area: Decodable {
+    struct Track: Decodable {
+        let path: [Geo]
+        let color: String
+        let offset: Double?
+        let kind: String?
+    }
+    struct Bulletin: Decodable { let alerts: [Warning] }
+    let stops: [Stop]
+    let vehicles: [Vehicle]
+    var tracks: [Track]?
+    let traffic: [Bulletin]
+    static let empty = Area(stops: [], vehicles: [], tracks: [], traffic: [])
+}
+
+struct Walk: Decodable {
+    struct Cue: Decodable {
+        let at: Double
+        let text: String
+        let labels: [String: String]?
+    }
+    let path: [Geo]
+    let cues: [Cue]
+    let duration: Int
+    let distance: Double
+    let source: String?
+}

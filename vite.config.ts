@@ -18,9 +18,7 @@ function offlineShell(): import('vite').Plugin {
       if (!dir) return
       const assets = readdirSync(resolve(dir, 'assets'))
         .sort()
-        .filter(
-          (name) => /\.(js|css|woff2)$/.test(name) && !/^(plans-|standardSdk-|mapbox-gl-)/.test(name),
-        )
+        .filter((name) => /\.(js|css|woff2)$/.test(name) && !/^(plans-|google-)/.test(name))
         .map((name) => '/assets/' + name)
       const entry = assets.find((name) => /^\/assets\/index-.*\.js$/.test(name))
       const read = (name: string) => readFileSync(resolve(dir, name), 'utf8')
@@ -113,7 +111,11 @@ export default defineConfig({
   server: { fs: { allow: ['client', 'shared', 'node_modules'].map((p) => resolve(p)) } },
   build: {
     rolldownOptions: {
-      input: { index: resolve('client/index.html'), plans: resolve('client/plans.html') },
+      input: {
+        index: resolve('client/index.html'),
+        plans: resolve('client/plans.html'),
+        google: resolve('client/google.html'),
+      },
     },
     outDir: '../dist',
     emptyOutDir: true,

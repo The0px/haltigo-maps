@@ -10,25 +10,22 @@ services:
     cap_drop:
       - ALL
     expose:
-      - "4173"
+      - '4173'
     environment:
       HALTIGO_HOST: ${HALTIGO_HOST:-haltigo.app}
       HALTIGO_ALIAS: ${HALTIGO_ALIAS-haltigo.nxtaigen.com}
       MYTEC_HOST: ${MYTEC_HOST:-}
       BMC_API_KEY: ${BMC_API_KEY}
-      MAPBOX_MAP_TOKEN: ${MAPBOX_MAP_TOKEN:-}
-      MAPBOX_API_TOKEN: ${MAPBOX_API_TOKEN:-}
-      MAPBOX_MAP_ORIGIN: ${HALTIGO_MAP_ORIGIN-https://haltigo.app}
-      APPLE_MAPS_TEAM_ID: ${APPLE_MAPS_TEAM_ID:-}
-      APPLE_MAPS_KEY_ID: ${APPLE_MAPS_KEY_ID:-}
-      APPLE_MAPS_KEY_BASE64: ${APPLE_MAPS_KEY_BASE64:-}
+      GOOGLE_MAPS_WEB_KEY: ${GOOGLE_MAPS_WEB_KEY:-}
+      GOOGLE_MAPS_ROUTES_KEY: ${GOOGLE_MAPS_ROUTES_KEY:-}
+      GOOGLE_MAPS_ORIGIN: ${HALTIGO_MAP_ORIGIN-https://haltigo.app}
     volumes:
       - mytec-data:/app/.cache
     logging:
       driver: json-file
       options:
-        max-size: "5m"
-        max-file: "3"
+        max-size: '5m'
+        max-file: '3'
 
 volumes:
   mytec-data:

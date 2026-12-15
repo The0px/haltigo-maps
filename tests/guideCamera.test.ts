@@ -32,6 +32,7 @@ function scene() {
     },
   }
   const container = {
+    isConnected: true,
     parentElement: host,
     hasAttribute: () => state.tag,
     setAttribute() {
@@ -65,12 +66,6 @@ function scene() {
     setPadding: (v: typeof start.padding) => (state.padding = v),
     stop: () => state.stops++,
     resize: () => state.resizes++,
-    calculateCameraOptionsFromCameraLngLatAltRotation: (
-      center: number[],
-      _altitude: number,
-      bearing: number,
-      pitch: number,
-    ) => ({ center, bearing, pitch, zoom: 23 }),
     jumpTo: (v: object) => Object.assign(state, v),
   }
   const map = api as unknown as GlMap
@@ -89,7 +84,7 @@ describe('passage de la carte au guidage et retour', () => {
       expect(visibility.get('water')).toBe('visible')
       expect(state.padding.left).toBe(0)
       expect(() => borrowMap(map, stage)).toThrow()
-      view.aim({ point: [4.42, 50.41], altitude: 2.1, heading: 260, pitch: 81 })
+      map.jumpTo({ center: [4.42, 50.41], bearing: 260, pitch: 81 })
       expect(state.bearing).toBe(260)
       expect(container.parentElement as unknown).toBe(stage)
       view.restore()

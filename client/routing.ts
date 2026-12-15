@@ -85,8 +85,8 @@ export async function route(
   pace: WalkingPace = 'normal',
 ) {
   signal.throwIfAborted()
-  const mapbox = await requestMapService('directions')
-  return footRequest({ origin, points: [end], mode: 'route', pace }, signal, mapbox)
+  const googleMaps = await requestMapService('directions')
+  return footRequest({ origin, points: [end], mode: 'route', pace }, signal, googleMaps)
 }
 
 // A local matrix finds candidate platforms without spending one request per

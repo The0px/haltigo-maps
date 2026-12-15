@@ -50,6 +50,7 @@ jobs:
         run: |
           bun install --frozen-lockfile --ignore-scripts
           bun run check
+          bun run typecheck:mobile
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: steps.release.outputs.version
         with:
@@ -63,9 +64,12 @@ jobs:
       - name: Test, lint and build without signing credentials
         if: steps.release.outputs.version
         working-directory: android
+        env:
+          GOOGLE_MAPS_ANDROID_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_KEY }}
         run: |
-          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -d "$ANDROID_HOME/build-tools/36.0.0" ]]; then
-            sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          test -n "$GOOGLE_MAPS_ANDROID_KEY"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.1/android.jar" || ! -d "$ANDROID_HOME/build-tools/36.0.0" ]]; then
+            sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
           fi
           sh gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
       - name: Check the unsigned package and bundled timetable
@@ -74,10 +78,14 @@ jobs:
         run: |
           set -euo pipefail
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
-          for asset in metro.json geometry.json languages.json; do
+          for asset in metro.json geometry.json languages.json scenery.json foot.json maps.json tunnel.json directions.json cities.json fleet.json fleet.bin google-policy.txt; do
             unzip -p "$apk" "assets/$asset" | cmp - "android/app/build/timetable/$asset"
           done
-          unzip -p "$apk" assets/web/index.html | cmp - dist/index.html
+          for page in index.html google.html plans.html; do
+            unzip -p "$apk" "assets/web/$page" | cmp - "dist/$page"
+          done
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/package-files"
+          if grep -E '(^|/)qa_loopback\.xml$|^assets/.*(\.env|\.p12|\.pem|\.xcconfig|\.properties)$' "$RUNNER_TEMP/package-files" >/dev/null; then exit 1; fi
           echo "sha=$(sha256sum "$apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
@@ -157,11 +165,11 @@ jobs:
           cat > notes.md <<'NOTES'
           **Haltigo Maps** · Français · Nederlands · Deutsch
 
-          **FR** — Prépare tes trajets en train, bus, tram et métro avec la SNCB, le TEC, la STIB et De Lijn. Retrouve les horaires prévus de tes favoris même hors connexion. Installe l’APK sans désinstaller l’application. Choisis ta langue dans **Paramètres → Trajets → Langue**.
+          **FR** — La carte et les trajets passent en interface Android native. Choisis une gare ou un arrêt, consulte les prochains départs et règle ton heure d’arrivée. Pendant un trajet, tu peux partager ta progression avec les autres voyageurs. Le partage reste désactivé par défaut. Installe l’APK sans désinstaller l’application.
 
-          **NL** — Plan je reis met de trein, bus, tram en metro van de NMBS, TEC, MIVB en De Lijn. Bekijk de geplande vertrektijden van je favorieten ook offline. Installeer de APK zonder de app te verwijderen. Kies je taal via **Instellingen → Reizen → Taal**.
+          **NL** — De kaart en de reisplanner hebben nu een eigen Android-interface. Kies een station of halte, bekijk de volgende vertrekken en stel je gewenste aankomsttijd in. Tijdens een rit kun je je voortgang delen met andere reizigers. Delen staat standaard uit. Installeer de APK zonder de app te verwijderen.
 
-          **DE** — Plane deine Fahrt mit Zug, Bus, Straßenbahn und U-Bahn von SNCB, TEC, STIB und De Lijn. Die geplanten Abfahrten deiner Favoriten sind auch offline verfügbar. Installiere die APK, ohne die App zu entfernen. Wähle deine Sprache unter **Einstellungen → Reisen → Sprache**.
+          **DE** — Karte und Routenplaner haben jetzt eine native Android-Oberfläche. Wähle einen Bahnhof oder eine Haltestelle, prüfe die nächsten Abfahrten und lege deine Ankunftszeit fest. Während der Fahrt kannst du deinen Fahrtfortschritt mit anderen teilen. Die Freigabe ist standardmäßig deaktiviert. Installiere die APK, ohne die App zu deinstallieren.
           NOTES
           gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --latest --title "Haltigo Maps Android $VERSION" --notes-file notes.md

@@ -1,6 +1,6 @@
 import type { RouteShape } from './routeShape'
 import type { Coord } from './types'
-import { legTimes, neighbour, passageWindow } from './passage'
+import { legFraction, legTimes, neighbour, passageWindow } from './passage'
 import type { Language } from './i18n'
 import { clamp, distance, mix, track, projectVehicle, turnAngle, type Track } from './geo'
 import { coastDistance, validObservation, type Coast } from './vehicleMotion'
@@ -47,6 +47,11 @@ export interface TransitStop {
   modes: Mode[]
   names?: Partial<Record<Language, string>>
 }
+export function pinName(stop: TransitStop) {
+  if (stop.operator !== 'tec') return stop.name
+  // LETEC prefixes local stops with the municipality in uppercase.
+  return stop.name.replace(/^(?:[\p{Lu}.'’()-]{2,}\s+)+(?=\p{Lu}\p{Ll})/u, '')
+}
 export type Endpoint = { stop: string } | { coord: Coord }
 export interface DataSource {
   operator: Operator
@@ -71,6 +76,7 @@ export interface ServiceTime {
   platform?: string
   plannedPlatform?: string
   status: Status
+  estimated?: boolean
   board: boolean
   alight: boolean
 }
@@ -125,10 +131,12 @@ export interface TripResult extends Realtime, RunInfo, RouteShape {
   calls: Call[]
   offsets: number[]
   vehicle?: VehiclePoint
+  rail?: { issued: number; departures: number[] }
+  platformKey?: string
 }
 export type TripProgress = Pick<
   TripResult,
-  'ref' | 'day' | 'line' | 'vehicle' | 'time' | 'alertsTime' | 'alerts'
+  'ref' | 'day' | 'line' | 'vehicle' | 'time' | 'alertsTime' | 'alerts' | 'rail' | 'platformKey'
 > & {
   calls: (ServiceTime & { stop: { id: string } })[]
 }
@@ -137,6 +145,7 @@ export type TripProgress = Pick<
 export function applyProgress(trip: TripResult, update: TripProgress): TripResult | undefined {
   if (
     trip.ref !== update.ref ||
+    trip.platformKey !== update.platformKey ||
     trip.day !== update.day ||
     trip.line.operator !== update.line.operator ||
     trip.line.id !== update.line.id ||
@@ -158,6 +167,7 @@ export function applyProgress(trip: TripResult, update: TripProgress): TripResul
     ...update,
     calls,
     vehicle: update.vehicle,
+    rail: update.rail,
     time: update.time,
     alertsTime: update.alertsTime,
   }
@@ -192,13 +202,14 @@ export interface MovingService extends RunInfo {
   source: 'gps' | 'network' | 'updated' | 'planned'
   next: string
   when: number
+  terminal?: { event: 'departure' | 'arrival' | 'pending'; platform: string }
   samples?: Coord[]
   // Relative microdegrees on a short stretch of the actual route, plus
   // (seconds, metres) knots. Never transmit a city's full set of shapes.
   trace?: { points: number[]; motion: number[]; coast?: Coast }
   until?: number
 }
-export type AreaTrack = { path: Coord[]; color: string; offset?: number }
+export type AreaTrack = { path: Coord[]; color: string; offset?: number; kind?: 'rail' | 'lane' }
 export interface AreaResult {
   tracks?: AreaTrack[]
   traffic: (Realtime & { operator: Operator })[]
@@ -220,10 +231,17 @@ export interface TransitRequests {
   search: [TransitFilter & { query: string; near?: Coord; stopsOnly?: boolean }, SearchResult]
   board: [TransitFilter & { stop: string; line?: string; at: number }, BoardResult]
   line: [{ line: string; at: number }, LineResult]
-  trip: [{ operator: Operator; ref: string; day: string }, TripResult]
-  progress: [{ operator: Operator; ref: string; day: string }, TripProgress]
+  trip: [{ operator: Operator; ref: string; day: string; native?: boolean }, TripResult]
+  progress: [{ operator: Operator; ref: string; day: string; native?: boolean }, TripProgress]
   area: [
-    TransitFilter & { center: Coord; radius: number; line?: string; tracks?: boolean; at?: number },
+    TransitFilter & {
+      center: Coord
+      radius: number
+      line?: string
+      tracks?: boolean
+      at?: number
+      native?: boolean
+    },
     AreaResult,
   ]
   plan: [
@@ -255,6 +273,35 @@ export function serviceWindow(calls: Call[], now: number) {
   if (calls.length < 2) return
   return passageWindow(calls, now, served)
 }
+// A bulletin for a later station does not establish that the train has
+// left this platform. For a live train, allow the next feed cycle to arrive.
+// Never delay an arrival deadline, a preview, a measured fix or a real call.
+export function trainWindow(trip: TripResult, now: number) {
+  const w = serviceWindow(trip.calls, now)
+  const report = trip.rail
+  if (
+    !w ||
+    !report ||
+    w.done ||
+    w.waiting ||
+    trip.vehicle ||
+    w.prior === w.index ||
+    w.t >= 1 ||
+    trip.line.operator !== 'sncb' ||
+    trip.line.mode !== 'train' ||
+    now - report.issued > 300
+  )
+    return w
+  const stop = trip.calls[w.prior]
+  if (report.issued >= stop.departure && report.departures.includes(w.prior)) return w
+  const { leave, reach } = legTimes(trip.calls, w.origin, w.prior, w.index, served)
+  // Waiting for the first update is most useful at the terminus. Keep
+  // enough running time to reach even a very close following station.
+  const resume = leave + Math.min(w.prior === w.origin ? 90 : 35, (reach - leave) * 0.25)
+  if (now <= resume) return { ...w, index: w.prior, next: w.index, t: 1, pendingDeparture: true }
+  return { ...w, t: legFraction(resume, reach, now) }
+}
+
 export function vehicleAt(
   trip: TripResult,
   now: number,
@@ -326,7 +373,7 @@ export function presentationOffset(
 
 export function serviceProgress(trip: TripResult, now: number) {
   const { calls, offsets, path } = trip
-  const window = serviceWindow(calls, now)
+  const window = trainWindow(trip, now)
   if (!window || !path.length) return
   const { index, prior, t, done, waiting } = window
   const observed = vehicleAt(trip, now, window)
@@ -340,6 +387,7 @@ export function serviceProgress(trip: TripResult, now: number) {
       atStop: located.atStop,
       routeOffset: located.offset,
       coast: located.coast,
+      pendingDeparture: false,
       done: false,
       waiting,
     }
@@ -362,7 +410,10 @@ export function serviceProgress(trip: TripResult, now: number) {
     coord: observed?.coord ?? coord,
     segment,
     routeOffset: observed || !Number.isFinite(routeOffset) ? undefined : routeOffset,
-    source: observed?.source ?? (first.status === 'updated' ? 'updated' : 'planned'),
+    source:
+      observed?.source ??
+      (first.status === 'updated' || calls[prior].status === 'updated' ? 'updated' : 'planned'),
+    pendingDeparture: 'pendingDeparture' in window && window.pendingDeparture === true,
     done: done && !observed,
     waiting,
     atStop: t === 1 && (!observed || distance(observed.coord, coord) < 75),
@@ -377,9 +428,30 @@ export function movingService(
   now: number,
   pos = serviceProgress(trip, now),
 ): MovingService | undefined {
-  if (!pos || pos.done || (pos.waiting && pos.source !== 'gps')) return
+  if (!pos) return
   const { line, ref, day, destination, number } = trip
   const next = trip.calls[pos.index]
+  let terminal: MovingService['terminal']
+  // SNCB reports passenger calls, not the physical presence of parked
+  // rolling stock. Keep a short estimated boarding/alighting window only
+  // for a published platform at an actual end of a passenger service.
+  if (pos.pendingDeparture && next.platform) terminal = { event: 'pending', platform: next.platform }
+  if (pos.done || (pos.waiting && pos.source !== 'gps')) {
+    if (
+      line.operator !== 'sncb' ||
+      line.mode !== 'train' ||
+      !next?.platform ||
+      !served(next) ||
+      trip.calls.length < 2 ||
+      !pos.atStop
+    )
+      return
+    if (pos.waiting && pos.index === 0 && next.board && now >= next.departure - 180)
+      terminal = { event: 'departure', platform: next.platform }
+    else if (pos.done && pos.index === trip.calls.length - 1 && next.alight && now <= next.arrival + 90)
+      terminal = { event: 'arrival', platform: next.platform }
+    else return
+  }
   const observed = pos.source === 'gps' || pos.source === 'network'
   const item: MovingService = {
     line,
@@ -391,8 +463,9 @@ export function movingService(
     index: pos.index,
     source: pos.source as MovingService['source'],
     time: observed ? trip.vehicle!.time : now,
-    when: next.arrival,
+    when: terminal && terminal.event !== 'arrival' ? next.departure : next.arrival,
     next: next.stop.name,
+    ...(terminal ? { terminal } : {}),
   }
   const course = courseOf(trip.path)
   const offset = (v: NonNullable<typeof pos>) =>
@@ -401,7 +474,10 @@ export function movingService(
   const knots = [0, initial]
   if (!observed) {
     const end = trip.calls.findLast(served)!.departure
-    item.until = end
+    item.until =
+      line.operator === 'sncb' && line.mode === 'train' && trip.calls.at(-1)?.platform
+        ? Math.max(end, trip.calls.at(-1)!.arrival + 90)
+        : end
     const times = new Set<number>()
     for (let i = 1; i <= 8; i++) times.add(Math.min(now + i * stepSeconds, end))
     // Keep the exact start and end of every halt in the compact map trace,
@@ -422,7 +498,7 @@ export function movingService(
       // The sampled trace only needs metres. Use the cumulative distances
       // already built for this route instead of projecting its coordinates
       // to and from the track for every five-second sample.
-      const window = serviceWindow(trip.calls, t)
+      const window = trainWindow(trip, t)
       if (!window || window.done) break
       const from = course.lengths[trip.offsets[window.prior]]
       const to = course.lengths[trip.offsets[window.index]]

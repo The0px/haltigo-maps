@@ -1,4 +1,4 @@
-import { tr } from '../shared/i18n'
+import { tr, language } from '../shared/i18n'
 import type { FootQuery } from '../shared/foot'
 import type { Walk, WalkSummary } from '../shared/types'
 import { offlineState } from './offline'
@@ -62,7 +62,7 @@ function deviceWalk(query: FootQuery, signal: AbortSignal) {
 export function footRequest(
   query: FootQuery & { mode: 'route' },
   signal: AbortSignal,
-  mapbox?: boolean,
+  googleMaps?: boolean,
 ): Promise<Walk>
 export function footRequest(
   query: FootQuery & { mode: 'to' | 'from' },
@@ -71,7 +71,7 @@ export function footRequest(
 export async function footRequest(
   query: FootQuery,
   signal: AbortSignal,
-  mapbox = false,
+  googleMaps = false,
 ): Promise<Result> {
   signal.throwIfAborted()
   const supported = typeof window !== 'undefined' && typeof Worker !== 'undefined'
@@ -81,7 +81,7 @@ export async function footRequest(
     const timeout = AbortSignal.timeout(backup ? 6500 : 20000)
     return await api<Result>(
       'walk',
-      mapbox ? { ...query, mapbox } : query,
+      googleMaps ? { ...query, googleMaps, language: language() } : query,
       AbortSignal.any([signal, timeout]),
     )
   } catch (error) {

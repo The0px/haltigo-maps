@@ -1,7 +1,6 @@
 import type { Station } from './types'
 import { headsign, type Timetable } from './metro'
 
-export type AppleSession = { station: Station; token: string }
 export type Passage = {
   line: string
   destination: string

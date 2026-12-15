@@ -58,6 +58,40 @@ class NavigationService : Service() {
         private set
     val plan get() = navigation.plan
     private var serviceLive: Live? = null
+    private var sharing: RideSharing? = null
+    private var radioType = false
+    val sharingState get() = sharing?.state(now())
+
+    private fun radioMode(enabled: Boolean): Boolean {
+        if (enabled == radioType) return enabled
+        if (Build.VERSION.SDK_INT >= 29) {
+            val current = frame ?: return false
+            val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
+                (if (enabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
+            try { startForeground(TRACKING_ID, notifications.ongoing(current), types) }
+            catch (_: RuntimeException) { return false }
+        }
+        radioType = enabled
+        return enabled
+    }
+
+    private fun stopSharing() {
+        sharing?.close()
+        sharing = null
+        if (!closed) radioMode(false)
+    }
+
+    fun setSharing(ride: Ride, enabled: Boolean, allowBluetooth: Boolean) {
+        val current = frame ?: return
+        if (closed || current.ride !== ride || (enabled && !current.canShare)) return
+        stopSharing()
+        if (enabled) {
+            val radio = allowBluetooth && hasRideRadio() && radioPermissions().isEmpty() && radioMode(true)
+            sharing = RideSharing(this, ride, radio)
+        }
+        update()
+        TripSession.emit()
+    }
     val currentLive: Live get() = serviceLive ?: repo.live
     private var nextRequest = 0L
     private var requesting = false
@@ -72,7 +106,12 @@ class NavigationService : Service() {
         repo.refreshRun(query, plan.rides.single()) { result ->
             if (!closed && plan.transit == query) {
                 requesting = false
-                nextRequest = SystemClock.elapsedRealtime() + if (result == null) 45000L else 30000L
+                nextRequest = SystemClock.elapsedRealtime() + when {
+                    result == null -> 20000L
+                    query.operator == "tec" || query.operator == "sncb" -> 5000L
+                    query.operator == "stib" -> 15000L
+                    else -> 30000L
+                }
                 if (result != null) {
                     serviceLive = result
                     update()
@@ -103,7 +142,7 @@ class NavigationService : Service() {
             }
             navigation = Navigation(plan, now())
             serviceLive = plan.snapshot
-            nextRequest = SystemClock.elapsedRealtime() + 25000L
+            nextRequest = SystemClock.elapsedRealtime() + 5000L
             if (TripSession.boarding) plan.rides.firstOrNull()?.let { navigation.correct(it.from, now()) }
             TripSession.boarding = false
             notifications = TripNotifications(this, session)
@@ -119,7 +158,7 @@ class NavigationService : Service() {
                 return START_NOT_STICKY
             }
             TripSession.active = this
-            sensors = PhoneSensors(this, refresh)
+            sensors = PhoneSensors(this, changed = refresh)
             sensors.start()
             if (plan.transit == null) repo.observe(refresh)
             prepareVoice()
@@ -141,7 +180,11 @@ class NavigationService : Service() {
             finishJourney()
             return
         }
-        val value = navigation.tick(at, sensors.fix, sensors.movement, currentLive)
+        val base = navigation.tick(at, sensors.fix, sensors.movement, currentLive)
+        val current = sharing
+        if (current != null && (!base.canShare || current.ride !== base.ride)) stopSharing()
+        if (radioType && radioPermissions().isNotEmpty()) radioMode(false)
+        val value = sharing?.let { it.tick(base, sensors.fix, sensors.movement, currentLive.timing(it.ride, at), at) } ?: base
         val old = frame
         frame = value
         notifications.update(value)
@@ -151,7 +194,7 @@ class NavigationService : Service() {
             if (notice.important || value.stage == Stage.WALK || prefs.getBoolean("stops", true))
                 speak(notice.title + ". " + notice.text)
         }
-        if (old != value || value.stage == Stage.WAIT || sensors.fix != null) TripSession.emit()
+        if (old != value || value.stage == Stage.WAIT || sensors.fix != null || sharing != null) TripSession.emit()
     }
 
     private fun prepareVoice() {
@@ -218,6 +261,7 @@ class NavigationService : Service() {
     private fun close() {
         if (closed) return
         closed = true
+        stopSharing()
         handler.removeCallbacksAndMessages(null)
         repo.remove(refresh)
         if (::sensors.isInitialized) sensors.close()

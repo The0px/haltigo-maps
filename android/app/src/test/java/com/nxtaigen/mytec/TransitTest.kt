@@ -37,8 +37,9 @@ class TransitTest {
     @Test fun startFromTheSelectedStopsAndKeepPhoneCoordinatesLocal() {
         val req = TransitRequest.fromWeb(command().put("url", "ignored").put("fix", true), now)
         val trip = req.query()
-        assertEquals(setOf("action", "operator", "ref", "day", "language"), trip.keys().asSequence().toSet())
+        assertEquals(setOf("action", "operator", "ref", "day", "language", "native"), trip.keys().asSequence().toSet())
         assertEquals("trip", trip.getString("action"))
+        assertTrue(trip.getBoolean("native"))
         assertEquals("progress", req.query(true).getString("action"))
         val plan = req.plan(response(), now)
         val ride = plan.rides.single()

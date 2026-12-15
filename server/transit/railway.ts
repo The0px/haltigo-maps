@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { bearing, distance, track, turnAngle, type Track } from '../../shared/geo'
 import { Queue } from '../../shared/queue'
+import type { Platform } from './schema'
 import { fitPlatforms } from './platforms'
 import type { Gap } from '../../shared/routeShape'
 import type { Coord } from '../../shared/types'
@@ -199,7 +200,7 @@ export function alignPlatform(path: Coord[], start: number, stop: number, end: n
 }
 
 let network: Railway | undefined
-export function trainGeometry(stops: Coord[]) {
+export function trainGeometry(stops: Coord[], platforms: Coord[] = stops, identifiers?: Platform[]) {
   network ??= new Railway(
     JSON.parse(
       gunzipSync(readFileSync(new URL('../../data/infrabel.json.gz', import.meta.url))).toString(),
@@ -233,5 +234,7 @@ export function trainGeometry(stops: Coord[]) {
     previousRail = !!segment
     offsets.push(path.length - 1)
   }
-  return fitPlatforms(path, offsets, stops, gaps)
+  // Route the entire station on one network node. At the final approach
+  // align with the scheduled platform instead of stacking every train.
+  return fitPlatforms(path, offsets, platforms, gaps, identifiers)
 }

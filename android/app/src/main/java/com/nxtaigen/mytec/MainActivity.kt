@@ -10,6 +10,8 @@ import android.os.*
 import android.provider.Settings
 import android.widget.*
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
@@ -18,10 +20,15 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import org.json.JSONObject
 
-class MainActivity : ComponentActivity() {
+// The non-exported 3D viewer is only created on explicit request. The
+// launcher, live map and navigation run without instantiating a WebView.
+class ImmersiveActivity : MainActivity()
+
+open class MainActivity : ComponentActivity() {
+    private var dashboard: NativeDashboard? = null
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var screen: Frontend
-    private val updates by lazy { (application as HaltigoApp).updates }
+    internal val updates by lazy { (application as HaltigoApp).updates }
     private var grantCallback: ((Boolean) -> Unit)? = null
     private var pendingPlan: Plan? = null
     private var resolving: TransitRequest? = null
@@ -34,6 +41,30 @@ class MainActivity : ComponentActivity() {
             inFlight = true
             handler.postDelayed({ inFlight = false; publish() }, 120)
         }
+    }
+
+    private var pendingShare: Ride? = null
+    private val nearbyPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val target = pendingShare
+        pendingShare = null
+        if (target != null) TripSession.active?.setSharing(target, true, radioPermissions().isEmpty())
+    }
+
+    fun enableSharing(ride: Ride, enabled: Boolean) {
+        val service = TripSession.active ?: return
+        val current = service.frame ?: return
+        if (current.ride !== ride || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        if (!enabled) {
+            pendingShare = null
+            service.setSharing(ride, false, false)
+            return
+        }
+        if (!current.canShare || pendingShare != null || pendingPlan != null || grantCallback != null) return
+        val missing = radioPermissions()
+        if (hasRideRadio() && missing.isNotEmpty()) {
+            pendingShare = ride
+            nearbyPermission.launch(missing)
+        } else service.setSharing(ride, true, true)
     }
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -55,6 +86,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent = Intent(this, MainActivity::class.java)
+        if (this !is ImmersiveActivity) {
+            enableEdgeToEdge()
+            val model = NativeDashboard(this)
+            dashboard = model
+            setContent { HaltigoMobile(model) }
+            return
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val root = FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.WHITE) }
         setContentView(root)
@@ -67,7 +105,7 @@ class MainActivity : ComponentActivity() {
         screen = Frontend(this, root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!screen.closePlans() && !screen.send(JSONObject().put("type", "back"))) moveTaskToBack(true)
+                if (!screen.closePlans() && !screen.send(JSONObject().put("type", "back"))) finish()
             }
         })
         runCatching { screen.open() }.onFailure { showRetry() }
@@ -85,7 +123,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(Intent(this, MainActivity::class.java))
-        screen.closePlans()
+        if (::screen.isInitialized) screen.closePlans()
+        dashboard?.showCurrent()
         publish(true)
     }
 
@@ -95,6 +134,7 @@ class MainActivity : ComponentActivity() {
         TripSession.observe(observer)
         updates.observe(observer)
         updates.check(false)
+        dashboard?.foreground(true)
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -106,7 +146,7 @@ class MainActivity : ComponentActivity() {
     override fun onPostResume() {
         super.onPostResume()
         AppLanguages.sync(this)
-        screen.resume()
+        if (::screen.isInitialized) screen.resume()
         handler.post {
             if (!isDestroyed) {
                 startWhenVisible()
@@ -116,11 +156,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        screen.pause()
+        if (::screen.isInitialized) screen.pause()
         super.onPause()
     }
 
     override fun onStop() {
+        dashboard?.foreground(false)
         repo.remove(observer)
         updates.remove(observer)
         TripSession.remove(observer)
@@ -131,12 +172,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         grantCallback = null
-        screen.destroy()
+        if (::screen.isInitialized) screen.destroy()
+        dashboard?.dispose()
+        dashboard = null
         super.onDestroy()
     }
 
     fun publish(force: Boolean = false) {
         if (isDestroyed || isFinishing) return
+        dashboard?.let { it.refreshSession(); return }
+        if (!::screen.isInitialized) return
         val active = TripSession.active
         val frame = active?.frame
         val measured = when (frame?.source) {
@@ -150,7 +195,7 @@ class MainActivity : ComponentActivity() {
             .put("update", updates.state()).put("locate", canLocate())
             .put("motion", canDetect()).put("notify", canNotify()).put("promotion", promotionStatus())
             .put("tracking", TripSession.plan != null).put("starting", resolving != null)
-            .put("trip", frame?.toWeb(active.fix, measured))
+            .put("trip", frame?.toWeb(active.fix, measured)?.put("sharing", active.sharingState))
         if ((force || state.toString() != lastState) && screen.send(state)) lastState = state.toString()
     }
 
@@ -162,8 +207,7 @@ class MainActivity : ComponentActivity() {
                 AppLanguages.choose(this, data.optString("setting"))
                 publish(true)
             }
-            "exit" -> moveTaskToBack(true)
-            "plansSearch" -> screen.searchPlans(data)
+            "exit" -> if (this is ImmersiveActivity) finish() else moveTaskToBack(true)
             "plans" -> {
                 val id = data.optString("station")
                 if (repo.timetable?.stations?.containsKey(id) == true)
@@ -196,6 +240,10 @@ class MainActivity : ComponentActivity() {
             }
             "confirm" -> if (data.optString("stage") == service?.frame?.stage?.name) service.confirm()
             "undo" -> service?.undo()
+            "share" -> service?.frame?.ride?.let { ride ->
+                if (data.optString("key") == ride.key && data.opt("enabled") is Boolean)
+                    enableSharing(ride, data.getBoolean("enabled"))
+            }
             "correct" -> if (data.optString("key") == service?.frame?.ride?.key)
                 service.correct(data.optInt("index", -1))
             "transit.v1" -> {
@@ -252,6 +300,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal fun updateAction(action: String) {
+        if (action in setOf("check", "downloadUpdate", "cancelUpdate", "installUpdate", "allowUpdates", "notifications"))
+            handle(JSONObject().put("type", action), "")
+    }
+
     private fun applyOptions(data: JSONObject) {
         prefs.edit {
             for (key in listOf("voice", "sensors", "stops")) {
@@ -283,12 +336,13 @@ class MainActivity : ComponentActivity() {
 
     // The setup screen offers independent choices. No trip, sensor or GPS
     // session is started by accepting a permission here.
-    private fun requestWelcomePermission(name: String) {
+    internal fun requestWelcomePermission(name: String) {
+        if (pendingPlan != null || grantCallback != null) return
         when (name) {
             "locate" -> if (canLocate()) publish(true) else requestLocation { }
             "notify" -> when {
                 canNotify() -> publish(true)
-                Build.VERSION.SDK_INT >= 33 -> permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS) -> permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
                 else -> open(notificationSettings())
             }
             "motion" -> {
@@ -311,10 +365,12 @@ class MainActivity : ComponentActivity() {
 
     private fun optionalPermissions() = buildList {
         if (prefs.getBoolean("sensors", true) && Build.VERSION.SDK_INT >= 29 && !canDetect()) add(Manifest.permission.ACTIVITY_RECOGNITION)
-        if (Build.VERSION.SDK_INT >= 33 && !canNotify()) add(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS)) add(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    private fun begin(plan: Plan, aboard: Boolean) {
+    internal fun begin(plan: Plan, aboard: Boolean) {
+        if (TripSession.plan != null || pendingPlan != null || readyPlan != null ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         if (!getSystemService(LocationManager::class.java).isLocationEnabled) {
             AlertDialog.Builder(this).setTitle(tr("Localisation désactivée"))
                 .setMessage(tr("Active la localisation du téléphone puis redémarre le suivi."))

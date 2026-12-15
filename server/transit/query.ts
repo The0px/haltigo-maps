@@ -63,6 +63,7 @@ export function parseQuery(body: unknown, now: number): TransitQuery {
       break
     case 'area':
       ok =
+        (q.native === undefined || typeof q.native === 'boolean') &&
         (q.tracks === undefined || typeof q.tracks === 'boolean') &&
         inBelgium(q.center) &&
         Number.isFinite(q.radius) &&
@@ -72,6 +73,7 @@ export function parseQuery(body: unknown, now: number): TransitQuery {
     case 'progress':
     case 'trip':
       ok =
+        (q.native === undefined || typeof q.native === 'boolean') &&
         operators.includes(q.operator) &&
         id(q.ref) &&
         typeof q.day === 'string' &&

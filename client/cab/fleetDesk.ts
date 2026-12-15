@@ -1,6 +1,6 @@
 import type { Batch } from '../city/batch'
 import { point, type Vec } from '../city/space'
-import type { Stock } from '../map/fleet'
+import type { Stock } from '../../shared/fleet'
 import { alloy, disc, front, graphite, sides, trim, tube } from './fittings'
 import type { CabLayout } from './interior'
 

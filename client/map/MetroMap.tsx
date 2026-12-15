@@ -1,3 +1,6 @@
+import { android, isAndroid } from '../android'
+import { transitBounds } from '../../shared/geo'
+import { followVehicle } from './followVehicle'
 import { cities } from '../regions'
 import { tr, language } from '../../shared/i18n'
 import { createPortal } from 'react-dom'
@@ -37,7 +40,7 @@ import {
   startStandard,
   styleStandard,
 } from './standard'
-import { CityCredits, MapCredits, FreeMapCredits } from '../city/Credits'
+import { CityCredits, FreeMapCredits } from '../city/Credits'
 import type { VisitView } from './CityTour'
 import { stationSequence } from './visit'
 import type { Trams } from './train'
@@ -88,6 +91,7 @@ type Props = Layout & {
   end?: string
   tunnel?: Rail
   follow?: boolean
+  followPoint?: Coord
   onPan?: () => void
 }
 const empty: Highlight[] = []
@@ -171,9 +175,7 @@ export function MetroMap(props: Props) {
   const mapLanguage = language()
   useEffect(() => {
     if (!map) return
-    const standard = standardOf(map)
-    if (standard && standard.map.getLanguage() !== mapLanguage) standard.map.setLanguage(mapLanguage)
-    map.getCanvas().setAttribute('aria-label', title)
+    if (!standardOf(map)) map.getCanvas().setAttribute('aria-label', title)
   }, [map, mapLanguage, title])
   const clearTunnel = useRef<(() => void) | undefined>(undefined)
   const [error, setError] = useState(false)
@@ -194,6 +196,8 @@ export function MetroMap(props: Props) {
     }
   }
   const [visit, setVisit] = useState<VisitView>()
+  const openTour = useRef(isAndroid() && !regional && !onboard)
+  const tourStarted = useRef(false)
   const touring = useRef<VisitView | undefined>(undefined)
   touring.current = visit
   const [toolsOpen, setToolsOpen] = useState(false)
@@ -302,6 +306,10 @@ export function MetroMap(props: Props) {
       m.easeTo({ ...view, duration: settings.reduceMotion ? 0 : 550 })
     }
   }
+  function zoomGesture() {
+    const view = current.current
+    if (!view.transit?.following && !view.follow) pan()
+  }
   function pan() {
     manualView.current = true
     current.current.onPan?.()
@@ -340,7 +348,9 @@ export function MetroMap(props: Props) {
     }
     window.addEventListener('offline', offline)
     window.addEventListener('online', online)
-    if (!settings.mapbox || !navigator.onLine) {
+    // The optional Android visit includes its own Charleroi buildings. Use
+    // one local base for it so nearby roofs never cover the station model.
+    if (openTour.current || !settings.googleMaps || !navigator.onLine) {
       setEngine(false)
     } else {
       void loadStandard().then((provider) => {
@@ -352,7 +362,7 @@ export function MetroMap(props: Props) {
       window.removeEventListener('offline', offline)
       window.removeEventListener('online', online)
     }
-  }, [settings.mapbox])
+  }, [settings.googleMaps])
   useEffect(() => {
     if (engine !== false) return
     let closed = false
@@ -405,8 +415,8 @@ export function MetroMap(props: Props) {
             renderWorldCopies: false,
             ...vectorView(window.devicePixelRatio),
             maxBounds: [
-              [2.24, 49.16],
-              [6.79, 51.72],
+              [transitBounds.west, transitBounds.south],
+              [transitBounds.east, transitBounds.north],
             ],
           })
     } catch {
@@ -498,7 +508,7 @@ export function MetroMap(props: Props) {
       if (!guiding(m)) pan()
     })
     m.on('zoomstart', (ev) => {
-      if (ev.originalEvent) pan()
+      if (ev.originalEvent) zoomGesture()
     })
     m.on('move', () => {
       if (!guiding(m) && !fleet.current) layout(m)
@@ -515,7 +525,7 @@ export function MetroMap(props: Props) {
       if (engine || ('sourceId' in e && e.sourceId === 'base')) health.problem()
     })
     m.on('sourcedata', (e) => {
-      if (e.sourceId !== (engine ? 'composite' : 'base')) return
+      if (e.sourceId !== (engine ? 'google' : 'base')) return
       if (!hasTile && e.tile?.state === 'loaded') {
         hasTile = true
         startup.progress('tile')
@@ -550,7 +560,7 @@ export function MetroMap(props: Props) {
       window.clearTimeout(recovery)
       if (cached) basePaint.current = hasTile = true
       health.moved()
-      if (local?.needsGround) {
+      if (!engine && local?.needsGround) {
         stopGround?.()
         stopGround = local.sdk.recoverGround(m)
       }
@@ -643,7 +653,7 @@ export function MetroMap(props: Props) {
   useLayoutEffect(() => {
     if (!map || guiding(map)) return
     const standard = standardOf(map)
-    if (standard) styleStandard(standard, threeD, beneath)
+    if (standard) styleStandard(standard, beneath)
     else if (!beneath && map.getLayer('buildings'))
       map.setLayoutProperty('buildings', 'visibility', threeD ? 'visible' : 'none')
   }, [surface, threeD, beneath, props.suspended])
@@ -662,6 +672,36 @@ export function MetroMap(props: Props) {
       show,
     )
   }, [surface, props.onFirstMap, screen, regional, decorated])
+  useLayoutEffect(() => {
+    const key = props.train
+    if (
+      !map ||
+      !key ||
+      regional ||
+      !props.follow ||
+      focus?.rider ||
+      screen === 'panel' ||
+      props.suspended
+    )
+      return
+    return followVehicle(
+      map,
+      () =>
+        fleet.current?.position(key) ??
+        current.current.drawings.get(key)?.pose.coord ??
+        current.current.followPoint,
+      settings.reduceMotion,
+    )
+  }, [
+    map,
+    props.train,
+    regional,
+    props.follow,
+    focus?.rider,
+    screen,
+    props.suspended,
+    settings.reduceMotion,
+  ])
   useLayoutEffect(() => {
     if (map) syncCamera(map)
   }, [surface, focus, screen, onboard, settings.threeD, props.pinMode, line, props.suspended])
@@ -760,8 +800,25 @@ export function MetroMap(props: Props) {
     setVisit(state)
     map.easeTo({ ...extras.current.visitCamera(map, props, state), duration: still ? 0 : 860 })
   }
+  useEffect(() => {
+    if (
+      !openTour.current ||
+      tourStarted.current ||
+      !decorated ||
+      !map ||
+      !city.current ||
+      props.onFirstMap ||
+      onboard ||
+      regional ||
+      screen === 'panel'
+    )
+      return
+    tourStarted.current = true
+    showPlace()
+  }, [map, decorated, regional, props.onFirstMap, screen, onboard])
   function leaveTour() {
     if (!visit || !map) return
+    if (openTour.current && android({ type: 'exit' })) return
     manualView.current = visit.manual
     setVisit(undefined)
     map.easeTo({ ...visit.previous, padding: safeArea(map.getContainer(), props), duration: motion })
@@ -981,7 +1038,7 @@ export function MetroMap(props: Props) {
             {screen !== 'desktop' && tr('Passer en') + ' '}
             {threeD ? '2D' : '3D'}
           </button>
-          {!regional && city.current && !onboard && !props.pinMode && (
+          {!regional && (city.current || engine) && !onboard && !props.pinMode && (
             <button
               type="button"
               className="isolate visit-city"
@@ -1025,7 +1082,7 @@ export function MetroMap(props: Props) {
           <button
             aria-label={tr('Zoom avant')}
             onClick={() => {
-              pan()
+              zoomGesture()
               map?.zoomIn({ duration: motion / 2 })
             }}
           >
@@ -1034,7 +1091,7 @@ export function MetroMap(props: Props) {
           <button
             aria-label={tr('Zoom arrière')}
             onClick={() => {
-              pan()
+              zoomGesture()
               map?.zoomOut({ duration: motion / 2 })
             }}
           >
@@ -1051,10 +1108,8 @@ export function MetroMap(props: Props) {
           {props.follow ? <LocateFixed /> : <Crosshair />}
         </button>
       </div>
-      <div className="credits">
-        {engine ? (
-          <MapCredits />
-        ) : local?.style ? (
+      <div className="credits" hidden={!!engine}>
+        {engine ? null : local?.style ? (
           <>
             <span>{tr('Plan local')}</span> · <CityCredits />
           </>

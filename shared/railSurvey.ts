@@ -1,6 +1,6 @@
 import surveyed from '../data/rails.json'
 import type { Station, Coord, Line } from './types'
-import { track } from './geo'
+import { track, clamp } from './geo'
 export type Span = [start: number, end: number]
 const references = surveyed.map((r) => {
   const path = track(r.coords as Coord[])
@@ -33,6 +33,20 @@ export function match(line: Line, stops: Pick<Station, 'coord'>[], scheduled: nu
     )
       return { ...reference, offsets: points.map((p) => p.offset) }
   }
+}
+
+export function mapOffset(schedule: number[], offsets: number[], offset: number) {
+  const i = schedule.findIndex((s, i) => i > 0 && s >= offset)
+  if (i < 0) return offsets.at(-1)!
+  const t = clamp((offset - schedule[i - 1]) / Math.max(0.01, schedule[i] - schedule[i - 1]), 0, 1)
+  return offsets[i - 1] + t * (offsets[i] - offsets[i - 1])
+}
+
+// Smoothed tracks and the surveyed centreline can differ in length.
+// Keep tunnel mouths, bridges and junctions relative to the same stop pair.
+export function alignSpans(survey: number[], stops: number[], spans: Span[]) {
+  const convert = (s: number) => mapOffset(survey, stops, s)
+  return spans.map(([a, b]): Span => [convert(a), convert(b)]).filter(([a, b]) => b > a)
 }
 
 export const lineGap = (count: number) => (count > 2 ? 5.8 : 7)

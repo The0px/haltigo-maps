@@ -10,8 +10,20 @@ import { arr, dep, type Node, type Pattern, type Route, type Run, type Schedule 
 import { canBoard, canExit, feeds, type Names } from './schema'
 
 export type Channel = 'positions' | 'updates' | 'alerts'
-type Change = { arrival?: number; departure?: number; platform?: string; skipped?: boolean }
-type Prediction = { date?: string; cancelled: boolean; calls: Change[] }
+type Change = {
+  arrival?: number
+  departure?: number
+  platform?: string
+  alternative?: number
+  skipped?: boolean
+  estimated?: boolean
+}
+type Prediction = {
+  date?: string
+  cancelled: boolean
+  calls: Change[]
+  rail?: { issued: number; departures: number[] }
+}
 const withdrawn: Prediction = { cancelled: true, calls: [] }
 type Notice = { routes: Set<string>; stops: Set<number>; title: Names; body: Names }
 type Waiting = { destination: string; arrival: number }
@@ -51,13 +63,50 @@ function key(p: Pattern, i: number) {
   return p.route.line.name + '/' + point(p.agency.book.platforms[p.stops[i]].id)
 }
 
+// Missing predictions are not evidence of an on-time train. Bridge a gap
+// between known calls in schedule-time space. A missing last prediction
+// keeps the last known delay as an estimate until the bulletin expires.
+// The inferred calls remain distinct from the operator's own estimates.
+export function bridgeRailGaps(
+  calls: Change[],
+  size: number,
+  scheduled: (index: number) => [number, number],
+) {
+  let previous = -1
+  for (let i = 0; i <= size; i++) {
+    if (i < size && (calls[i]?.skipped || calls[i]?.arrival == null)) continue
+    if (previous >= 0 && i - previous > 1) {
+      const left = calls[previous].departure!
+      const start = scheduled(previous)[1]
+      const right = i < size ? calls[i].arrival! : Infinity
+      const end = i < size ? scheduled(i)[0] : Infinity
+      if ((left > start || (i < size && right > end)) && right >= left && end > start) {
+        const map = (t: number) =>
+          Number.isFinite(right)
+            ? Math.round(left + (right - left) * Math.min(1, Math.max(0, (t - start) / (end - start))))
+            : t + left - start
+        for (let j = previous + 1; j < i; j++) {
+          if (calls[j]?.skipped) continue
+          const [a, d] = scheduled(j)
+          if (map(a) !== a || map(d) !== d)
+            calls[j] = { ...calls[j], arrival: map(a), departure: map(d), estimated: true }
+        }
+      }
+    }
+    previous = i
+  }
+}
+
 export function updateTimes(
   p: Pattern,
   row: number,
   update: NonNullable<Entity['tripUpdate']>,
+  published?: number,
 ): Prediction {
   const stops = p.agency.book.platforms
   const calls: Change[] = []
+  const train = p.agency.id === 'sncb' && p.route.line.mode === 'train'
+  const departures: number[] = []
   const cancelled = [3, 7].includes(update.trip.scheduleRelationship ?? 0)
   const date = update.trip.startDate ? isoDay(update.trip.startDate) : undefined
   for (const u of update.stopTimeUpdate ?? []) {
@@ -92,7 +141,14 @@ export function updateTimes(
     const arrival = when(u.arrival, at),
       departure = when(u.departure, leave)
     const offset = departure != null ? departure - leave : arrival != null ? arrival - at : undefined
+    if (train && departure != null && u.scheduleRelationship !== 1) departures.push(i)
     calls[i] = {
+      ...(train &&
+      platform != null &&
+      platform !== p.stops[i] &&
+      stops[platform].station === p.nodes[i].id
+        ? { alternative: platform }
+        : {}),
       arrival: arrival ?? (offset != null ? at + offset : undefined),
       departure: departure ?? (offset != null ? leave + offset : undefined),
       skipped: u.scheduleRelationship === 1,
@@ -110,15 +166,30 @@ export function updateTimes(
           if (!calls[i].skipped)
             delay = calls[i].departure == null ? undefined : calls[i].departure! - scheduled
         } else if (delay != null && Math.abs(delay) < 21600)
-          calls[i] = { arrival: at + delay, departure: scheduled + delay }
+          calls[i] = {
+            arrival: at + delay,
+            departure: scheduled + delay,
+            ...(train && delay !== 0 ? { estimated: true } : {}),
+          }
       }
+      if (train && !cancelled)
+        bridgeRailGaps(calls, p.stops.length, (i) => [
+          start + p.data[row + 1 + 2 * i],
+          start + p.data[row + 2 + 2 * i],
+        ])
     }
   }
-  return { date, cancelled, calls }
+  const timestamp = numberValue(update.timestamp)
+  const issued = timestamp && published && timestamp <= published + 15 ? timestamp : published
+  return { date, cancelled, calls, ...(train && issued ? { rail: { issued, departures } } : {}) }
 }
 export class RealtimeFeed {
   readonly received: Partial<Record<Channel, number>> = {}
   private updates = new Map<string, Map<number, Map<number, Prediction>>>()
+  // A temporary gap must not send a delayed train kilometres ahead. Reuse
+  // only times (no observations, platform changes or service decisions)
+  // for a short display estimate. The router still needs a fresh update.
+  private railTimes = new Map<string, { until: number; prediction: Prediction }>()
   private vehicles = new Map<string, Report>()
   private notices: Notice[] = []
   private cancelled = new Map<string, Map<Pattern, Set<number>>>()
@@ -158,7 +229,7 @@ export class RealtimeFeed {
     else this.gtfs(kind, payload as Payload)
     this.etags[kind] = response.headers.get('etag') ?? undefined
   }
-  async refresh() {
+  async refresh(focused = false) {
     if (this.agency.id === 'tec') return
     const plan = this.source.status()
     const list: Channel[] = ['updates', 'alerts']
@@ -169,7 +240,14 @@ export class RealtimeFeed {
       list.map((kind) => {
         if (this.pending[kind]) return this.pending[kind]
         if (this.now() < (this.retry[kind] ?? 0) || plan.paused) return
-        const gap = kind === 'alerts' ? Math.max(plan.alerts, 240) : Math.max(plan.updates, 30)
+        const gap =
+          kind === 'updates' && this.agency.id === 'sncb' && plan.updates > 240
+            ? 240
+            : kind === 'alerts'
+              ? Math.max(plan.alerts, 240)
+              : focused && this.agency.id === 'sncb' && plan.updates === 30
+                ? 15
+                : Math.max(plan.updates, 30)
         this.retry[kind] = this.now() + gap
         return (this.pending[kind] = this.load(kind)
           .catch(() => {})
@@ -239,6 +317,9 @@ export class RealtimeFeed {
       this.vehicles = positions
     } else if (kind === 'updates') {
       this.updates.clear()
+      for (const [id, value] of this.railTimes) {
+        if (value.until <= this.now()) this.railTimes.delete(id)
+      }
       for (const { tripUpdate: u } of feed.entity) {
         if (!u?.trip?.tripId) continue
         const id = this.agency.lookup.get(u.trip.tripId)
@@ -248,7 +329,36 @@ export class RealtimeFeed {
         const rows = services.get(id.p) ?? new Map<number, Prediction>()
         if (rows.get(id.idx)?.cancelled) continue
         const change = u.trip.startDate ? u : { ...u, trip: { ...u.trip, startDate: date } }
-        rows.set(id.idx, updateTimes(this.agency.patterns[id.p], id.idx, change))
+        const prediction = updateTimes(this.agency.patterns[id.p], id.idx, change, t)
+        if (prediction.rail && t - prediction.rail.issued > 300 && !prediction.cancelled) continue
+        if (prediction.rail) {
+          const key = date + '/' + id.p + '/' + id.idx
+          const pattern = this.agency.patterns[id.p]
+          const start = this.agency.day(date)?.start
+          this.railTimes.delete(key)
+          if (
+            start != null &&
+            !prediction.cancelled &&
+            !prediction.calls.some((call) => call.skipped) &&
+            prediction.calls.some(
+              (call, i) =>
+                call.departure != null &&
+                call.departure - start - pattern.data[id.idx + 2 * i + 2] >= 60,
+            )
+          ) {
+            this.railTimes.set(key, {
+              until: prediction.rail.issued + 600,
+              prediction: {
+                date,
+                cancelled: false,
+                calls: prediction.calls.map(({ arrival, departure }) =>
+                  arrival != null && departure != null ? { arrival, departure, estimated: true } : {},
+                ),
+              },
+            })
+          }
+        }
+        rows.set(id.idx, prediction)
         services.set(id.p, rows)
         this.updates.set(date, services)
       }
@@ -412,7 +522,18 @@ export class RealtimeFeed {
       return withdrawn
     if (!this.fresh('updates')) return
     const entries = this.updates.get(day)?.get(p.id)
-    return entries?.get(row) ?? (paired !== undefined ? entries?.get(paired) : undefined)
+    const update = entries?.get(row) ?? (paired !== undefined ? entries?.get(paired) : undefined)
+    if (update?.rail && !update.cancelled && this.now() - update.rail.issued >= 300) return
+    return update
+  }
+  displayTimes(day: string, p: Pattern, row: number) {
+    const current = this.prediction(day, p, row)
+    if (current || p.agency.id !== 'sncb' || p.route.line.mode !== 'train') return current
+    const base = day + '/' + p.id + '/'
+    const other = p.pair?.get(row)?.other
+    const prior =
+      this.railTimes.get(base + row) ?? (other != null ? this.railTimes.get(base + other) : undefined)
+    if (prior && prior.until > this.now()) return prior.prediction
   }
   expected(p: Pattern, i: number, scheduled: number) {
     if (!this.fresh('updates') || this.agency.id !== 'stib' || Math.abs(this.now() - scheduled) > 3600)
@@ -466,9 +587,11 @@ export class RealtimeFeed {
   }
 }
 
-export function callTime(run: Run, i: number): ServiceTime {
+export function callTime(run: Run, i: number, forDisplay = false): ServiceTime {
   const { pattern: p, row, day } = run
-  const predicted = p.agency.rt?.prediction(day.date, p, row)
+  const predicted = forDisplay
+    ? p.agency.rt?.displayTimes(day.date, p, row)
+    : p.agency.rt?.prediction(day.date, p, row)
   const change = predicted?.calls[i]
   const scheduled = dep(run, i),
     scheduledArrival = arr(run, i)
@@ -483,7 +606,7 @@ export function callTime(run: Run, i: number): ServiceTime {
     ? 'cancelled'
     : skipped
       ? 'skipped'
-      : change?.departure != null || change?.arrival != null || stib != null
+      : !change?.estimated && (change?.departure != null || change?.arrival != null || stib != null)
         ? 'updated'
         : 'planned'
   return {
@@ -494,6 +617,7 @@ export function callTime(run: Run, i: number): ServiceTime {
     platform,
     plannedPlatform: plannedPlatform !== platform ? plannedPlatform : undefined,
     status,
+    ...(change?.estimated ? { estimated: true } : {}),
     board: canBoard(p, i) && !cancelled && !skipped,
     alight: canExit(p, i) && !cancelled && !skipped,
   }

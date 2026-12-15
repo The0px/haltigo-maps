@@ -1,10 +1,11 @@
 import { match } from '../../shared/railSurvey'
 import type { RouteShape } from '../../shared/routeShape'
+import { alignBusLanes } from './stationWays'
 import { trainGeometry } from './railway'
 import type { Coord } from '../../shared/types'
 import { distance, mix, track } from '../../shared/geo'
 import type { Call, VehiclePoint } from '../../shared/transit'
-import type { Pattern } from './network'
+import type { Pattern, Run } from './network'
 import { confirmedSegment } from '../live'
 
 type Geometry = RouteShape & { offsets: number[] }
@@ -21,7 +22,28 @@ export function pathFor(pattern: Pattern): Geometry {
   cache.set(pattern, g)
   return g
 }
+// A change of platform affects the approach as well as the timetable.
+const variants = new Map<Pattern, { key: string; geometry: Geometry; platforms: number[] }>()
+export function geometryFor(run: Run) {
+  const p = run.pattern
+  const forecast =
+    p.agency.id === 'sncb' && p.route.line.mode === 'train'
+      ? p.agency.rt?.prediction(run.day.date, p, run.row)
+      : undefined
+  if (!forecast?.calls.some((c) => c?.alternative != null))
+    return { geometry: pathFor(p), platforms: p.stops, key: undefined }
+  const platforms = p.stops.map((n, i) => forecast.calls[i]?.alternative ?? n)
+  const key = platforms.join('.')
+  const last = variants.get(p)
+  if (last?.key === key) return last
+  const geometry = assemble(p, platforms)
+  if (variants.size >= 64) variants.delete(variants.keys().next().value!)
+  const result = { key, geometry, platforms }
+  variants.set(p, result)
+  return result
+}
 export function clearGeometry() {
+  variants.clear()
   cache.clear()
 }
 
@@ -43,13 +65,17 @@ function localTrack(p: Pattern, g: Geometry): Geometry {
   return { path, offsets, schematic: false }
 }
 
-function assemble(p: Pattern): Geometry {
-  const stops = p.stops.map((i) => p.agency.book.platforms[i].coord)
+function assemble(p: Pattern, platforms = p.stops): Geometry {
+  const stops = platforms.map((i) => p.agency.book.platforms[i].coord)
   const fallback = { path: stops, offsets: stops.map((_, i) => i), schematic: true }
   const points = p.shape ? p.agency.shape.get(p.shape)?.points : undefined
   if (!points || points.byteLength < 16) {
     if (p.agency.id === 'sncb' && p.route.line.mode === 'train')
-      return trainGeometry(p.nodes.map((n) => n.stop.coord))
+      return trainGeometry(
+        p.nodes.map((n) => n.stop.coord),
+        stops,
+        platforms.map((i) => p.agency.book.platforms[i]),
+      )
     return fallback
   }
   const raw = new Int32Array(points.buffer, points.byteOffset, points.byteLength / 4)
@@ -60,6 +86,7 @@ function assemble(p: Pattern): Geometry {
     if (!last || last[0] !== c[0] || last[1] !== c[1]) path.push(c)
   }
   if (path.length < 2) return fallback
+  if (p.route.line.mode === 'bus') alignBusLanes(path)
   // Stop anchors are inserted into the provider polyline. Limit each search
   // to the remaining stretch so a return loop never flips the vehicle around.
   const offsets: number[] = []

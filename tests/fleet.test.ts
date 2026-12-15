@@ -9,9 +9,9 @@ import {
   serviceProgress,
   type TripResult,
 } from '../shared/transit'
-import { cabFix, cabPosition, serviceCourse } from '../client/cab/serviceCourse'
+import { cabFix, cabPosition, serviceCourse } from '../shared/serviceCourse'
 import type { Coord } from '../shared/types'
-import { fleetFor, stock, footprint, type Fleet } from '../client/map/fleet'
+import { fleetFor, stock, footprint, type Fleet } from '../shared/fleet'
 import { solveConsist, locateService } from '../client/map/convoy'
 import { panels } from '../client/map/panels'
 import { gangwayGeometry, curveGangway } from '../client/map/gangway'

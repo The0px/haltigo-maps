@@ -1,3 +1,4 @@
+import { googleMapPolicy } from '../../shared/googlePolicy'
 import { createHash } from 'node:crypto'
 import { copyFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -45,6 +46,11 @@ const allowed = [
   'android.permission.POST_PROMOTED_NOTIFICATIONS',
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_LOCATION',
+  'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE',
+  'android.permission.BLUETOOTH',
+  'android.permission.BLUETOOTH_ADMIN',
+  'android.permission.BLUETOOTH_SCAN',
+  'android.permission.BLUETOOTH_ADVERTISE',
   'com.nxtaigen.mytec.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
 ]
 if (allowed.some((p) => !requested.includes(p)) || requested.some((p) => !allowed.includes(p)))
@@ -52,18 +58,45 @@ if (allowed.some((p) => !requested.includes(p)) || requested.some((p) => !allowe
 const files = run('unzip', '-Z1', apk).toString().trim().split('\n')
 if (files.some((f) => /(^|\/)\.env|\.p12$|\.keystore$|password$|\.jks$|\.pem$/i.test(f)))
   throw Error('Unexpected private file')
-for (const name of ['metro.json', 'geometry.json', 'languages.json', 'scenery.json', 'foot.json']) {
+if (files.some((f) => f.endsWith('/qa_loopback.xml'))) throw Error('Unexpected test configuration')
+for (const name of [
+  'metro.json',
+  'geometry.json',
+  'languages.json',
+  'scenery.json',
+  'foot.json',
+  'fleet.json',
+  'fleet.bin',
+  'maps.json',
+  'tunnel.json',
+  'directions.json',
+  'cities.json',
+]) {
   const packed = run('unzip', '-p', apk, 'assets/' + name)
   if (digest(packed) !== digest(await Bun.file('android/app/build/timetable/' + name).bytes()))
     throw Error('Stale or transformed timetable asset')
-  JSON.parse(packed.toString())
+  if (name === 'fleet.bin') {
+    if (packed.length === 0 || packed.length % 16) throw Error('Invalid 3D vehicle data')
+  } else JSON.parse(packed.toString())
 }
-const html = run('unzip', '-p', apk, 'assets/web/index.html')
-if (digest(html) !== digest(await Bun.file('android/app/build/frontend/web/index.html').bytes()))
-  throw Error('Android and web entry points differ')
-for (const [, asset] of html.toString().matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
-  if (!files.includes('assets/web' + asset)) throw Error('Missing frontend asset')
+for (const page of ['index.html', 'google.html', 'plans.html']) {
+  const html = run('unzip', '-p', apk, 'assets/web/' + page)
+  if (digest(html) !== digest(await Bun.file('android/app/build/frontend/web/' + page).bytes()))
+    throw Error('Android and web entry points differ')
+  for (const [, asset] of html.toString().matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
+    if (!files.includes('assets/web' + asset)) throw Error('Missing frontend asset')
+  }
 }
+if (run('unzip', '-p', apk, 'assets/google-policy.txt').toString() !== googleMapPolicy)
+  throw Error('Unexpected map frame policy')
+if (/AIza[\w-]{35}/.test(run('unzip', '-p', apk, 'assets/web/assets/*.js').toString()))
+  throw Error('Credentials must not be embedded in the web bundle')
+const metadata = run(join(tools, 'aapt'), 'dump', 'xmltree', apk, 'AndroidManifest.xml').toString()
+if (
+  !metadata.includes('com.google.android.geo.API_KEY') ||
+  new Set(metadata.match(/AIza[\w-]{35}/g)).size !== 1
+)
+  throw Error('Missing or ambiguous restricted Android SDK key')
 const output = '.cache/android-release'
 const file = 'Haltigo-Maps-' + release.version + '.apk'
 await mkdir(output, { recursive: true })

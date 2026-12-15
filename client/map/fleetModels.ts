@@ -17,7 +17,7 @@ import { carriage, type Section } from './carriage'
 import { proportions, seam } from './dimensions'
 import { gangwayGeometry, curveGangway } from './gangway'
 import { bnPose, type UnitPose } from './convoy'
-import { modelCapacity as capacity, stock, type Fleet, type Stock } from './fleet'
+import { modelCapacity as capacity, stock, type Fleet, type Stock } from '../../shared/fleet'
 import type { Coord } from '../../shared/types'
 
 const radians = Math.PI / 180

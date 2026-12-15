@@ -1,0 +1,823 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0044DE53F2608A52F2973BB5 /* Planner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8500C2FE6ED3BDE160D074BA /* Planner.swift */; };
+		095AEAF6B82C551195886691 /* WalkingLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A97C6334E6686EE069B89977 /* WalkingLinks.swift */; };
+		0E9A5393CDD238EB6F1A2DA1 /* Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CBF504223D61487AD4C9699 /* Navigation.swift */; };
+		12BDD7FAC68551A02645B020 /* Panel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD6C4EE757F6DA523E7D6CAC /* Panel.swift */; };
+		1828BA7EBB8DA4616B880C84 /* Resources.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10D9ED96FFC773D9CD3EB91 /* Resources.xcassets */; };
+		1A3F8CAED2D808C842572715 /* HaltigoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1794772B59AD5F5155A414BD /* HaltigoTests.swift */; };
+		214AC0896AE4C63D8ECD5803 /* fleet.json in Resources */ = {isa = PBXBuildFile; fileRef = E339749CE9AD06AA142EC628 /* fleet.json */; };
+		30DF58F175CAFCC9922F3FD8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */; };
+		3C25B92EBA7FC004D50E5798 /* LiveGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD541C7454F4C6E85C3C1CAF /* LiveGuide.swift */; };
+		4E1694AF9FC787C3D169BEB5 /* Fleet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7425C66DB1F261C3213F776A /* Fleet.swift */; };
+		513744F2DB3A6672F5AB8B49 /* Itineraries.swift in Sources */ = {isa = PBXBuildFile; fileRef = D79B32EB7EA3C2A0D4E4B63B /* Itineraries.swift */; };
+		69EAB79BBD4BD81D8A8C6362 /* PassengerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64BBC3EBBC48683A228E5AA6 /* PassengerTests.swift */; };
+		6FAD893996563737C866BACB /* LocationFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A4A04C91133E6BB81C6CEE /* LocationFeed.swift */; };
+		7C33B674ADB0E6B6ED053AF9 /* tunnel.json in Resources */ = {isa = PBXBuildFile; fileRef = A61554BB87ABB77F38CBC218 /* tunnel.json */; };
+		8656529175DCB852CFC2E9FB /* phrases.json in Resources */ = {isa = PBXBuildFile; fileRef = 95DEF7188AA1EDDEF04F86E4 /* phrases.json */; };
+		90A42A6792424D04E169C073 /* LiveAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33DC2A82FAEC909D52ED947E /* LiveAttributes.swift */; };
+		9158C23E129A4244EA3B51AA /* fleet.bin in Resources */ = {isa = PBXBuildFile; fileRef = BB7DEAE1BD52AB4809676D35 /* fleet.bin */; };
+		9255BD3F18A341895F4BA82C /* Geometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4B57E0B8CA11C066AE5BE65 /* Geometry.swift */; };
+		98858C56DA3FC7F2B7D0F863 /* Welcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A0DC9BF508F2380B255BAD /* Welcome.swift */; };
+		9B75C7B5935D03530F5DB434 /* LiveAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33DC2A82FAEC909D52ED947E /* LiveAttributes.swift */; };
+		9E13337E54B1C89DA17B03C4 /* HaltigoMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751737A6CA142571910D7929 /* HaltigoMap.swift */; };
+		9E646ABBFD8167576D3AF8B4 /* maps.json in Resources */ = {isa = PBXBuildFile; fileRef = 5A17BF57FDE7048412502D02 /* maps.json */; };
+		A7E3CCFFDEDDF669F84302CC /* directions.json in Resources */ = {isa = PBXBuildFile; fileRef = C3495FAFF9255513978081EB /* directions.json */; };
+		C13C58B0CEE723AC287C569F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0E5E9FAE2F4A5F961198AE73 /* InfoPlist.strings */; };
+		CE1DB027CC1B64A20A23B589 /* JourneyLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 065C1A619A796AF10D69FA20 /* JourneyLive.swift */; };
+		CFC58FF1BACB6CE97F37EE2E /* JourneyLive.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C5BE4DF4C81D4FFC65BFDA7F /* JourneyLive.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D75E5F22184A4C42561AE384 /* cities.json in Resources */ = {isa = PBXBuildFile; fileRef = 93EC82904506830F5C3C3F74 /* cities.json */; };
+		DF6CAB9D25BE987606D6845E /* HaltigoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A531C1644E25685B61E0886E /* HaltigoApp.swift */; };
+		DFDF74B026D76D08C54E5AD4 /* GoogleMaps in Frameworks */ = {isa = PBXBuildFile; productRef = 2223F01F58D2149B0BE1F5A9 /* GoogleMaps */; };
+		E4E376043AD75B6C20BED8EC /* RideProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FEC2701ADDF574D5EB519F0 /* RideProgress.swift */; };
+		E830C40E92B5ED59B5C7F48D /* Network.swift in Sources */ = {isa = PBXBuildFile; fileRef = C22FE63E824B8F6BC694055B /* Network.swift */; };
+		F7A2C2842AEF8973B93DF750 /* Dashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 153DFA3316AA64638A7D06D3 /* Dashboard.swift */; };
+		FCC2A30143A9CDC4385E5EFA /* Transit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 248DF39DB19E4E702FDE7099 /* Transit.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		13C858187F14F9E4F845E27C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 87AC0CED35B48E89BA260D6E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DE37B23BD03D7DAA57FF7D19;
+			remoteInfo = Haltigo;
+		};
+		2C32B10C71A8E5F157909470 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 87AC0CED35B48E89BA260D6E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EDF5694716D881DB9195342B;
+			remoteInfo = JourneyLive;
+		};
+		56AC5118E7A1816FBC0E74E7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 87AC0CED35B48E89BA260D6E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DE37B23BD03D7DAA57FF7D19;
+			remoteInfo = Haltigo;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		30E505212CFE8BDD87F0F2E2 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CFC58FF1BACB6CE97F37EE2E /* JourneyLive.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		065C1A619A796AF10D69FA20 /* JourneyLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyLive.swift; sourceTree = "<group>"; };
+		0782A04C6BB80278D79D547A /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		153DFA3316AA64638A7D06D3 /* Dashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dashboard.swift; sourceTree = "<group>"; };
+		1794772B59AD5F5155A414BD /* HaltigoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaltigoTests.swift; sourceTree = "<group>"; };
+		1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		248DF39DB19E4E702FDE7099 /* Transit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Transit.swift; sourceTree = "<group>"; };
+		2A888D8BBBD1AEA0244DCC81 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		2E7BBFA97DAF061D9E187521 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		2FEC2701ADDF574D5EB519F0 /* RideProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideProgress.swift; sourceTree = "<group>"; };
+		33DC2A82FAEC909D52ED947E /* LiveAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAttributes.swift; sourceTree = "<group>"; };
+		5A17BF57FDE7048412502D02 /* maps.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = maps.json; sourceTree = "<group>"; };
+		64BBC3EBBC48683A228E5AA6 /* PassengerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassengerTests.swift; sourceTree = "<group>"; };
+		7425C66DB1F261C3213F776A /* Fleet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fleet.swift; sourceTree = "<group>"; };
+		751737A6CA142571910D7929 /* HaltigoMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaltigoMap.swift; sourceTree = "<group>"; };
+		8500C2FE6ED3BDE160D074BA /* Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Planner.swift; sourceTree = "<group>"; };
+		8FFAE03BBAB490B215581817 /* HaltigoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HaltigoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		93EC82904506830F5C3C3F74 /* cities.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = cities.json; sourceTree = "<group>"; };
+		95DEF7188AA1EDDEF04F86E4 /* phrases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = phrases.json; sourceTree = "<group>"; };
+		9CBF504223D61487AD4C9699 /* Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Navigation.swift; sourceTree = "<group>"; };
+		A10D9ED96FFC773D9CD3EB91 /* Resources.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources.xcassets; sourceTree = "<group>"; };
+		A531C1644E25685B61E0886E /* HaltigoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaltigoApp.swift; sourceTree = "<group>"; };
+		A61554BB87ABB77F38CBC218 /* tunnel.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = tunnel.json; sourceTree = "<group>"; };
+		A97C6334E6686EE069B89977 /* WalkingLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkingLinks.swift; sourceTree = "<group>"; };
+		AFA5A5C9F59912293FAEC1B4 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		BB7DEAE1BD52AB4809676D35 /* fleet.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = fleet.bin; sourceTree = "<group>"; };
+		C22FE63E824B8F6BC694055B /* Network.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Network.swift; sourceTree = "<group>"; };
+		C31E7A8404454693B00AF099 /* Haltigo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Haltigo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C3495FAFF9255513978081EB /* directions.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = directions.json; sourceTree = "<group>"; };
+		C5BE4DF4C81D4FFC65BFDA7F /* JourneyLive.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = JourneyLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C600B6D2B92A7527E3E86934 /* HaltigoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HaltigoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		CD6C4EE757F6DA523E7D6CAC /* Panel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panel.swift; sourceTree = "<group>"; };
+		D79B32EB7EA3C2A0D4E4B63B /* Itineraries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Itineraries.swift; sourceTree = "<group>"; };
+		DD541C7454F4C6E85C3C1CAF /* LiveGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGuide.swift; sourceTree = "<group>"; };
+		E339749CE9AD06AA142EC628 /* fleet.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = fleet.json; sourceTree = "<group>"; };
+		E4B57E0B8CA11C066AE5BE65 /* Geometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geometry.swift; sourceTree = "<group>"; };
+		E5A0DC9BF508F2380B255BAD /* Welcome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Welcome.swift; sourceTree = "<group>"; };
+		F1A4A04C91133E6BB81C6CEE /* LocationFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationFeed.swift; sourceTree = "<group>"; };
+		FAE4C483EA81BC792D7ED7AF /* nl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = nl; path = nl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		"TEMP_3E086FD2-6466-4110-B5B6-2FABB0CC8491" /* Maps.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Maps.xcconfig; sourceTree = "<group>"; };
+		"TEMP_974DDA09-1290-4DE8-984D-1271BAAFF9AC" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		B10AE4DBC5F251FE70E1A479 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DFDF74B026D76D08C54E5AD4 /* GoogleMaps in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		152710083A856D6C12A9FCDC /* Generated */ = {
+			isa = PBXGroup;
+			children = (
+				93EC82904506830F5C3C3F74 /* cities.json */,
+				C3495FAFF9255513978081EB /* directions.json */,
+				BB7DEAE1BD52AB4809676D35 /* fleet.bin */,
+				E339749CE9AD06AA142EC628 /* fleet.json */,
+				5A17BF57FDE7048412502D02 /* maps.json */,
+				95DEF7188AA1EDDEF04F86E4 /* phrases.json */,
+				A10D9ED96FFC773D9CD3EB91 /* Resources.xcassets */,
+				A61554BB87ABB77F38CBC218 /* tunnel.json */,
+			);
+			path = Generated;
+			sourceTree = "<group>";
+		};
+		3756C097235A891E2BB3FC6B /* Haltigo */ = {
+			isa = PBXGroup;
+			children = (
+				153DFA3316AA64638A7D06D3 /* Dashboard.swift */,
+				7425C66DB1F261C3213F776A /* Fleet.swift */,
+				E4B57E0B8CA11C066AE5BE65 /* Geometry.swift */,
+				A531C1644E25685B61E0886E /* HaltigoApp.swift */,
+				751737A6CA142571910D7929 /* HaltigoMap.swift */,
+				2A888D8BBBD1AEA0244DCC81 /* Info.plist */,
+				D79B32EB7EA3C2A0D4E4B63B /* Itineraries.swift */,
+				DD541C7454F4C6E85C3C1CAF /* LiveGuide.swift */,
+				F1A4A04C91133E6BB81C6CEE /* LocationFeed.swift */,
+				9CBF504223D61487AD4C9699 /* Navigation.swift */,
+				C22FE63E824B8F6BC694055B /* Network.swift */,
+				CD6C4EE757F6DA523E7D6CAC /* Panel.swift */,
+				8500C2FE6ED3BDE160D074BA /* Planner.swift */,
+				1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */,
+				2FEC2701ADDF574D5EB519F0 /* RideProgress.swift */,
+				248DF39DB19E4E702FDE7099 /* Transit.swift */,
+				A97C6334E6686EE069B89977 /* WalkingLinks.swift */,
+				E5A0DC9BF508F2380B255BAD /* Welcome.swift */,
+				0E5E9FAE2F4A5F961198AE73 /* InfoPlist.strings */,
+			);
+			path = Haltigo;
+			sourceTree = "<group>";
+		};
+		4B7FF9F96D4518454D169D18 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C31E7A8404454693B00AF099 /* Haltigo.app */,
+				8FFAE03BBAB490B215581817 /* HaltigoTests.xctest */,
+				C600B6D2B92A7527E3E86934 /* HaltigoUITests.xctest */,
+				C5BE4DF4C81D4FFC65BFDA7F /* JourneyLive.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		534AB3A0EA8061AE6146B1EA /* HaltigoTests */ = {
+			isa = PBXGroup;
+			children = (
+				1794772B59AD5F5155A414BD /* HaltigoTests.swift */,
+			);
+			path = HaltigoTests;
+			sourceTree = "<group>";
+		};
+		5383F696D648B1CE00AB3FC1 /* HaltigoUITests */ = {
+			isa = PBXGroup;
+			children = (
+				64BBC3EBBC48683A228E5AA6 /* PassengerTests.swift */,
+			);
+			path = HaltigoUITests;
+			sourceTree = "<group>";
+		};
+		8F0F11CBEF19EEC0899A45F2 /* JourneyLive */ = {
+			isa = PBXGroup;
+			children = (
+				2E7BBFA97DAF061D9E187521 /* Info.plist */,
+				065C1A619A796AF10D69FA20 /* JourneyLive.swift */,
+			);
+			path = JourneyLive;
+			sourceTree = "<group>";
+		};
+		A9DC27229C6F2B7C85B7E718 = {
+			isa = PBXGroup;
+			children = (
+				B7D90C1CBF0C5B51B57EEF6B /* Common */,
+				152710083A856D6C12A9FCDC /* Generated */,
+				3756C097235A891E2BB3FC6B /* Haltigo */,
+				534AB3A0EA8061AE6146B1EA /* HaltigoTests */,
+				5383F696D648B1CE00AB3FC1 /* HaltigoUITests */,
+				8F0F11CBEF19EEC0899A45F2 /* JourneyLive */,
+				4B7FF9F96D4518454D169D18 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B7D90C1CBF0C5B51B57EEF6B /* Common */ = {
+			isa = PBXGroup;
+			children = (
+				33DC2A82FAEC909D52ED947E /* LiveAttributes.swift */,
+			);
+			path = Common;
+			sourceTree = "<group>";
+		};
+		"TEMP_6F50290B-8AC0-48A9-BB92-FA5BC4FAE121" /* ios */ = {
+			isa = PBXGroup;
+			children = (
+				"TEMP_974DDA09-1290-4DE8-984D-1271BAAFF9AC" /* Signing.xcconfig */,
+				"TEMP_3E086FD2-6466-4110-B5B6-2FABB0CC8491" /* Maps.xcconfig */,
+			);
+			path = ios;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		08E0AA5B152B69973A4F5A66 /* HaltigoTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2B29B3F250DB475A40A64BA9 /* Build configuration list for PBXNativeTarget "HaltigoTests" */;
+			buildPhases = (
+				2075881CBA7FE0989596296C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				80E0A67C78DAB3EC52D1748C /* PBXTargetDependency */,
+			);
+			name = HaltigoTests;
+			packageProductDependencies = (
+			);
+			productName = HaltigoTests;
+			productReference = 8FFAE03BBAB490B215581817 /* HaltigoTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		DE37B23BD03D7DAA57FF7D19 /* Haltigo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BE735B1E3011A2A4557E7519 /* Build configuration list for PBXNativeTarget "Haltigo" */;
+			buildPhases = (
+				29D3A0EEA139D10E0E8C9144 /* Sources */,
+				1CE387A8B8BB133B8954A330 /* Resources */,
+				B10AE4DBC5F251FE70E1A479 /* Frameworks */,
+				30E505212CFE8BDD87F0F2E2 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5F4EF5B60B3641D95B6C7F0A /* PBXTargetDependency */,
+			);
+			name = Haltigo;
+			packageProductDependencies = (
+				2223F01F58D2149B0BE1F5A9 /* GoogleMaps */,
+			);
+			productName = Haltigo;
+			productReference = C31E7A8404454693B00AF099 /* Haltigo.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EDF5694716D881DB9195342B /* JourneyLive */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8CDC54456DF050973AE5793D /* Build configuration list for PBXNativeTarget "JourneyLive" */;
+			buildPhases = (
+				DE283A1D18A663F4F3ADAAB8 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = JourneyLive;
+			packageProductDependencies = (
+			);
+			productName = JourneyLive;
+			productReference = C5BE4DF4C81D4FFC65BFDA7F /* JourneyLive.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		F90CC42433C876881FD0E38F /* HaltigoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5CA336A78A62850AEB14EF69 /* Build configuration list for PBXNativeTarget "HaltigoUITests" */;
+			buildPhases = (
+				E2575A6D06CB7AAC5A66F458 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				368E12656A0937F36546E68C /* PBXTargetDependency */,
+			);
+			name = HaltigoUITests;
+			packageProductDependencies = (
+			);
+			productName = HaltigoUITests;
+			productReference = C600B6D2B92A7527E3E86934 /* HaltigoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		87AC0CED35B48E89BA260D6E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					08E0AA5B152B69973A4F5A66 = {
+						ProvisioningStyle = Automatic;
+					};
+					DE37B23BD03D7DAA57FF7D19 = {
+						ProvisioningStyle = Automatic;
+					};
+					EDF5694716D881DB9195342B = {
+						ProvisioningStyle = Automatic;
+					};
+					F90CC42433C876881FD0E38F = {
+						ProvisioningStyle = Automatic;
+						TestTargetID = DE37B23BD03D7DAA57FF7D19;
+					};
+				};
+			};
+			buildConfigurationList = E232232DFA8BE6FF57531F74 /* Build configuration list for PBXProject "Haltigo" */;
+			developmentRegion = fr;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				de,
+				fr,
+				nl,
+			);
+			mainGroup = A9DC27229C6F2B7C85B7E718;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				FAC3A67258094E38EB66F2BE /* XCRemoteSwiftPackageReference "ios-maps-sdk" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4B7FF9F96D4518454D169D18 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				DE37B23BD03D7DAA57FF7D19 /* Haltigo */,
+				EDF5694716D881DB9195342B /* JourneyLive */,
+				08E0AA5B152B69973A4F5A66 /* HaltigoTests */,
+				F90CC42433C876881FD0E38F /* HaltigoUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1CE387A8B8BB133B8954A330 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C13C58B0CEE723AC287C569F /* InfoPlist.strings in Resources */,
+				30DF58F175CAFCC9922F3FD8 /* PrivacyInfo.xcprivacy in Resources */,
+				1828BA7EBB8DA4616B880C84 /* Resources.xcassets in Resources */,
+				D75E5F22184A4C42561AE384 /* cities.json in Resources */,
+				A7E3CCFFDEDDF669F84302CC /* directions.json in Resources */,
+				9158C23E129A4244EA3B51AA /* fleet.bin in Resources */,
+				214AC0896AE4C63D8ECD5803 /* fleet.json in Resources */,
+				9E646ABBFD8167576D3AF8B4 /* maps.json in Resources */,
+				8656529175DCB852CFC2E9FB /* phrases.json in Resources */,
+				7C33B674ADB0E6B6ED053AF9 /* tunnel.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2075881CBA7FE0989596296C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1A3F8CAED2D808C842572715 /* HaltigoTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		29D3A0EEA139D10E0E8C9144 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F7A2C2842AEF8973B93DF750 /* Dashboard.swift in Sources */,
+				4E1694AF9FC787C3D169BEB5 /* Fleet.swift in Sources */,
+				9255BD3F18A341895F4BA82C /* Geometry.swift in Sources */,
+				DF6CAB9D25BE987606D6845E /* HaltigoApp.swift in Sources */,
+				9E13337E54B1C89DA17B03C4 /* HaltigoMap.swift in Sources */,
+				513744F2DB3A6672F5AB8B49 /* Itineraries.swift in Sources */,
+				9B75C7B5935D03530F5DB434 /* LiveAttributes.swift in Sources */,
+				3C25B92EBA7FC004D50E5798 /* LiveGuide.swift in Sources */,
+				6FAD893996563737C866BACB /* LocationFeed.swift in Sources */,
+				0E9A5393CDD238EB6F1A2DA1 /* Navigation.swift in Sources */,
+				E830C40E92B5ED59B5C7F48D /* Network.swift in Sources */,
+				12BDD7FAC68551A02645B020 /* Panel.swift in Sources */,
+				0044DE53F2608A52F2973BB5 /* Planner.swift in Sources */,
+				E4E376043AD75B6C20BED8EC /* RideProgress.swift in Sources */,
+				FCC2A30143A9CDC4385E5EFA /* Transit.swift in Sources */,
+				095AEAF6B82C551195886691 /* WalkingLinks.swift in Sources */,
+				98858C56DA3FC7F2B7D0F863 /* Welcome.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DE283A1D18A663F4F3ADAAB8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CE1DB027CC1B64A20A23B589 /* JourneyLive.swift in Sources */,
+				90A42A6792424D04E169C073 /* LiveAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E2575A6D06CB7AAC5A66F458 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				69EAB79BBD4BD81D8A8C6362 /* PassengerTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		368E12656A0937F36546E68C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DE37B23BD03D7DAA57FF7D19 /* Haltigo */;
+			targetProxy = 56AC5118E7A1816FBC0E74E7 /* PBXContainerItemProxy */;
+		};
+		5F4EF5B60B3641D95B6C7F0A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EDF5694716D881DB9195342B /* JourneyLive */;
+			targetProxy = 2C32B10C71A8E5F157909470 /* PBXContainerItemProxy */;
+		};
+		80E0A67C78DAB3EC52D1748C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DE37B23BD03D7DAA57FF7D19 /* Haltigo */;
+			targetProxy = 13C858187F14F9E4F845E27C /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		0E5E9FAE2F4A5F961198AE73 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				0782A04C6BB80278D79D547A /* de */,
+				AFA5A5C9F59912293FAEC1B4 /* fr */,
+				FAE4C483EA81BC792D7ED7AF /* nl */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		085452F015583EFD3CB500AC /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = "TEMP_974DDA09-1290-4DE8-984D-1271BAAFF9AC" /* Signing.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		0ADC6E9111829F3C220178F0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = JourneyLive/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.haltigo.maps.JourneyLive;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		39D41DBC718FAA1A1D1C9AC5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = JourneyLive/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.haltigo.maps.JourneyLive;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		3E67E07C06163B0051DB024C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.haltigo.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Haltigo;
+			};
+			name = Debug;
+		};
+		428550AAFAA8B5FDA03FE1C8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = "TEMP_3E086FD2-6466-4110-B5B6-2FABB0CC8491" /* Maps.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Haltigo/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = "$(inherited) -ObjC";
+				PRODUCT_BUNDLE_IDENTIFIER = app.haltigo.maps;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		4FE7F60AD37D5638FB988051 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.haltigo.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Haltigo.app/Haltigo";
+			};
+			name = Release;
+		};
+		8FCB201AD71254DE4FA12232 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = "TEMP_974DDA09-1290-4DE8-984D-1271BAAFF9AC" /* Signing.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B396FF5746E4159529E04EAA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = "TEMP_3E086FD2-6466-4110-B5B6-2FABB0CC8491" /* Maps.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Haltigo/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = "$(inherited) -ObjC";
+				PRODUCT_BUNDLE_IDENTIFIER = app.haltigo.maps;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B439CF2A712F54FB7EDB0519 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.haltigo.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Haltigo;
+			};
+			name = Release;
+		};
+		FFD2860D6FE746EAC81EE8BF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.haltigo.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Haltigo.app/Haltigo";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2B29B3F250DB475A40A64BA9 /* Build configuration list for PBXNativeTarget "HaltigoTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FFD2860D6FE746EAC81EE8BF /* Debug */,
+				4FE7F60AD37D5638FB988051 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5CA336A78A62850AEB14EF69 /* Build configuration list for PBXNativeTarget "HaltigoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3E67E07C06163B0051DB024C /* Debug */,
+				B439CF2A712F54FB7EDB0519 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8CDC54456DF050973AE5793D /* Build configuration list for PBXNativeTarget "JourneyLive" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				39D41DBC718FAA1A1D1C9AC5 /* Debug */,
+				0ADC6E9111829F3C220178F0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BE735B1E3011A2A4557E7519 /* Build configuration list for PBXNativeTarget "Haltigo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B396FF5746E4159529E04EAA /* Debug */,
+				428550AAFAA8B5FDA03FE1C8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E232232DFA8BE6FF57531F74 /* Build configuration list for PBXProject "Haltigo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8FCB201AD71254DE4FA12232 /* Debug */,
+				085452F015583EFD3CB500AC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		FAC3A67258094E38EB66F2BE /* XCRemoteSwiftPackageReference "ios-maps-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googlemaps/ios-maps-sdk.git";
+			requirement = {
+				kind = exactVersion;
+				version = 11.4.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		2223F01F58D2149B0BE1F5A9 /* GoogleMaps */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FAC3A67258094E38EB66F2BE /* XCRemoteSwiftPackageReference "ios-maps-sdk" */;
+			productName = GoogleMaps;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 87AC0CED35B48E89BA260D6E /* Project object */;
+}

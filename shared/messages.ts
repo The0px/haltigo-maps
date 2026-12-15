@@ -309,6 +309,45 @@ export const messages = {
   Prévu: ['Gepland', 'Planmäßig'],
   'Retard de {0} min': ['{0} min vertraging', '{0} Min. Verspätung'],
   'En avance de {0} min': ['{0} min vroeger', '{0} Min. früher'],
+  'Départ prévu': ['Verwacht vertrek', 'Voraussichtliche Abfahrt'],
+  'Arrivée prévue': ['Verwachte aankomst', 'Voraussichtliche Ankunft'],
+  'Départ à confirmer': ['Vertrek nog niet bevestigd', 'Abfahrt noch unbestätigt'],
+  Gare: ['Station', 'Bahnhof'],
+  'Heure estimée': ['Geschatte tijd', 'Geschätzte Zeit'],
+  'La marche risque de te faire manquer la correspondance. Choisis un autre trajet.': [
+    'Je mist mogelijk je aansluiting door de wandeltijd. Kies een andere route.',
+    'Der Fußweg könnte zu lange für den Anschluss dauern. Wähle eine andere Verbindung.',
+  ],
+  'Chemin piéton indisponible. Touche l’étape à pied pour réessayer.': [
+    'Wandelroute niet beschikbaar. Tik op het wandeltraject om het opnieuw te proberen.',
+    'Fußweg nicht verfügbar. Tippe auf den Fußweg, um es erneut zu versuchen.',
+  ],
+  'Estimation partagée': ['Gedeelde schatting', 'Gemeinsame Schätzung'],
+  'Suivi partagé': ['Gedeelde ritopvolging', 'Gemeinsame Fahrtverfolgung'],
+  'Partager pour ce trajet': ['Delen voor deze rit', 'Für diese Fahrt teilen'],
+  'Arrêter le partage': ['Delen stoppen', 'Teilen beenden'],
+  '1 voyageur à proximité': ['1 reiziger in de buurt', '1 Fahrgast in der Nähe'],
+  '{0} voyageurs à proximité': ['{0} reizigers in de buurt', '{0} Fahrgäste in der Nähe'],
+  'Seuls les voyageurs qui participent avec Haltigo sont comptés.': [
+    'Alleen reizigers die meedoen met Haltigo worden geteld.',
+    'Nur teilnehmende Haltigo-Fahrgäste werden gezählt.',
+  ],
+  'Ta progression entre les arrêts aide les voyageurs du même véhicule. Haltigo la partage par Internet et Bluetooth, sans nom ni coordonnées GPS. Le partage s’arrête à la descente.':
+    [
+      'Je voortgang tussen haltes helpt reizigers in hetzelfde voertuig. Haltigo deelt die via internet en Bluetooth, zonder naam of gps-coördinaten. Het delen stopt als je uitstapt.',
+      'Dein Fortschritt zwischen den Haltestellen hilft anderen im selben Fahrzeug. Haltigo teilt ihn über Internet und Bluetooth, ohne Namen oder GPS-Koordinaten. Beim Aussteigen endet das Teilen.',
+    ],
+  'Relais Bluetooth actif': ['Bluetooth-doorgifte actief', 'Bluetooth-Weitergabe aktiv'],
+  'Partage par Internet uniquement': ['Alleen delen via internet', 'Nur über das Internet teilen'],
+  'Connexion nécessaire pour démarrer le relais.': [
+    'Maak verbinding om de doorgifte te starten.',
+    'Zum Starten der Weitergabe ist eine Internetverbindung erforderlich.',
+  ],
+  'Partage en pause': ['Delen gepauzeerd', 'Teilen pausiert'],
+  'Se reconnecte dès que possible.': [
+    'Maakt zo snel mogelijk opnieuw verbinding.',
+    'Die Verbindung wird so bald wie möglich wiederhergestellt.',
+  ],
   'Voie {0}': ['Spoor {0}', 'Gleis {0}'],
   'Quai {0}': ['Perron {0}', 'Steig {0}'],
   'Nouvelle voie': ['Spoorwijziging', 'Gleisänderung'],
@@ -515,10 +554,10 @@ export const messages = {
     'Diese Uhrzeit gibt es an diesem Tag in Brüssel nicht.',
   ],
   'Améliorer la carte': ['Kaart verbeteren', 'Karte verbessern'],
-  'Quand Mapbox Standard est disponible, la carte et la marche partagent sa vue 3D. Le plan local et la cabine utilisent les bâtiments de Haltigo Maps. Le tracé des voies, les tunnels, les viaducs et les contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les horaires en aperçu.':
+  'Quand Google Maps est disponible, la carte et la marche partagent sa vue 3D. Le plan local et la cabine utilisent les bâtiments de Haltigo Maps. Le tracé des voies, les tunnels, les viaducs et les contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les horaires en aperçu.':
     [
-      'Als Mapbox Standard beschikbaar is, delen de kaart en de wandelroute dezelfde 3D-weergave. De lokale kaart en de stuurpost gebruiken de gebouwen van Haltigo Maps. De sporen, tunnels, viaducten en gebouwcontouren komen van OpenStreetMap. De perrons, de stuurpost, de gevelkleuren en de monumenten zijn nagebouwd. De tram volgt de beschikbare positie of, in het voorbeeld, de dienstregeling.',
-      'Wenn Mapbox Standard verfügbar ist, nutzen Karte und Fußweg dieselbe 3D-Ansicht. Die lokale Karte und der Führerstand verwenden die Gebäude von Haltigo Maps. Gleisverläufe, Tunnel, Viadukte und Gebäudeumrisse stammen aus OpenStreetMap. Bahnsteige, Führerstand, Fassadenfarben und Denkmäler sind nachgebildet. Die Tram folgt der verfügbaren Position, in der Vorschau dem Fahrplan.',
+      'Als Google Maps beschikbaar is, delen de kaart en de wandelroute dezelfde 3D-weergave. De lokale kaart en de stuurpost gebruiken de gebouwen van Haltigo Maps. De sporen, tunnels, viaducten en gebouwcontouren komen van OpenStreetMap. De perrons, de stuurpost, de gevelkleuren en de monumenten zijn nagebouwd. De tram volgt de beschikbare positie of, in het voorbeeld, de dienstregeling.',
+      'Wenn Google Maps verfügbar ist, nutzen Karte und Fußweg dieselbe 3D-Ansicht. Die lokale Karte und der Führerstand verwenden die Gebäude von Haltigo Maps. Gleisverläufe, Tunnel, Viadukte und Gebäudeumrisse stammen aus OpenStreetMap. Bahnsteige, Führerstand, Fassadenfarben und Denkmäler sind nachgebildet. Die Tram folgt der verfügbaren Position, in der Vorschau dem Fahrplan.',
     ],
   'Haltigo Maps estime les hauteurs et les pentes des toits à partir des données du Service public de Wallonie. Les corniches et les pieds de façade du':
     [
@@ -895,12 +934,7 @@ export const messages = {
   'Calcul…': ['Berekenen…', 'Berechnung…'],
   'Plan d’accès': ['Toegangsplan', 'Zugangsplan'],
   'Plan d’accès au tram': ['Toegangsplan voor de tram', 'Zugang zur Tram'],
-  'Apple Plans': ['Apple Kaarten', 'Apple Karten'],
   'Adresse ou lieu en Belgique': ['Adres of plaats in België', 'Adresse oder Ort in Belgien'],
-  'Chercher une adresse ou un lieu avec Apple Plans': [
-    'Een adres of plaats zoeken met Apple Kaarten',
-    'Eine Adresse oder einen Ort mit Apple Karten suchen',
-  ],
   'Impossible de sélectionner cet arrêt. Réessaie.': [
     'Deze halte kon niet worden gekozen. Probeer het opnieuw.',
     'Diese Haltestelle konnte nicht ausgewählt werden. Versuche es erneut.',
@@ -908,10 +942,6 @@ export const messages = {
   'Écris au moins 3 caractères pour trouver un lieu, puis choisis un arrêt proche.': [
     'Typ minstens 3 tekens om een plaats te vinden en kies dan een halte in de buurt.',
     'Gib mindestens 3 Zeichen ein, um einen Ort zu finden. Wähle dann eine Haltestelle in der Nähe.',
-  ],
-  'Apple reçoit ta recherche. Seul l’arrêt choisi sert au trajet.': [
-    'Apple ontvangt je zoekopdracht. Alleen de gekozen halte wordt voor de route gebruikt.',
-    'Apple erhält deine Suchanfrage. Nur die gewählte Haltestelle wird für die Route verwendet.',
   ],
   'Choisis un arrêt proche': ['Kies een halte in de buurt', 'Wähle eine Haltestelle in der Nähe'],
   'Distances à vol d’oiseau': ['Afstand in vogelvlucht', 'Entfernung in Luftlinie'],
@@ -927,12 +957,7 @@ export const messages = {
     'Geen halte binnen 3 km voor deze vervoerskeuze.',
     'Im Umkreis von 3 km gibt es keine Haltestelle für diese Verkehrsmittel.',
   ],
-  'Accès à la station sur Apple Plans': [
-    'Toegang tot de halte in Apple Kaarten',
-    'Zugang zur Haltestelle in Apple Karten',
-  ],
   'Accès à': ['Toegang tot', 'Zugang zu'],
-  'sur Apple Plans': ['in Apple Kaarten', 'in Apple Karten'],
   'Accès ·': ['Toegang ·', 'Zugang ·'],
   'Marge avant le départ': ['Tijd om in te stappen', 'Zeit zum Einsteigen'],
   Aucune: ['Geen', 'Keine'],
@@ -1388,11 +1413,19 @@ export const messages = {
       'Wenn dein Browser es zulässt, speichert die Website nach dem ersten vollständigen Aufruf die Oberfläche, die lokale Karte und die veröffentlichten Fahrpläne auf diesem Gerät. Du kannst Haltestellen ansehen und Fahrten zwischen ihnen berechnen. Prüfe vor dem Start unter Einstellungen → Karte, ob die Fußwege bereit sind. Für Live-Daten, Störungen und die Hausnummernsuche brauchst du Internet.',
     ],
   'Vie privée': ['Privacy', 'Datenschutz'],
-  'Les premières suggestions proviennent d’un index local. À partir de trois caractères, une pause dans la saisie peut envoyer le texte à Mapbox ou aux services ICAR (SPW) et Photon. Quand le fond Mapbox est actif, Mapbox reçoit les zones affichées et les extrémités des chemins à pied à calculer. Tu peux le couper dans Paramètres → Carte.':
+  'À partir de trois caractères, une pause peut envoyer ta recherche aux services ICAR (SPW) et Photon. Si la carte Google Maps est active, Google reçoit aussi ton adresse IP, les zones affichées, tes recherches et les points de départ et d’arrivée des marches à calculer. Tu peux couper Google Maps dans Paramètres → Carte.':
     [
-      'De eerste suggesties komen uit een lokale index. Vanaf drie tekens kan je zoektekst bij een typauze naar Mapbox of naar ICAR (SPW) en Photon worden gestuurd. Als de Mapbox-kaart actief is, ontvangt Mapbox de getoonde gebieden en de begin- en eindpunten van de wandelroutes. Je kunt dit uitschakelen onder Instellingen → Kaart.',
-      'Die ersten Vorschläge stammen aus einem lokalen Verzeichnis. Ab drei Zeichen kann der Text bei einer Eingabepause an Mapbox oder an ICAR (SPW) und Photon gesendet werden. Bei aktiver Mapbox-Karte erhält Mapbox die angezeigten Gebiete sowie Start- und Endpunkte der zu berechnenden Fußwege. Du kannst Mapbox unter Einstellungen → Karte ausschalten.',
+      'Vanaf drie tekens kan je zoekopdracht bij een pauze naar ICAR (SPW) en Photon worden gestuurd. Als Google Maps actief is, ontvangt Google ook je IP-adres, de getoonde gebieden, je zoekopdrachten en de begin- en eindpunten van te berekenen wandelroutes. Je kunt Google Maps uitschakelen via Instellingen → Kaart.',
+      'Ab drei Zeichen kann dein Suchtext bei einer Eingabepause an ICAR (SPW) und Photon gesendet werden. Wenn Google Maps aktiv ist, erhält Google auch deine IP-Adresse, die angezeigten Gebiete, deine Suchanfragen sowie Start und Ziel der zu berechnenden Fußwege. Du kannst Google Maps unter Einstellungen → Karte ausschalten.',
     ],
+  'Conditions de Google Maps': ['Voorwaarden van Google Maps', 'Nutzungsbedingungen von Google Maps'],
+  'Confidentialité de Google': ['Privacybeleid van Google', 'Datenschutzerklärung von Google'],
+  'Lieu choisi': ['Gekozen plaats', 'Ausgewählter Ort'],
+  'Marche Google Maps en bêta. Certains trottoirs ou chemins piétons peuvent manquer.': [
+    'Wandelroutes van Google Maps zijn in bèta. Sommige stoepen of voetpaden kunnen ontbreken.',
+    'Fußwege von Google Maps sind in der Betaphase. Einige Gehwege oder Fußpfade können fehlen.',
+  ],
+  'Carte indisponible': ['Kaart niet beschikbaar', 'Karte nicht verfügbar'],
   'Haltigo Maps dispose aussi de son propre réseau piéton autour de Charleroi. S’il ne couvre pas le chemin demandé, les coordonnées nécessaires sont envoyées au':
     [
       'Haltigo Maps heeft een eigen wandelnetwerk rond Charleroi. Ligt de route erbuiten, dan gaan de nodige coördinaten naar de',
@@ -1403,11 +1436,6 @@ export const messages = {
     [
       '. De alternatieve kaart gebruikt OpenFreeMap. De site bewaart geen zoekopdrachten, reizen, gps-posities, tokens of livegegevens in de cache.',
       '. Die alternative Karte nutzt OpenFreeMap. Suchanfragen, Fahrten, GPS-Positionen, Tokens und Live-Antworten werden nicht im Website-Cache gespeichert.',
-    ],
-  'Apple Plans se charge à ta demande. Apple reçoit la zone affichée, les recherches faites dans sa fenêtre et les accès publics consultés. Haltigo reçoit une zone approximative pour trouver les arrêts. Seul l’arrêt choisi sert au trajet. Ton GPS et ton itinéraire ne sont pas envoyés à Apple.':
-    [
-      'Apple Kaarten wordt alleen op jouw verzoek geladen. Apple ontvangt het kaartgebied, zoekopdrachten in dat venster en de bekeken openbare ingangen. Haltigo ontvangt een ruime zone om haltes te vinden. Alleen de gekozen halte wordt voor de route gebruikt. Je gps-positie en route worden niet naar Apple gestuurd.',
-      'Apple Karten wird nur auf Wunsch geladen. Apple erhält den angezeigten Bereich, Suchanfragen in diesem Fenster und die angezeigten öffentlichen Eingänge. Haltigo erhält ein ungefähres Gebiet, um Haltestellen zu finden. Nur die gewählte Haltestelle wird für die Route verwendet. Deine GPS-Position und Route werden nicht an Apple gesendet.',
     ],
   'Le suivi GPS et l’analyse des mouvements se font sur ton appareil. Dans l’application Android, le guidage démarré peut continuer écran verrouillé. La boussole à pied fonctionne aussi en aperçu si tu l’actives. Le cap reste sur ton téléphone. Haltigo Maps ne conserve aucune trace GPS ni mesure des capteurs. En cas de perte de signal, la progression calculée sur les rails reste une estimation. Tes stations favorites et tes paramètres restent sur ton appareil.':
     [
@@ -1512,7 +1540,6 @@ export const messages = {
     'Teller niet beschikbaar. Lokale kaart actief.',
     'Zähler nicht verfügbar. Lokale Karte aktiviert.',
   ],
-  'MapKit JS indisponible': ['MapKit JS niet beschikbaar', 'MapKit JS nicht verfügbar'],
   Entrée: ['Ingang', 'Eingang'],
   'Prochains passages': ['Volgende doorkomsten', 'Nächste Fahrten'],
   'Aucun départ annoncé.': ['Geen vertrek aangekondigd.', 'Keine Abfahrt angekündigt.'],
@@ -1533,7 +1560,6 @@ export const messages = {
   'Accès au tram': ['Toegang tot de tram', 'Zugang zur Tram'],
   'Retour à Haltigo Maps': ['Terug naar Haltigo Maps', 'Zurück zu Haltigo Maps'],
   'Ouverture du plan d’accès…': ['Toegangsplan openen…', 'Zugangsplan wird geöffnet…'],
-  'Apple Plans est indisponible': ['Apple Kaarten niet beschikbaar', 'Apple Karten nicht verfügbar'],
   'Tu peux consulter les horaires ci-dessous.': [
     'Je kunt de dienstregeling hieronder bekijken.',
     'Du kannst den Fahrplan unten ansehen.',
@@ -1678,11 +1704,14 @@ export const messages = {
   Chemin: ['Route', 'Weg'],
   'Vue libre': ['Vrije weergave', 'Freie Ansicht'],
   Boussole: ['Kompas', 'Kompass'],
-  'Plan du parcours à pied avec Mapbox': ['Wandelkaart met Mapbox', 'Karte des Fußwegs mit Mapbox'],
-  'Marche en 3D avec Mapbox. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour recentrer.':
+  'Plan du parcours à pied avec Google Maps': [
+    'Wandelkaart met Google Maps',
+    'Karte des Fußwegs mit Google Maps',
+  ],
+  'Marche en 3D avec Google Maps. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour recentrer.':
     [
-      'Wandel in 3D met Mapbox. Sleep of gebruik de pijltjestoetsen om rond te kijken. Druk op Enter om te centreren.',
-      'Fußweg in 3D mit Mapbox. Ziehe oder nutze die Pfeiltasten zum Umschauen. Mit der Eingabetaste zentrieren.',
+      'Wandel in 3D met Google Maps. Sleep of gebruik de pijltjestoetsen om rond te kijken. Druk op Enter om te centreren.',
+      'Fußweg in 3D mit Google Maps. Ziehe oder nutze die Pfeiltasten zum Umschauen. Mit der Eingabetaste zentrieren.',
     ],
   'Vue à hauteur des yeux. Fais glisser ou utilise les flèches pour regarder autour de toi. Entrée pour recentrer.':
     [
@@ -1750,14 +1779,6 @@ export const messages = {
   'Fin du chemin cartographié. Vérifie l’accès sur place.': [
     'Einde van het pad op de kaart. Controleer de toegang ter plaatse.',
     'Ende des erfassten Weges. Prüfe den Zugang vor Ort.',
-  ],
-  'Apple Plans est momentanément indisponible.': [
-    'Apple Kaarten is tijdelijk niet beschikbaar.',
-    'Apple Karten ist vorübergehend nicht verfügbar.',
-  ],
-  'Trop de consultations de Plans. Réessaie dans un instant.': [
-    'Apple Kaarten is te vaak opgevraagd. Probeer het zo opnieuw.',
-    'Zu viele Kartenabfragen. Versuche es gleich noch einmal.',
   ],
   'Sélectionne un arrêt du tram.': ['Kies een tramhalte.', 'Wähle eine Tramhaltestelle.'],
   'Accès à la station inconnu.': ['Toegang tot de halte onbekend.', 'Zugang zur Haltestelle unbekannt.'],

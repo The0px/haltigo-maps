@@ -1,4 +1,19 @@
 @import './fonts.css';
+.walking-notice {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #3e4859;
+  background: #fff;
+  margin: 4px 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+}
+.walking-bottom .walking-notice {
+  pointer-events: auto;
+  max-height: 68px;
+  overflow: auto;
+  box-shadow: 0 1px 5px #22344a12;
+}
 :root {
   font-family:
     Inter,

@@ -3,22 +3,6 @@ const surface = 'https://geoportail.wallonie.be/catalogue/5a4c28fe-d30c-493e-861
 const relief =
   'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM'
 
-export function MapCredits() {
-  return (
-    <>
-      <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noreferrer">
-        © Mapbox
-      </a>
-      {' · '}
-      <OsmCredits />
-      {' · '}
-      <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noreferrer">
-        {tr('Améliorer la carte')}
-      </a>
-    </>
-  )
-}
-
 export function CityCredits({ cab = false }: { cab?: boolean }) {
   return (
     <>
@@ -44,7 +28,7 @@ export function CitySources() {
     <>
       <p>
         {tr(
-          'Quand Mapbox Standard est disponible, la carte et la marche partagent sa vue 3D. Le plan local et la cabine utilisent les bâtiments de Haltigo Maps. Le tracé des voies, les tunnels, les viaducs et les contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les horaires en aperçu.',
+          'Quand Google Maps est disponible, la carte et la marche partagent sa vue 3D. Le plan local et la cabine utilisent les bâtiments de Haltigo Maps. Le tracé des voies, les tunnels, les viaducs et les contours des bâtiments viennent d’OpenStreetMap. Les quais, la cabine, les couleurs des façades et les monuments sont des reconstitutions. Le mouvement suit la position disponible ou les horaires en aperçu.',
         )}
       </p>
       <p>

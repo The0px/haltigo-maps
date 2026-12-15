@@ -1,0 +1,115 @@
+name: Haltigo
+options:
+  bundleIdPrefix: app.haltigo
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: '26.0'
+  developmentLanguage: fr
+packages:
+  GoogleMaps:
+    url: https://github.com/googlemaps/ios-maps-sdk.git
+    exactVersion: 11.4.0
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_STRICT_CONCURRENCY: complete
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 1.0.0
+    TARGETED_DEVICE_FAMILY: '1,2'
+    SUPPORTS_MACCATALYST: NO
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Haltigo:
+    type: application
+    platform: iOS
+    sources:
+      - path: Haltigo
+      - path: Common
+      - path: Generated
+        buildPhase: resources
+    configFiles:
+      Debug: Maps.xcconfig
+      Release: Maps.xcconfig
+    dependencies:
+      - package: GoogleMaps
+        product: GoogleMaps
+      - target: JourneyLive
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.haltigo.maps
+        OTHER_LDFLAGS: $(inherited) -ObjC
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Haltigo/Info.plist
+      properties:
+        CFBundleDisplayName: Haltigo Maps
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [fr, nl, de]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocationWhenInUseUsageDescription: Ta position sert à afficher les arrêts proches et à te guider pendant le trajet choisi.
+        NSMotionUsageDescription: Les pas du téléphone aident à reconnaître la marche pendant le trajet.
+        UIBackgroundModes: [location]
+        NSSupportsLiveActivities: true
+        GMSApiKey: $(GOOGLE_MAPS_IOS_KEY)
+  JourneyLive:
+    type: app-extension
+    platform: iOS
+    sources: [JourneyLive, Common]
+    info:
+      path: JourneyLive/Info.plist
+      properties:
+        CFBundleDisplayName: Haltigo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.haltigo.maps.JourneyLive
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+  HaltigoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [HaltigoTests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.haltigo.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: Haltigo
+  HaltigoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [HaltigoUITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.haltigo.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Haltigo
+    dependencies:
+      - target: Haltigo
+schemes:
+  Haltigo:
+    build:
+      targets:
+        Haltigo: all
+    test:
+      targets: [HaltigoTests, HaltigoUITests]

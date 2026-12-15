@@ -75,7 +75,7 @@ export function legTimes<T extends TimedStop>(
 }
 
 // Accelerate from rest, cruise, and brake to a complete stop at the platform.
-function fraction(leave: number, reach: number, at: number) {
+export function legFraction(leave: number, reach: number, at: number) {
   const duration = reach - leave
   const ramp = Math.min(7, duration / 4)
   const elapsed = at - leave
@@ -106,7 +106,7 @@ export function passageWindow<T extends TimedStop>(calls: readonly T[], now: num
           prior,
           index,
           next: index,
-          t: fraction(leave, reach, now),
+          t: legFraction(leave, reach, now),
           done: false,
           waiting,
         }

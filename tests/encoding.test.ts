@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { gunzipSync } from 'node:zlib'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { acceptsGzip, BundleCache, compressedJson, riderLive } from '../server/encoding'
 import { feeds, morning } from './network'
@@ -61,6 +63,23 @@ describe('Transferts HTTP', () => {
     expect(
       (await bundle.serve(request(), image.name!, image, base)).headers.has('Content-Encoding'),
     ).toBeFalse()
+  })
+  test('le plan et la page compressée changent ensemble après une compilation', async () => {
+    const dir = await mkdtemp(resolve(tmpdir(), 'haltigo-rebuild-'))
+    try {
+      const path = resolve(dir, 'index.html')
+      const bundle = new BundleCache()
+      for (const version of ['old', 'new-build']) {
+        const html = '<html>' + version.repeat(300) + '</html>'
+        await Bun.write(path, html)
+        const packed = await bundle.serve(request(), path, Bun.file(path), base)
+        const plain = await bundle.serve(request('identity'), path, Bun.file(path), base)
+        expect(gunzipSync(await packed.bytes()).toString()).toEqual(html)
+        expect(await plain.text()).toEqual(html)
+      }
+    } finally {
+      await rm(dir, { recursive: true })
+    }
   })
   test('un jeu déjà comprimé ne subit jamais de deuxième compression', async () => {
     const bundle = new BundleCache()

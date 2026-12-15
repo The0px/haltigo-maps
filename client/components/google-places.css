@@ -1,0 +1,16 @@
+.google-places {
+  border: none;
+  width: 100%;
+  display: block;
+  min-width: 0;
+  flex: none;
+  background: white;
+  border-radius: 12px;
+}
+.google-places[aria-hidden='true'] {
+  position: absolute;
+  pointer-events: none;
+}
+.quick-picks.plans-actions:empty {
+  display: none;
+}

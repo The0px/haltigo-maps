@@ -193,7 +193,7 @@ function match(q: AddressQuery, entry: Entry, allowEdit: boolean) {
       relevance(text, weight, distance(place.coord, searchCenter)) +
       (entrance
         ? 0.14
-        : place.source === 'mapbox'
+        : place.source === 'google'
           ? 0.08
           : place.source === 'osm'
             ? 0.04

@@ -1,3 +1,4 @@
+import { WalkingNotice } from '../components/WalkingNotice'
 import { tr } from '../../shared/i18n'
 import { useMemo, useRef, useState } from 'react'
 import {
@@ -23,9 +24,9 @@ import {
 import type { Fix } from '../../shared/tracking'
 import { arrivalMinute, clock, duration, meters } from '../../shared/time'
 import type { WalkingPace } from '../../shared/types'
-import { CityCredits, MapCredits } from '../city/Credits'
+import { CityCredits } from '../city/Credits'
 import { useStandard } from '../map/standard'
-import { MapboxStreet } from './MapboxStreet'
+import { GoogleStreet } from './GoogleStreet'
 import type { ViewFailure } from '../city/viewport'
 import { Badge } from '../components/Common'
 import { AndroidJourney } from '../components/AndroidJourney'
@@ -98,7 +99,7 @@ export function WalkNavigation({
   const following = map && display !== 'overview' && !gapAtStart
   const sharedMap = useStandard()
   const [unavailable, fallback] = useState(false)
-  const standard = unavailable ? undefined : sharedMap
+  const standard = unavailable || walk.source !== 'google' ? undefined : sharedMap
   const streetProps = {
     course,
     motion: player.motion,
@@ -163,7 +164,7 @@ export function WalkNavigation({
       fullscreen
     >
       {standard ? (
-        <MapboxStreet
+        <GoogleStreet
           {...streetProps}
           {...endpoints}
           mode={!map ? 'street' : following ? 'follow' : 'overview'}
@@ -354,16 +355,15 @@ export function WalkNavigation({
               {message}
             </div>
           )}
+          {walk.source === 'google' && <WalkingNotice walk={walk} />}
           <div className="walk-attribution">
-            {standard ? (
-              <MapCredits />
-            ) : (
+            {standard ? null : (
               <>
                 {map
                   ? walk.source === 'local'
                     ? 'Haltigo Maps'
-                    : walk.source === 'mapbox'
-                      ? 'Mapbox'
+                    : walk.source === 'google'
+                      ? 'Google Maps'
                       : 'OSRM'
                   : partial
                     ? tr('Décor partiel')

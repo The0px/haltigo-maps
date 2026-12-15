@@ -1,0 +1,192 @@
+import Foundation
+
+extension Dashboard {
+    var canBoard: Bool {
+        guard let trip, trip.calls.indices.contains(tripStart), trip.calls.indices.contains(tripEnd), tripEnd > tripStart,
+            !trip.calls[tripStart].cancelled, !trip.calls[tripEnd].cancelled, trip.calls[tripStart].board,
+            trip.calls[tripEnd].alight, trip.display?.done != true, trip.validShape else { return false }
+        let first = trip.calls[tripStart], last = trip.calls[tripEnd]
+        return first.departure - 1800 <= now && now <= last.arrival + 900
+    }
+    func enableAlerts() {
+        Task { [weak self] in
+            guard let self else { return }
+            let allowed = await self.guide.requestAlerts()
+            self.notificationError = !allowed
+            self.preferences.alerts = allowed
+        }
+    }
+    private func needPosition(_ action: @escaping () -> Void) {
+        if gps.allowed { action() }
+        else if gps.denied { problem = "Localisation désactivée" }
+        else { pendingGuidance = action; gps.request() }
+    }
+    func boardRide() {
+        needPosition { [weak self] in
+            guard let self, self.page == .vehicle, self.canBoard, let trip = self.trip,
+                  let route = RideRoute(trip, from: self.tripStart, to: self.tripEnd) else { return }
+            self.ride = route
+            self.progress = nil
+            self.markedStop = self.tripStart - 1
+            self.guidanceSince = unixTime()
+            self.notice = nil
+            self.gps.guide(true)
+            self.show(.ride, .small)
+            self.navigate()
+            let point = route.course.point(self.progress?.offset ?? route.offsets[route.from])
+            self.move(.point(point, 17.4), following: .vehicle)
+        }
+    }
+    func startWalk() {
+        needPosition { [weak self] in
+            guard let self, self.page == .walking, let walk = self.walking else { return }
+            self.walkStarted = true
+            self.guidanceSince = unixTime()
+            self.compass = true
+            self.notice = nil
+            self.gps.guide(true)
+            self.gps.compass(true)
+            self.level = .small
+            self.move(.point(self.position ?? walk.course.point(0), 19), following: .pedestrian)
+            self.navigate()
+        }
+    }
+    func stopGuidance() {
+        stopSharing()
+        pendingGuidance = nil
+        compass = false
+        gps.compass(false)
+        gps.guide(false)
+        guide.end()
+        walkStarted = false
+        ride = nil
+        progress = nil
+        notice = nil
+        focus = .free
+        level = .middle
+        if page == .ride { back() }
+        routeVersion += 1
+        fleetVersion += 1
+    }
+    func finishLeg() {
+        let linked = itinerary.flatMap { item in item.legs.firstIndex(where: { $0.run == trip?.run && $0.end == ride?.to }) }
+        stopGuidance()
+        guard let linked, let itinerary else { home(); return }
+        itineraryIndex = linked + 1
+        if itineraryIndex == itinerary.legs.count && itinerary.link(itineraryIndex, origin: resolvedOrigin, destination: destination) == nil {
+            home()
+            return
+        }
+        page = .itinerary
+        history = Array(history.prefix(while: { $0 != .itinerary }))
+        move(.fit(itinerary.overview))
+    }
+    func goToNextLeg() {
+        guard let item = itinerary else { return }
+        if let link = item.link(itineraryIndex, origin: resolvedOrigin, destination: destination) {
+            previewWalk(from: link.from, to: link.to, then: link.next)
+        } else if item.legs.indices.contains(itineraryIndex) {
+            let leg = item.legs[itineraryIndex]
+            openTrip(leg.run, leg: leg)
+        } else { home() }
+    }
+    func endWalk() {
+        let next = walkNext
+        stopGuidance()
+        back()
+        if let next { openTrip(next.run, leg: next) }
+    }
+    func toggleSharing() {
+        guard let ride, let trip else { return }
+        if sharing != nil { stopSharing() }
+        else {
+            sharing = Assistance(ride.run, count: trip.calls.count)
+            lastShare = 0
+            navigate()
+        }
+    }
+    func stopSharing() {
+        sharingTask?.cancel()
+        sharingTask = nil
+        peerHint = nil
+        shareError = false
+        if let sharing { Task { _ = try? await sharing.exchange(nil, leave: true) } }
+        sharing = nil
+    }
+    private func exchange(_ sample: Assistance.Sample?) {
+        guard let session = sharing, sharingTask == nil, now - lastShare >= 5 else { return }
+        lastShare = now
+        sharingTask = Task { [weak self] in
+            do {
+                let hint = try await session.exchange(sample)
+                guard let self, !Task.isCancelled, self.sharing?.member == session.member else { return }
+                self.peerHint = hint
+                self.shareError = false
+            } catch {
+                if !Task.isCancelled { self?.shareError = true }
+            }
+            if !Task.isCancelled { self?.sharingTask = nil }
+        }
+    }
+    func navigate() {
+        if now - guidanceSince > 8 * 3600 {
+            stopGuidance()
+            return
+        }
+        if walkStarted { navigateWalk(); return }
+        guard let trip, let ride, let p = ride.progress(trip, now: now, fix: gps.reading, stepping: gps.stepping, prior: progress, hint: peerHint) else { return }
+        progress = p
+        exchange(p.sample)
+        let next = trip.calls[p.index]
+        let arrival = trip.calls[ride.to]
+        let confirmed = p.stopped && p.confirmed
+        let title = confirmed ? language.text("À l’arrêt") : language.text("Prochain arrêt")
+        let detail = language.text("Descendre à {0}", arrival.stop.name)
+        guide.update(badge: trip.badge, icon: trip.line.mode.symbol, color: trip.line.color,
+                     headline: next.stop.name, detail: detail, quality: language.text(p.source.description),
+                     eta: clock(arrival.arrival), fraction: ride.fraction(p.offset), lang: language)
+        // Require an observation for each alert. Crossing a scheduled time
+        // while offline must not turn into a false arrival announcement.
+        if p.confirmed {
+            let left = ride.offsets[p.index] - p.offset
+            let approaching = left >= 0 && left <= (trip.line.mode == .train ? 260 : 90)
+            if (confirmed || approaching) && p.index > markedStop {
+                markedStop = p.index
+                let cue = p.index == ride.to ? language.text("Prépare-toi à descendre") : title
+                guide.announce("stop\(p.index)", title: cue, text: next.stop.name, language: language,
+                               alerts: preferences.alerts, voice: preferences.voice)
+            }
+            if confirmed && p.index == ride.to {
+                notice = language.text("Tu es arrivé à {0}", arrival.stop.name)
+                stopSharing()
+            }
+        } else if trip.display?.done == true {
+            notice = language.text("Arrivée à confirmer")
+        }
+    }
+    private func navigateWalk() {
+        guard var current = walking, let target = walkTarget else { return }
+        current.update(gps.reading, now: now)
+        walking = current
+        let instruction = current.walk.cues.indices.contains(current.cue) ? current.walk.cues[current.cue] : nil
+        let title = instruction?.labels?[language.rawValue] ?? instruction?.text ?? target.name
+        let fraction = min(1, max(0, current.offset / max(1, current.course.length)))
+        let remaining = Int(Double(current.walk.duration) * (1 - fraction))
+        let quality = !current.fresh ? "Recherche du signal GPS…" : current.offRoute ? "Hors itinéraire" : "À pied"
+        guide.update(badge: language.text("À pied"), icon: "figure.walk", color: "195cdb", headline: title,
+                     detail: target.name, quality: language.text(quality), eta: clock(now + remaining),
+                     fraction: fraction, lang: language)
+        guard current.fresh else { return }
+        if current.arrived {
+            notice = language.text("Tu es arrivé à {0}", target.name)
+            guide.announce("arrived", title: language.text("Arrivée"), text: target.name, language: language,
+                           alerts: preferences.alerts, voice: preferences.voice)
+        } else if current.offRoute {
+            notice = language.text("Hors itinéraire")
+        } else {
+            notice = nil
+            guide.announce("walk\(current.cue)", title: title, text: "", language: language,
+                           alerts: preferences.alerts, voice: preferences.voice)
+        }
+    }
+}

@@ -44,12 +44,15 @@ internal fun readPublic(path: String, limit: Int, request: JSONObject? = null): 
     val connection = URL(url).openConnection() as HttpsURLConnection
     try {
         connection.instanceFollowRedirects = false
-        connection.connectTimeout = 6500
-        connection.readTimeout = 8000
+        val sharing = path == "/api/ride-share"
+        connection.connectTimeout = if (sharing) 3200 else 6500
+        connection.readTimeout = if (sharing) 3200 else 8000
         connection.useCaches = false
         connection.setRequestProperty("Accept", "application/json")
         if (request != null) {
-            require(path == "/api/transit")
+            require(path == "/api/transit" || path == "/api/search" || path == "/api/walk" || sharing)
+            connection.setRequestProperty("Origin", ORIGIN)
+            connection.setRequestProperty("Cache-Control", "no-store")
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
