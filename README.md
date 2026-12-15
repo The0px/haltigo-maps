@@ -8,23 +8,23 @@
 
 **Deutsch** · Finde Bahnhöfe, Haltestellen und Linien in Belgien. Plane deine Fahrt mit Zug, Bus, Straßenbahn oder U-Bahn von SNCB, TEC, STIB und De Lijn. Die Sprache wählst du unter **Einstellungen → Reisen → Sprache**.
 
-Sur ton téléphone ou ton Mac, ouvre [Haltigo Maps](https://haltigo.app/) sans compte. Le site et les données de transport sont publics. L’[APK Android](https://github.com/The0px/haltigo-maps/releases/latest) est disponible sans compte et les mises à jour se téléchargent dans Haltigo Maps. Une version locale est également disponible sur le Mac.
+Sur ton téléphone ou ton Mac, ouvre [Haltigo Maps](https://haltigo.app/) sans compte. Le site et les données de transport sont publics. L’[APK Android](https://github.com/The0px/haltigo-maps/releases/latest) est disponible sans compte et les mises à jour se téléchargent dans Haltigo Maps. La [version pour iPhone et iPad](ios/README.md) est destinée aux essais avec Xcode.
 
 ## Première ouverture
 
 Choisis d’abord ta langue, puis ta région et l’une des 18 villes proposées. C’est là que la carte s’ouvre. Tu peux ensuite parcourir toute la Belgique. La localisation et les notifications sont facultatives. Android propose aussi de reconnaître la marche. Utilise **Continuer** pour avancer sans accorder un accès.
 
-Après la présentation, tu peux revoir le guide dans **Paramètres → Trajets → Comment ça marche ?** ou changer la **Ville à l’ouverture**. Ces choix restent sur l’appareil.
+Sur le site, retrouve le guide dans **Paramètres → Trajets → Comment ça marche ?** et choisis la **Ville à l’ouverture**. Dans les applications Android et iPhone, ouvre **Paramètres → Ville de départ**. Ces choix restent sur l’appareil.
 
 ### Choisir une langue
 
-**Paramètres → Trajets → Langue** permet de choisir **Français**, **Nederlands**, **Deutsch** ou la **langue de l’appareil**. Le choix s’applique immédiatement et reste enregistré sur l’appareil. Sur Android 13 ou plus récent, la langue est également modifiable dans les réglages système de l’application. Les noms des arrêts, les destinations et les perturbations sont affichés dans la langue choisie quand l’opérateur fournit cette version. Sinon, le libellé d’origine est conservé.
+Choisis **Français**, **Nederlands** ou **Deutsch** dans **Paramètres → Langue** sur Android et iPhone. Sur le site, ouvre **Paramètres → Trajets → Langue** pour choisir une langue ou suivre celle de l’appareil. Le choix s’applique immédiatement et reste enregistré sur l’appareil. Sur Android 13 ou plus récent, la langue est également modifiable dans les réglages système de l’application. Les noms des arrêts, les destinations et les perturbations sont affichés dans la langue choisie quand l’opérateur fournit cette version. Sinon, le libellé d’origine est conservé.
 
 ## Voyager en Belgique
 
 1. Sur l’accueil, touche un réseau ou un mode dans **Transports**. Les lignes du métro léger apparaissent à Charleroi. Touche à nouveau ton choix pour le retirer ou sélectionne **Tout afficher**. **Paramètres → Trajets → Réseau à l’ouverture** mémorise ton réseau préféré.
 2. Ouvre **Horaires** sur l’accueil. Essaie **Bruxelles-Midi** ou **Brussel-Zuid**, **Gent Sint-Pietersstation**, **Arts-Loi** ou le bus **A1** à Charleroi. Sélectionne une course pour parcourir ses arrêts, ses horaires, ses quais et les changements annoncés.
-3. Sur ordinateur, utilise le formulaire d’accueil. Sur téléphone, ouvre **Itinéraire**. Choisis deux arrêts, adresses ou lieux. Pour un trajet avec plusieurs opérateurs, enlève les filtres. Par exemple, essaie **Waterloo** du métro de Charleroi vers **Arts-Loi** à Bruxelles avec une arrivée en semaine à 9 h 30. Le calcul tient compte de la marge de correspondance et de la marche finale. Les durées de marche sont estimées. Ouvre une étape à pied pour demander le chemin détaillé et vérifier le temps nécessaire.
+3. Sur ordinateur, utilise le formulaire d’accueil. Sur le site mobile, ouvre **Itinéraire**. Dans les applications, touche **Où vas-tu ?**. Choisis deux arrêts, adresses ou lieux. Pour un trajet avec plusieurs opérateurs, enlève les filtres. Par exemple, essaie **Waterloo** du métro de Charleroi vers **Arts-Loi** à Bruxelles avec une arrivée en semaine à 9 h 30. Le calcul tient compte de la marge de correspondance et de la marche finale. Les durées de marche sont estimées. Ouvre une étape à pied pour demander le chemin détaillé et vérifier le temps nécessaire.
 4. Utilise l’étoile d’un arrêt pour retrouver ses prochains départs même en cas de coupure. Seuls les horaires prévus de la liste non filtrée sont conservés, au maximum 32 départs pendant 24 heures. Les suppressions, retards et voies doivent être revérifiés après la reconnexion.
 5. Sur Android ou iPhone, ouvre la course et vérifie tes arrêts de montée et de descente avant de démarrer. À chaque correspondance, vérifie la course suivante avant de la suivre. Sur le site, garde la page ouverte pour consulter la progression sur la carte nationale.
 
@@ -32,7 +32,7 @@ Le point vert d’un véhicule signale une observation récente de l’opérateu
 
 Zoome sur le quartier pour voir les véhicules en 3D. Les silhouettes et les couleurs représentent les familles de matériel de chaque réseau. Le modèle exact, le nombre de voitures et la voie parcourue par un train restent indicatifs. Les rames articulées utilisent le tracé disponible. En cas d’indisponibilité de la 3D, les étiquettes restent accessibles. Une course à venir propose un **Aperçu du trajet** avec un curseur. L’aperçu ne lance aucune alerte.
 
-Touche un véhicule ou un départ, puis **Vue du conducteur**. Les flèches permettent de passer à l’arrêt précédent ou suivant. **Carte** reprend au même endroit dans l’aperçu. **Intérieur** retourne la caméra vers les voyageurs. **Suivre sur la carte** garde le véhicule à l’écran. Quand plusieurs véhicules se trouvent au même endroit, un seul modèle porte la mention **+1**, **+2** ou davantage. Touche le groupe pour choisir ta direction.
+Sur le site, touche un véhicule ou un départ, puis **Vue du conducteur**. Les flèches permettent de passer à l’arrêt précédent ou suivant. **Carte** reprend au même endroit dans l’aperçu. **Intérieur** retourne la caméra vers les voyageurs. **Suivre sur la carte** garde le véhicule à l’écran. Quand plusieurs véhicules se trouvent au même endroit, un seul modèle porte la mention **+1**, **+2** ou davantage. Touche le groupe pour choisir ta direction.
 
 Sur une voie reconnue, le passage en tunnel est automatique pendant le suivi. L’affichage suit la voie et la position disponible. La position reste estimée si le réseau ne transmet pas de mesure. Le relief, les cabines et les quais sont des reconstitutions. Les pointillés signalent les portions de ligne sans tracé connu. Les arrêts annoncés à la même minute sont séparés dans l’animation. Les horaires affichés restent ceux de l’opérateur.
 
@@ -58,39 +58,49 @@ Par défaut, le serveur lancé sur le Mac écoute uniquement sur `127.0.0.1`. Le
 Dans Dokploy, l’application **haltigo-maps** conserve le service Docker Compose `mytec` et le volume de données existant. Ce service du projet `perso`, environnement `production`, tourne sur le VPS principal de Dokploy. Il utilise la branche `main` du [dépôt public Haltigo Maps](https://github.com/The0px/haltigo-maps). Le déploiement est manuel depuis Dokploy. La construction exécute `bun run check`. Le conteneur démarre sans privilèges et conserve les derniers horaires sur le volume `mytec-data`.
 
 - **Réseau.** L’enregistrement DNS `A` de `haltigo.app` pointe vers le VPS avec le proxy Cloudflare et TLS strict. Aucun tunnel n’est nécessaire. Traefik gère le certificat Let’s Encrypt dans Dokploy et transmet les requêtes HTTPS à `mytec` sur son port interne `4173`. Le conteneur ne publie aucun port sur le VPS.
-- L’accès à la carte, aux horaires et aux itinéraires est ouvert, y compris dans l’application Android. Le serveur vérifie le domaine, refuse les appels intersites du navigateur et limite les recherches, les calculs à pied et les demandes de notifications. Sa sonde `GET /_health` fonctionne uniquement depuis la boucle locale du conteneur.
+- L’accès à la carte, aux horaires et aux itinéraires est ouvert sur le site et dans les deux applications. Le serveur vérifie le domaine, refuse les appels intersites du navigateur et limite les recherches, les calculs à pied et les demandes de notifications. Sa sonde `GET /_health` fonctionne uniquement depuis la boucle locale du conteneur.
 - Dans les variables privées de Dokploy, définir `HALTIGO_HOST` (domaine principal sans protocole) et `BMC_API_KEY` (clé Standard). La valeur facultative `MYTEC_HOST` désigne l’ancien domaine. Sa page d’accueil renvoie vers Haltigo Maps et son API reste compatible avec les anciens APK. La seconde adresse `HALTIGO_ALIAS` sert uniquement à rediriger la page d’accueil vers `https://haltigo.app/`. L’image active `MYTEC_MODE=public`. La clé reste hors de l’image, du code client et du dépôt.
 - Les favoris et les réglages sont propres à chaque installation. Ils restent sur l’appareil.
-- Pour le plan d’accès, configurer `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID` et le corps Base64 de la clé Plans au format PKCS8 dans `APPLE_MAPS_KEY_BASE64` sur Dokploy. En local, définir plutôt `APPLE_MAPS_KEY_FILE` avec le chemin absolu du fichier privé `.p8` hors du projet. Sans clé, les horaires et la carte principale restent utilisables.
+- Pour le fond de carte, la recherche de lieux et la marche, suivre les instructions de configuration de Google Maps et les plafonds de requêtes ci-dessous. Le plan d’accès et les horaires restent disponibles si le service de carte est indisponible.
 
 ## Installer les applications mobiles
 
 L’application Android utilise Kotlin, Jetpack Compose et Material 3. L’application iPhone et iPad utilise SwiftUI et Liquid Glass à partir d’iOS 26. Les deux utilisent les cartes vectorielles des SDK natifs Google Maps, les mêmes données de transport et les mêmes modèles articulés. Sur iPhone, l’installation passe pour l’instant par [Xcode](ios/README.md). Il n’y a pas de version App Store.
 
+### Suivre un véhicule
+
+Ouvre **Horaires**, cherche une gare ou un arrêt et choisis un départ. Quand le véhicule est visible, **Vue du conducteur** suit sa progression sur la carte. Tu peux consulter cette vue sans partager ta position. À l’approche d’un arrêt, l’heure correspond à l’arrivée. Pendant une halte avant le terminus, le bandeau indique le départ. **Départ à confirmer** signifie que le dernier bulletin ne permet pas encore de savoir si le train est parti.
+
+Pour être guidé à bord, vérifie **Départ** et **Descendre à**, puis touche **Je suis à bord**. Sur iPhone, l’activité en direct affiche la progression de ton trajet. Sur Android, retrouve le suivi dans la notification du trajet.
+
 ### S’entraider pendant le trajet
 
-À bord, tu peux choisir de partager ta progression pour cette course. Le partage s’arrête à la fin du trajet. Chaque téléphone communique son avancement approximatif entre deux arrêts. Le service vérifie que les informations correspondent à la même course et ignore les indications trop anciennes. Quand tu retrouves un signal fiable, ta propre position reprend la priorité.
+À bord, active **Partager pour ce trajet** sur Android ou **Aider les voyageurs de cette rame** sur iPhone. Le partage est facultatif. Tu peux l’arrêter à tout moment. Il s’arrête automatiquement à la fin de la course. Chaque téléphone communique son avancement approximatif entre deux arrêts. Le service vérifie que les informations correspondent à la même course et ignore les indications trop anciennes. Quand tu retrouves un signal fiable, ta propre position reprend la priorité.
 
 Sur Android, si tu autorises les appareils à proximité et que ton téléphone le permet, une liaison Bluetooth peut prendre le relais après une première connexion au serveur. Le nombre de participants détectés à proximité inclut les voyageurs d’autres courses. Seuls les messages correspondant à ta course aident le suivi. L’affichage dépend de la portée radio et des autorisations, et ne mesure pas le nombre de passagers. Sur iPhone, l’entraide utilise le serveur.
 
-## Installer Haltigo Maps sur Android
+### Installer sur iPhone ou iPad avec Xcode
 
-### Application Android native
+1. Sur le Mac, suis le [guide du projet iOS](ios/README.md) pour préparer les ressources et la signature. L’app et son activité en direct doivent couvrir le même appareil de développement.
+2. Connecte ton appareil sous iOS ou iPadOS 26 ou plus récent. Si nécessaire, suis les étapes d’Apple pour [activer le mode développeur](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device).
+3. Ouvre `ios/Haltigo.xcodeproj` dans Xcode, choisis **Haltigo** et ton appareil, puis lance **Product → Run**. Tu peux aussi installer un IPA de développement signé pour cet appareil en suivant le [guide de distribution d’Apple](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices). Garde cet IPA privé.
 
-Si tu as déjà MyTEC, ouvre une première fois l’APK de Haltigo Maps **sans désinstaller MyTEC**. L’ancien lien de téléchargement a changé. La signature et l’identifiant Android permettent d’installer la mise à jour par-dessus l’app existante. Au premier lancement, l’app reprend les favoris et réglages locaux. Les données de l’ancien site web restent associées à son domaine.
+### Installer sur Android
+
+Si tu as déjà MyTEC, ouvre une première fois l’APK de Haltigo Maps **sans désinstaller MyTEC**. L’ancien lien de téléchargement a changé. La signature et l’identifiant Android permettent d’installer la mise à jour par-dessus l’app existante. Lors du passage de l’ancienne interface web aux écrans natifs, choisis à nouveau ta ville et ajoute tes arrêts favoris. L’application native conserve ses propres réglages pour les mises à jour suivantes.
 
 1. Ouvre la [dernière version Android](https://github.com/The0px/haltigo-maps/releases/latest), télécharge le fichier `Haltigo-Maps-…apk` dans les pièces jointes et ouvre-le. Si Android demande une autorisation d’installation, accorde-la au navigateur utilisé pour ce téléchargement. Tu peux la retirer ensuite.
-2. La carte et les panneaux sont identiques à ceux du site mobile. Ouvre **Mon trajet** et choisis par exemple **M2 · Waterloo → Fontaine**. Les horaires enregistrés, les vues 3D et les annonces intégrées sont fournis avec l’APK. Le fond de carte, le direct et les itinéraires par adresse demandent Internet.
-3. Choisis **Démarrer la marche**, **Je suis à bord** ou **Suivre à bord** pendant que l’application est visible. Autorise la position précise pendant l’utilisation, la détection d’activité et les notifications. Tu peux ensuite verrouiller l’écran. Dans **Paramètres → À bord**, vérifie les alertes, le guide vocal et l’état des notifications en direct. Évite de lancer simultanément les alertes web du même trajet.
-4. Si Haltigo Maps ne repère pas la montée, touche **Je suis à bord**. Utilise **Indiquer ma station** pour recaler le suivi ou **Changer de départ** si tu as raté la rame. Les estimations en tunnel peuvent dériver. Vérifie les annonces de la rame avant de descendre.
+2. Depuis l’accueil, touche **Transports** pour choisir le réseau et la ligne, puis **Où vas-tu ?** pour préparer ton trajet. Par exemple, choisis la ligne **M2** du TEC de **Waterloo** à **Fontaine**. Le direct, le calcul d’itinéraire et la carte en ligne demandent Internet. Les départs enregistrés en favoris restent disponibles hors connexion. **Paramètres → Visite 3D** ouvre les stations et les cabines détaillées de Charleroi.
+3. Choisis **Démarrer** dans l’itinéraire ou **Je suis à bord** dans la fiche d’une course pendant que l’application est visible. Autorise la position précise pendant l’utilisation, la détection d’activité et les notifications. Dans **Paramètres → Mon trajet**, vérifie le guide vocal et les notifications à chaque arrêt. Tu peux ensuite verrouiller l’écran. Évite de lancer simultanément les alertes web du même trajet.
+4. Si Haltigo Maps ne repère pas ta montée, touche **Je suis à bord**. Utilise **Indiquer mon arrêt** pour recaler le suivi ou **Je ne suis pas à bord** en cas de détection erronée. Les estimations en tunnel peuvent dériver. Vérifie les annonces avant de descendre.
 
 Android 16 décide de la mise en avant des [notifications en direct](https://developer.android.com/develop/ui/views/notifications/live-update). Sur Galaxy, vérifie aussi [Now Bar → Contenu dynamique](https://www.samsung.com/fr/support/mobile-devices/how-to-use-the-now-bar-on-the-lock-screen-of-your-samsung-galaxy-device/). La notification classique reste utilisée lorsque la mise en avant est indisponible. Android peut restreindre le suivi si tu forces l’arrêt ou si la batterie est très limitée.
 
 #### Mettre à jour Haltigo Maps à partir de la version 0.2.0
 
-1. Un point vert sur les paramètres signale une nouvelle version. Ouvre **Paramètres → Trajets → Haltigo Maps Android** puis touche **Vérifier les mises à jour**. L’app vérifie aussi la version à l’ouverture, au maximum toutes les six heures.
+1. Ouvre **Paramètres** et descends jusqu’au numéro de version de **Haltigo Maps**, sous la marge avant le départ. Touche **Vérifier les mises à jour** si le téléchargement n’est pas encore proposé. L’app vérifie aussi la version à l’ouverture, au maximum toutes les six heures.
 2. Si une version est disponible, touche **Télécharger la mise à jour**. Tu peux fermer le panneau. Le téléchargement reste dans Haltigo Maps, sans navigateur ni compte GitHub.
-3. Une fois le fichier vérifié, termine ton suivi si tu es en trajet. Si le bouton **Autoriser Haltigo Maps** apparaît, touche-le, active l’autorisation pour Haltigo Maps dans les réglages Android et reviens dans l’app.
+3. Une fois le fichier vérifié, termine ton suivi si tu es en trajet. Si le bouton **Autoriser l’installation** apparaît, touche-le, active l’autorisation pour Haltigo Maps dans les réglages Android et reviens dans l’app.
 4. Touche **Installer la mise à jour** puis confirme dans Android. Garde l’ancienne version installée pour conserver tes réglages.
 
 Le [guide Android](android/README.md) détaille les contrôles de signature et la publication.
