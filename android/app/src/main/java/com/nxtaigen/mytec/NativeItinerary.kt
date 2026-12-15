@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import java.time.*
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 internal fun dateLabel(time: Long): String {
     val date = Instant.ofEpochSecond(time).atZone(belgium)
@@ -588,9 +589,7 @@ internal fun RouteSheet(model: NativeDashboard) {
     WalkLink(model, route, route.legs.size)
     TextButton(
         onClick = {
-            model.fit(
-                route.legs.flatMap { it.path } + route.paths.values.flatMap { it.foot.path.points },
-            )
+            model.fit(route.overview(0, model.origin, model.to))
             model.sheet = Sheet.COMPACT
         },
     ) {
@@ -623,15 +622,16 @@ internal fun WalkSheet(model: NativeDashboard) {
         fontWeight = FontWeight.Bold,
     )
     Caption(minutes(path.foot.duration.toLong()) + " · " + metres(path.distance))
-    val deadline =
-        if (path.next != null) path.next.from.time.departure
-        else model.accessTime.takeIf { model.arriveBy }
-    if (deadline != null) {
-        val leave = deadline - path.foot.duration
+    val deadline = model.accessTime.takeIf { model.arriveBy }
+    val start = path.plannedStart ?: deadline?.minus(path.foot.duration)
+    if (start != null) {
+        val arrival = start + path.foot.duration
         NoticeBox(
-            tr("Départ") + " · " + dateLabel(leave),
-            tr("Arriver avant") + " " + clock(deadline),
-            leave < now() - 60,
+            tr("Départ") + " · " + dateLabel(start),
+            if (path.plannedStart != null) tr("Arrivée") + " · " + clock(arrival)
+            else tr("Arriver avant") + " " + clock(arrival),
+            start < now() - 60 ||
+                arrival > (path.next?.from?.time?.departure ?: deadline ?: Long.MAX_VALUE),
         )
     }
     Primary(tr("Démarrer la marche"), icon = R.drawable.ht_navigation, enabled = !model.busy) {
@@ -639,7 +639,11 @@ internal fun WalkSheet(model: NativeDashboard) {
     }
     if (path.google) WalkingWarning()
     path.foot.cues.forEachIndexed { index, cue ->
-        ListRow(cue.text, if (index == 0) tr("Départ") else metres(cue.offset.toInt()), cue.icon)
+        ListRow(
+            cue.text,
+            if (index == 0) tr("Départ") else metres(cue.offset.roundToInt()),
+            cue.icon,
+        )
     }
 }
 

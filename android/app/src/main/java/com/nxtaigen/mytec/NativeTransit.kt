@@ -1,6 +1,7 @@
 package com.nxtaigen.mytec
 
 import java.time.LocalDate
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -661,6 +662,7 @@ internal data class Pedestrian(
     val distance: Int,
     val google: Boolean,
     val next: Leg?,
+    val plannedStart: Long? = null,
 )
 
 internal suspend fun walking(
@@ -686,7 +688,7 @@ internal suspend fun walking(
         Pedestrian(
             foot,
             destination,
-            raw.getInt("distance"),
+            raw.getDouble("distance").roundToInt(),
             raw.optString("source") == "google",
             next,
         )

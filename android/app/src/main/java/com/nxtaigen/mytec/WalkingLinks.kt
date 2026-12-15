@@ -35,8 +35,17 @@ internal val Journey.walkingSeconds
     get() = walk + legs.sumOf { it.walk }
 internal val Journey.walkingMetres
     get() = metres + legs.sumOf { it.metres }
+
+// The first walk ends before the boarding margin. Later walks begin when
+// the previous vehicle arrives, even if the rider has time to spare.
+internal fun Journey.walkStart(index: Int, duration: Int): Long {
+    require(index in 0..legs.size && legs.isNotEmpty())
+    return if (index == 0) departure + legs.first().walk - duration
+    else legs[index - 1].to.time.arrival
+}
+
 internal val Journey.leaveAt
-    get() = paths[0]?.let { departure + legs.first().walk - it.foot.duration } ?: departure
+    get() = paths[0]?.let { walkStart(0, it.foot.duration) } ?: departure
 internal val Journey.arriveAt
     get() = paths[legs.size]?.let { legs.last().to.time.arrival + it.foot.duration } ?: arrival
 
@@ -44,6 +53,16 @@ internal fun Journey.transferAtRisk(i: Int, margin: Int): Boolean {
     if (i <= 0 || i !in legs.indices) return false
     val seconds = paths[i]?.foot?.duration ?: legs[i].walk
     return legs[i - 1].to.time.arrival + seconds + margin > legs[i].from.time.departure
+}
+
+// Include the access and egress even before walking directions arrive.
+internal fun Journey.overview(index: Int, from: Place?, to: Place?) = buildList {
+    (legs.getOrNull(index - 1)?.to?.stop ?: from)?.point?.let(::add)
+    for (i in index..legs.size) {
+        paths[i]?.foot?.path?.points?.let(::addAll)
+        legs.getOrNull(i)?.path?.let(::addAll)
+    }
+    to?.point?.let(::add)
 }
 
 internal fun Journey.path(from: Place, to: Place) =

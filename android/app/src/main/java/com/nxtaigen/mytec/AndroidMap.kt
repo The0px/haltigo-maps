@@ -78,6 +78,7 @@ private class NativeMapView(private val model: NativeDashboard) :
     private var centeredAt = 0L
     private var animating = false
     private var request: ViewTarget? = null
+    private var pendingBounds: ViewTarget? = null
     private var startGesture: CameraPosition? = null
     private var top = 0
     private var bottom = 0
@@ -317,6 +318,7 @@ private class NativeMapView(private val model: NativeDashboard) :
 
     override fun onCameraMoveStarted(reason: Int) {
         if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
+            pendingBounds = null
             rotation.reset()
             if (startGesture == null) startGesture = map?.cameraPosition
             animating = false
@@ -450,15 +452,24 @@ private class NativeMapView(private val model: NativeDashboard) :
         }
         if (request !== destination) {
             request = destination
-            val change =
-                if (
-                    destination.bounds.size > 1 &&
-                        destination.bounds.first().let { a -> destination.bounds.any { it != a } }
-                ) {
+            pendingBounds = null
+            val points = destination.bounds
+            if (points.size > 1 && points.any { it != points.first() }) {
+                // A new sheet and its bounds can arrive in the same frame.
+                // Let Maps apply its new padding before computing the fit.
+                pendingBounds = destination
+                postOnAnimation {
+                    if (destroyed || pendingBounds !== destination || request !== model.target)
+                        return@postOnAnimation
+                    pendingBounds = null
                     val builder = LatLngBounds.builder()
-                    destination.bounds.forEach { builder.include(it.location()) }
-                    CameraUpdateFactory.newLatLngBounds(builder.build(), (32 * dp).roundToInt())
-                } else
+                    points.forEach { builder.include(it.location()) }
+                    val space = minOf(width, height - insetTop - insetBottom)
+                    val edge = min((dp * 44).roundToInt(), (space / 4).coerceAtLeast(0))
+                    animate(CameraUpdateFactory.newLatLngBounds(builder.build(), edge))
+                }
+            } else {
+                animate(
                     CameraUpdateFactory.newCameraPosition(
                         CameraPosition.Builder()
                             .target(destination.point.location())
@@ -466,8 +477,9 @@ private class NativeMapView(private val model: NativeDashboard) :
                             .bearing(destination.bearing)
                             .tilt(destination.tilt ?: if (tilt) 46f else 0f)
                             .build(),
-                    )
-            animate(change)
+                    ),
+                )
+            }
         } else if (currentTilt != tilt) {
             val camera =
                 CameraPosition.builder(g.cameraPosition).tilt(if (tilt) 46f else 0f).build()

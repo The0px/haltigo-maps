@@ -668,7 +668,7 @@ internal class NativeDashboard(val activity: MainActivity) {
                 selectedStop?.let { focus(it.point, 17.6f) }
                 reloadBoard(false)
             }
-            Page.ROUTE -> route?.let { fit(it.legs.drop(routeIndex).flatMap { leg -> leg.path }) }
+            Page.ROUTE -> route?.let { fit(it.overview(routeIndex, origin, to)) }
             Page.GUIDANCE -> follow = Follow.GUIDE
             Page.HOME -> home()
             else -> Unit
@@ -1130,12 +1130,7 @@ internal class NativeDashboard(val activity: MainActivity) {
         route = item
         routeIndex = index
         pedestrian = null
-        val start = item.legs.getOrNull(index - 1)?.to?.stop ?: origin
-        fit(
-            listOfNotNull(start?.point) +
-                item.legs.drop(index).flatMap { it.path } +
-                listOfNotNull(to?.point),
-        )
+        fit(item.overview(index, origin, to))
         val links = (index..item.legs.size).mapNotNull { item.link(it, origin, to) }
         if (links.isNotEmpty())
             request(tr("Trajet indisponible")) {
@@ -1197,7 +1192,9 @@ internal class NativeDashboard(val activity: MainActivity) {
                         link?.measured != true && reserveWalk(),
                         next,
                     )
-            pedestrian = path
+            pedestrian =
+                if (link == null) path
+                else path.copy(plannedStart = route?.walkStart(link.index, path.foot.duration))
             show(Page.WALK, Sheet.PARTIAL)
             fit(path.foot.path.points)
         }
