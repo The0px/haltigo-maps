@@ -12,6 +12,7 @@ import android.hardware.SensorManager
 import android.os.SystemClock
 import android.view.Surface
 import android.widget.FrameLayout
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -34,11 +35,12 @@ private fun tint(color: String) = runCatching {
 
 @Composable
 internal fun TransportMap(model: NativeDashboard, top: Int, bottom: Int, modifier: Modifier) {
+    val night = isSystemInDarkTheme()
     AndroidView(
         factory = { NativeMapView(model) },
         modifier = modifier,
         onRelease = NativeMapView::close,
-        update = { it.render(top, bottom) },
+        update = { it.render(top, bottom, night) },
     )
 }
 
@@ -83,12 +85,14 @@ private class NativeMapView(private val model: NativeDashboard) :
     private var ground: GroundLens? = null
     private var currentTilt = model.tilt
     private var lastBuildings: Boolean? = null
-    private var darkTunnel = false
+    private var systemNight = false
+    private var appliedStyle: MapStyleOptions? = null
 
     private fun style(name: String) =
         MapStyleOptions(context.assets.open(name).bufferedReader().use { it.readText() })
 
     private val streetStyle by lazy { style("maps.json") }
+    private val nightStyle by lazy { style("night.json") }
     private val tunnelStyle by lazy { style("tunnel.json") }
     private val sensors by lazy { context.getSystemService(SensorManager::class.java) }
     private var compass = false
@@ -100,7 +104,10 @@ private class NativeMapView(private val model: NativeDashboard) :
     }
     private val matrix = FloatArray(9)
     private val rotated = FloatArray(9)
-    private val angles = FloatArray(3)
+    private val rotation = BearingMotion()
+    private var axesRotation = -1
+    private var axisX = SensorManager.AXIS_X
+    private var axisY = SensorManager.AXIS_Y
     private var lines = mutableListOf<Polyline>()
 
     private data class Pin(val marker: Marker, val stop: Place, val named: Boolean)
@@ -185,7 +192,6 @@ private class NativeMapView(private val model: NativeDashboard) :
             map = g
             g.setLatLngBoundsForCameraTarget(LatLngBounds(LatLng(49.45, 2.45), LatLng(51.55, 6.45)))
             g.isIndoorEnabled = false
-            g.setMapStyle(streetStyle)
             g.setOnCameraMoveStartedListener(this)
             g.setOnCameraMoveListener {
                 ground = null
@@ -309,6 +315,7 @@ private class NativeMapView(private val model: NativeDashboard) :
 
     override fun onCameraMoveStarted(reason: Int) {
         if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
+            rotation.reset()
             if (startGesture == null) startGesture = map?.cameraPosition
             animating = false
         }
@@ -325,11 +332,13 @@ private class NativeMapView(private val model: NativeDashboard) :
         if (enable)
             compass =
                 compassSensor?.let {
-                    sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+                    sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
                 } == true
         else {
             sensors.unregisterListener(this)
+            rotation.reset()
             heading = null
+            compassAt = 0L
             compass = false
         }
     }
@@ -337,21 +346,27 @@ private class NativeMapView(private val model: NativeDashboard) :
     override fun onSensorChanged(event: SensorEvent) {
         if (event.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE || !compass) return
         SensorManager.getRotationMatrixFromVector(matrix, event.values)
-        val axes =
-            when (display?.rotation) {
-                Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
-                Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
-                Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
-                else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
-            }
-        SensorManager.remapCoordinateSystem(matrix, axes.first, axes.second, rotated)
-        SensorManager.getOrientation(rotated, angles)
-        val raw = Math.toDegrees(angles[0].toDouble())
-        if (!raw.isFinite()) return
-        val old = heading
-        compassAt = SystemClock.elapsedRealtime()
-        if (old != null && abs(turnDelta(old, raw)) < 1.5) return
-        heading = if (old == null) raw else old + turnDelta(old, raw) * 0.28
+        val displayRotation = display?.rotation ?: Surface.ROTATION_0
+        if (axesRotation != displayRotation) {
+            axesRotation = displayRotation
+            val axes =
+                when (displayRotation) {
+                    Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+                    Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+                    Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+                    else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+                }
+            axisX = axes.first
+            axisY = axes.second
+        }
+        if (!SensorManager.remapCoordinateSystem(matrix, axisX, axisY, rotated)) return
+        val raw = screenAzimuth(rotated) ?: return
+        val sample = event.timestamp / 1_000_000L
+        if (sample < compassAt || SystemClock.elapsedRealtime() - sample > 500L) return
+        val resumed = heading == null || sample - compassAt > 1500L
+        compassAt = sample
+        if (!resumed && abs(turnDelta(heading ?: raw, raw)) < 0.16) return
+        heading = raw
         schedule(true)
     }
 
@@ -372,7 +387,8 @@ private class NativeMapView(private val model: NativeDashboard) :
             }
     }
 
-    fun render(above: Int, below: Int) {
+    fun render(above: Int, below: Int, night: Boolean = systemNight) {
+        systemNight = night
         val destination = model.target
         val buildings = model.buildings
         val tilt = model.tilt
@@ -414,9 +430,10 @@ private class NativeMapView(private val model: NativeDashboard) :
         bottom = below
         val g = map ?: return
         if (width == 0 || height == 0 || destroyed) return
-        if (underground != darkTunnel) {
-            darkTunnel = underground
-            g.setMapStyle(if (underground) tunnelStyle else streetStyle)
+        val palette = if (underground) tunnelStyle else if (systemNight) nightStyle else streetStyle
+        if (appliedStyle !== palette) {
+            if (!g.setMapStyle(palette)) g.setMapStyle(streetStyle)
+            appliedStyle = palette
         }
         if (lastBuildings != (buildings && !underground)) {
             g.isBuildingsEnabled = buildings && !underground
@@ -467,6 +484,7 @@ private class NativeMapView(private val model: NativeDashboard) :
 
     private fun animate(change: CameraUpdate) {
         val g = map ?: return
+        rotation.reset()
         animating = true
         g.animateCamera(
             change,
@@ -821,7 +839,10 @@ private class NativeMapView(private val model: NativeDashboard) :
     private fun followTarget() {
         val g = map ?: return
         val follow = model.follow
-        if (animating || startGesture != null || follow == Follow.NONE) return
+        if (animating || startGesture != null || follow == Follow.NONE) {
+            rotation.reset()
+            return
+        }
         val pose =
             when (follow) {
                 Follow.USER,
@@ -846,11 +867,21 @@ private class NativeMapView(private val model: NativeDashboard) :
                         compass && SystemClock.elapsedRealtime() - compassAt < 2000,
                     )
                 driver || follow == Follow.GUIDE ->
-                    (if (onFoot) heading else null) ?: pose.heading(span = 9.0)
+                    (if (onFoot && compass && SystemClock.elapsedRealtime() - compassAt < 2000L)
+                        heading
+                    else null) ?: pose.heading(span = 9.0)
                 else -> null
             }
-        val yaw = desired?.let { turnDelta(camera.bearing.toDouble(), it) } ?: 0.0
-        if (difference < 0.06 && abs(yaw) < 0.65) return
+        val now = SystemClock.elapsedRealtime()
+        val current = camera.bearing.toDouble()
+        val bearing =
+            rotation.sample(
+                current,
+                desired,
+                now,
+                android.animation.ValueAnimator.areAnimatorsEnabled(),
+            )
+        if (difference < 0.06 && abs(turnDelta(current, bearing)) < 0.045) return
         // Use the display time delta, not the frame count. During ordinary
         // travel the dot is already smoothed, so keep its anchor centred.
         val step = (SystemClock.elapsedRealtime() - lastFollowFrame).coerceIn(1, 48)
@@ -864,14 +895,12 @@ private class NativeMapView(private val model: NativeDashboard) :
         val position =
             CameraPosition.builder(camera)
                 .target(next.location())
-                .bearing(
-                    (camera.bearing + yaw.coerceIn(-50.0, 50.0) * (1 - exp(-step / 120.0)))
-                        .toFloat(),
-                )
+                .bearing(bearing.toFloat())
                 .build()
         lastFollowFrame = SystemClock.elapsedRealtime()
         centering = true
         try {
+            ground = null
             g.moveCamera(CameraUpdateFactory.newCameraPosition(position))
         } finally {
             centering = false

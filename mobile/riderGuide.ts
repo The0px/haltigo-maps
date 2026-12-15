@@ -25,6 +25,18 @@ export const riderGuide = {
   ],
   notes: [
     {
+      id: 'travel-together',
+      title: 'Plus simple en chemin',
+      android: [
+        'En bas de l’écran, passe de la carte aux horaires, aux favoris et aux filtres de transport.',
+      ],
+      lines: [
+        'Dans les paramètres, active « Aide entre voyageurs » pour ton prochain trajet. Tu peux arrêter le partage quand tu veux.',
+        'La boussole tourne plus doucement avec toi, même quand tu passes le nord.',
+        'La carte suit le mode sombre de ton téléphone.',
+      ],
+    },
+    {
       id: 'map-signals',
       title: 'La carte en direct',
       lines: [
@@ -43,6 +55,17 @@ export const riderGuide = {
   ],
 } as const
 
+export function guideFor(platform: 'ios' | 'android') {
+  return {
+    ...riderGuide,
+    notes: riderGuide.notes.map(({ id, title, lines, ...edition }) => ({
+      id,
+      title,
+      lines: platform === 'android' && 'android' in edition ? [...edition.android, ...lines] : lines,
+    })),
+  }
+}
+
 export function releaseText(catalog: Record<string, readonly [string, string]>) {
   return (
     ['Français', 'Nederlands', 'Deutsch']
@@ -51,7 +74,7 @@ export function releaseText(catalog: Record<string, readonly [string, string]>) 
         return [
           '### ' + locale,
           '',
-          ...riderGuide.notes[0].lines.map((key) => '- ' + translate(key)),
+          ...guideFor('android').notes[0].lines.map((key) => '- ' + translate(key)),
         ].join('\n')
       })
       .join('\n\n') + '\n'

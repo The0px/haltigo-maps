@@ -50,21 +50,22 @@ open class MainActivity : ComponentActivity() {
         if (target != null) TripSession.active?.setSharing(target, true, radioPermissions().isEmpty())
     }
 
-    fun enableSharing(ride: Ride, enabled: Boolean) {
-        val service = TripSession.active ?: return
-        val current = service.frame ?: return
-        if (current.ride !== ride || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+    fun enableSharing(ride: Ride, enabled: Boolean): Boolean {
+        val service = TripSession.active ?: return false
+        val current = service.frame ?: return false
+        if (current.ride !== ride || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
         if (!enabled) {
             pendingShare = null
             service.setSharing(ride, false, false)
-            return
+            return true
         }
-        if (!current.canShare || pendingShare != null || pendingPlan != null || grantCallback != null) return
+        if (!current.canShare || pendingShare != null || pendingPlan != null || grantCallback != null) return false
         val missing = radioPermissions()
         if (hasRideRadio() && missing.isNotEmpty()) {
             pendingShare = ride
             nearbyPermission.launch(missing)
         } else service.setSharing(ride, true, true)
+        return true
     }
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {

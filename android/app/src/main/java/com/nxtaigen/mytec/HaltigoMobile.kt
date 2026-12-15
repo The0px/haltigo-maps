@@ -6,7 +6,6 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -19,9 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -29,9 +30,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
 
 internal val Sun = Color(0xFFFFCF26)
-internal val Ink = Color(0xFF121C38)
-internal val Paper = Color(0xFFF0F4FD)
-internal val Ocean = Color(0xFF174FC3)
+internal val Ink = Color(0xFF1C1D25)
+internal val Paper = Color(0xFFF5F4F2)
+internal val Ocean = Color(0xFF3D4F9B)
 
 private val Light =
     lightColorScheme(
@@ -47,15 +48,15 @@ private val Light =
         onTertiaryContainer = Color(0xFF004635),
         background = Paper,
         onBackground = Ink,
-        surface = Color(0xFFFBFCFF),
+        surface = Color(0xFFFFFEFC),
         onSurface = Ink,
         surfaceContainerLowest = Color.White,
         surfaceContainerLow = Paper,
-        surfaceContainer = Color(0xFFECEEF4),
-        surfaceContainerHigh = Color(0xFFE5E9F0),
-        surfaceContainerHighest = Color(0xFFDBE0ED),
+        surfaceContainer = Color(0xFFEEEDEA),
+        surfaceContainerHigh = Color(0xFFE9E8E6),
+        surfaceContainerHighest = Color(0xFFE4E2DF),
         surfaceVariant = Color(0xFFE5E9F0),
-        onSurfaceVariant = Color(0xFF525F75),
+        onSurfaceVariant = Color(0xFF595A62),
         outlineVariant = Color(0xFFDCE0EA),
     )
 private val Night =
@@ -69,12 +70,16 @@ private val Night =
         tertiary = Color(0xFF7EDAB8),
         tertiaryContainer = Color(0xFF004D40),
         onTertiaryContainer = Color(0xFFAAF1D7),
-        surface = Color(0xFF161A23),
+        surface = Color(0xFF17181B),
+        surfaceContainerLowest = Color(0xFF202125),
+        surfaceContainerHighest = Color(0xFF3B3B40),
+        onPrimary = Color(0xFF071F49),
+        onSecondary = Ink,
         onSurface = Color(0xFFF4F6FE),
         background = Color(0xFF10131C),
-        surfaceContainerLow = Color(0xFF212633),
-        surfaceContainer = Color(0xFF292F3D),
-        surfaceContainerHigh = Color(0xFF33394B),
+        surfaceContainerLow = Color(0xFF242529),
+        surfaceContainer = Color(0xFF2D2E32),
+        surfaceContainerHigh = Color(0xFF36373C),
         onSurfaceVariant = Color(0xFFC1C9DA),
         outlineVariant = Color(0xFF343E50),
     )
@@ -114,10 +119,10 @@ internal fun Mark(size: Int = 42) {
 @Composable
 internal fun Symbol(
     @DrawableRes id: Int,
+    modifier: Modifier = Modifier,
     label: String? = null,
     size: Int = 22,
     tint: Color = LocalContentColor.current,
-    modifier: Modifier = Modifier,
 ) {
     Icon(painterResource(id), label, modifier.size(size.dp), tint = tint)
 }
@@ -134,16 +139,18 @@ internal fun iconFor(mode: String?) =
 
 @Composable
 internal fun SymbolButton(@DrawableRes icon: Int, text: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Symbol(icon, text) }
+    IconButton(onClick = onClick) { Symbol(icon, label = text) }
 }
 
 @Composable
 internal fun Section(title: String) {
     Text(
         title,
-        Modifier.padding(top = 10.dp, bottom = 3.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.ExtraBold,
+        Modifier.padding(top = 12.dp, bottom = 5.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleLarge,
+        fontSize = 20.sp,
+        letterSpacing = (-0.5).sp,
+        fontWeight = FontWeight.Bold,
     )
 }
 
@@ -203,8 +210,8 @@ internal fun Primary(
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor = Sun, contentColor = Ink),
-        shape = RoundedCornerShape(22.dp),
-        contentPadding = PaddingValues(14.dp, 12.dp),
+        shapes = ButtonDefaults.shapes(),
+        contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
     ) {
         icon?.let {
             Symbol(it)
@@ -219,48 +226,25 @@ internal fun RowSymbol(@DrawableRes icon: Int, active: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val (bg, fg) =
         when (icon) {
-            R.drawable.ht_train_front -> Color(0xFF164FB8) to Color.White
-            R.drawable.ht_train_front_tunnel -> Color(0xFF5C37B2) to Color.White
-            R.drawable.ht_tram_front -> Color(0xFF006658) to Color.White
-            R.drawable.ht_bus_front -> Sun to Ink
+            R.drawable.ht_train_front -> Color(0xFFDCE9FF) to Color(0xFF134C96)
+            R.drawable.ht_train_front_tunnel -> Color(0xFFE9E1FF) to Color(0xFF543197)
+            R.drawable.ht_tram_front -> Color(0xFFCCF1E5) to Color(0xFF005940)
+            R.drawable.ht_bus_front -> colors.secondaryContainer to colors.onSecondaryContainer
             R.drawable.ht_sparkles -> Ink to Sun
-            R.drawable.ht_shield_check,
-            R.drawable.ht_bell,
-            R.drawable.ht_audio_lines,
-            R.drawable.ht_smartphone -> colors.tertiaryContainer to colors.onTertiaryContainer
-            R.drawable.ht_languages,
-            R.drawable.ht_book_open -> colors.secondaryContainer to colors.onSecondaryContainer
-            else ->
-                if (active) colors.primary to colors.onPrimary
-                else colors.primaryContainer to colors.onPrimaryContainer
+            R.drawable.ht_users -> colors.tertiaryContainer to colors.onTertiaryContainer
+            else -> Color.Transparent to if (active) colors.primary else colors.onSurfaceVariant
         }
-    Surface(
-        modifier = Modifier.size(42.dp),
-        shape =
-            when (icon) {
-                R.drawable.ht_train_front,
-                R.drawable.ht_map_pin -> CircleShape
-                R.drawable.ht_train_front_tunnel ->
-                    RoundedCornerShape(
-                        topStart = 19.dp,
-                        topEnd = 19.dp,
-                        bottomStart = 19.dp,
-                        bottomEnd = 6.dp,
-                    )
-                else -> RoundedCornerShape(14.dp)
-            },
-        color = bg,
-        contentColor = fg,
-    ) {
-        Box(contentAlignment = Alignment.Center) { Symbol(icon, size = 23) }
+    if (bg == Color.Transparent) {
+        Symbol(icon, size = 23, tint = fg)
+    } else {
+        Box(Modifier.size(42.dp).background(bg, CircleShape), contentAlignment = Alignment.Center) {
+            Symbol(icon, size = 23, tint = fg)
+        }
     }
 }
 
-internal fun rowShape(index: Int, count: Int): RoundedCornerShape {
-    val top = if (index <= 0) 24.dp else 6.dp
-    val bottom = if (index >= count - 1) 24.dp else 6.dp
-    return RoundedCornerShape(top, top, bottom, bottom)
-}
+@Composable
+internal fun rowShape(index: Int, count: Int) = ListItemDefaults.segmentedShapes(index, count)
 
 @Composable
 internal fun ListRow(
@@ -270,53 +254,76 @@ internal fun ListRow(
     chosen: Boolean = false,
     onClick: (() -> Unit)? = null,
     toggle: Boolean? = null,
-    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
+    shape: ListItemShapes = rowShape(0, 1),
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val color =
-        if (chosen) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerLow
-    Surface(color = color, shape = shape) {
-        Row(
-            Modifier.fillMaxWidth()
-                .then(
-                    when {
-                        onClick == null -> Modifier
-                        toggle != null ->
-                            Modifier.toggleable(toggle, role = Role.Switch) { onClick() }
-                        else -> Modifier.clickable(role = Role.Button, onClick = onClick)
-                    },
-                )
-                .heightIn(min = 54.dp)
-                .padding(horizontal = 13.dp, vertical = if (trailing != null) 9.dp else 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null) RowSymbol(icon, chosen || toggle == true)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (!detail.isNullOrBlank()) Caption(detail)
+    val scheme = MaterialTheme.colorScheme
+    val colors =
+        ListItemDefaults.colors(
+            containerColor = if (chosen) scheme.primaryContainer else scheme.surfaceContainerLow,
+            selectedContainerColor = scheme.surfaceContainerLow,
+            selectedContentColor = scheme.onSurface,
+        )
+    val symbol: (@Composable () -> Unit)? = icon?.let { resource ->
+        { RowSymbol(resource, chosen || toggle == true) }
+    }
+    val description: (@Composable () -> Unit)? =
+        detail?.takeIf { it.isNotBlank() }?.let { text -> { Caption(text) } }
+    val action: (@Composable () -> Unit)? =
+        trailing
+            ?: when {
+                chosen -> {
+                    { Icon(Icons.Default.CheckCircle, tr("Sélectionné"), tint = scheme.primary) }
+                }
+                onClick != null -> {
+                    {
+                        Symbol(
+                            R.drawable.ht_chevron_right,
+                            size = 18,
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                else -> null
             }
-            when {
-                trailing != null -> trailing()
-                chosen ->
-                    Icon(
-                        Icons.Default.CheckCircle,
-                        tr("Sélectionné"),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                onClick != null ->
-                    Symbol(
-                        R.drawable.ht_chevron_right,
-                        size = 18,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-            }
-        }
+    val headline: @Composable () -> Unit = {
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+    }
+    val modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
+    when {
+        toggle != null && onClick != null ->
+            SegmentedListItem(
+                checked = toggle,
+                onCheckedChange = { onClick() },
+                modifier = modifier,
+                shapes = shape,
+                colors = colors,
+                leadingContent = symbol,
+                supportingContent = description,
+                trailingContent = action,
+                content = headline,
+            )
+        onClick != null ->
+            SegmentedListItem(
+                onClick = onClick,
+                modifier = modifier,
+                shapes = shape,
+                colors = colors,
+                leadingContent = symbol,
+                supportingContent = description,
+                trailingContent = action,
+                content = headline,
+            )
+        else ->
+            SegmentedListItem(
+                modifier = modifier,
+                shapes = shape,
+                colors = colors,
+                leadingContent = symbol,
+                supportingContent = description,
+                trailingContent = action,
+                content = headline,
+            )
     }
 }
 
@@ -326,7 +333,7 @@ internal fun Option(
     selected: Boolean,
     help: String? = null,
     @DrawableRes icon: Int? = null,
-    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
+    shape: ListItemShapes = rowShape(0, 1),
     onChange: (Boolean) -> Unit,
 ) {
     ListRow(
@@ -345,6 +352,92 @@ internal fun Option(
                     { Icon(Icons.Default.Check, null, Modifier.size(SwitchDefaults.IconSize)) }
                 } else null,
         )
+    }
+}
+
+/**
+ * Connected segments keep the whole row tappable. On narrow screens reflow whole groups, not
+ * individual labels.
+ */
+@Composable
+internal fun <T> ChoiceStrip(
+    choices: List<Pair<T, String>>,
+    selected: T?,
+    columns: Int = choices.size,
+    allowClear: Boolean = false,
+    icon: (@Composable (T, Boolean) -> Unit)? = null,
+    onPick: (T) -> Unit,
+) {
+    val palette = MaterialTheme.colorScheme
+    val scale = LocalDensity.current.fontScale
+    val spacing = ButtonGroupDefaults.ConnectedSpaceBetween
+    val colors =
+        ToggleButtonDefaults.colors(
+            containerColor = palette.surfaceContainerLow,
+            contentColor = palette.onSurface,
+            checkedContainerColor = Sun,
+            checkedContentColor = Ink,
+        )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = maxWidth.value / scale.coerceAtLeast(1f)
+        val count =
+            when {
+                icon != null && columns == 2 && width < 180 -> 1
+                icon != null && columns == 3 && width < 183 -> 1
+                columns == 4 && width < 270 -> 2
+                columns == 3 && width < 251 && choices.any { it.second.length > 4 } -> 1
+                else -> columns
+            }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            choices.chunked(count).forEach { row ->
+                Row(
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                ) {
+                    row.forEachIndexed { index, (id, label) ->
+                        val active = id == selected
+                        ToggleButton(
+                            checked = active,
+                            onCheckedChange = { if (!active || allowClear) onPick(id) },
+                            modifier =
+                                Modifier.weight(1f)
+                                    .fillMaxHeight()
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        role = if (allowClear) Role.Checkbox else Role.RadioButton
+                                    },
+                            colors = colors,
+                            shapes =
+                                when {
+                                    row.size == 1 -> ToggleButtonDefaults.shapesFor(48.dp)
+                                    index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    index == row.lastIndex ->
+                                        ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                            contentPadding =
+                                PaddingValues(
+                                    horizontal = if (icon == null) 4.dp else 12.dp,
+                                    vertical = 10.dp,
+                                ),
+                        ) {
+                            if (icon != null) {
+                                icon(id, active)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(
+                                label,
+                                textAlign = TextAlign.Center,
+                                style =
+                                    if (icon == null) MaterialTheme.typography.labelLarge
+                                    else MaterialTheme.typography.titleSmall,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -396,8 +489,15 @@ private val languages = listOf("fr" to "Français", "nl" to "Nederlands", "de" t
 
 @Composable
 internal fun LanguageList(model: NativeDashboard) {
-    languages.forEach { (code, label) ->
-        ListRow(label, chosen = model.language == code, onClick = { model.chooseLanguage(code) })
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        languages.forEachIndexed { index, (code, label) ->
+            ListRow(
+                label,
+                chosen = model.language == code,
+                onClick = { model.chooseLanguage(code) },
+                shape = rowShape(index, languages.size),
+            )
+        }
     }
 }
 
@@ -542,11 +642,10 @@ private fun Welcome(model: NativeDashboard) {
                     }
                 }
             }
-            if (step > 0) {
-                Spacer(Modifier.height(10.dp))
-                Primary(if (step == 2) tr("Découvrir Haltigo") else tr("Continuer")) {
-                    model.intro++
-                }
+            Spacer(Modifier.height(10.dp))
+            Primary(if (step == 2) tr("Découvrir Haltigo") else tr("Continuer")) {
+                if (step == 0) AppLanguages.choose(model.activity, model.language)
+                model.intro = step + 1
             }
         }
     }

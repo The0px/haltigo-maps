@@ -315,6 +315,31 @@ internal class NativeDashboard(val activity: MainActivity) {
     var helpers by mutableStateOf<Helpers?>(null)
         private set
 
+    // A one-ride opt-in lives in this session only, never in the app preferences.
+    var shareNextRide by mutableStateOf(false)
+        private set
+
+    fun participate(enabled: Boolean) {
+        val current = frame?.takeIf { it.canShare }?.ride
+        if (current == null) {
+            shareNextRide = enabled
+        } else if (activity.enableSharing(current, enabled)) {
+            shareNextRide = false
+        }
+    }
+
+    private fun shareOnBoarding() {
+        val current = frame?.takeIf { it.canShare }?.ride ?: return
+        if (!shareNextRide || !visible) return
+        if (helpers != null) {
+            shareNextRide = false
+            return
+        }
+        // Consume before calling the service. It can synchronously publish a new frame.
+        shareNextRide = false
+        if (!activity.enableSharing(current, true)) shareNextRide = true
+    }
+
     val inTunnel
         get() =
             when (page) {
@@ -342,7 +367,9 @@ internal class NativeDashboard(val activity: MainActivity) {
     private var action: Job? = null
     private var tripJob: Job? = null
     private var boardJob: Job? = null
-    private var areaPoint: Point? = null
+    private var areaPoint by mutableStateOf<Point?>(null)
+    val loadingArea: Boolean
+        get() = areaPoint == null && !offline
     private var requestedRadius = 0
     private var lastArea = 0L
     private var lastTrip = 0L
@@ -369,7 +396,6 @@ internal class NativeDashboard(val activity: MainActivity) {
         refreshSession()
         if (!welcomed) {
             chooseCity(cities.firstOrNull { it.id == HomeCity.default(code) } ?: cities.first())
-            intro = 1
         }
     }
 
@@ -481,7 +507,9 @@ internal class NativeDashboard(val activity: MainActivity) {
         frame = TripSession.frame
         helpers = TripSession.active?.sharingState?.let(::Helpers)
         if (starting) showCurrent()
+        shareOnBoarding()
         if (stopped) {
+            shareNextRide = false
             val journey = route
             val resume = journey?.nextLeg(completed)
             if (journey != null && resume != null) {
@@ -531,6 +559,36 @@ internal class NativeDashboard(val activity: MainActivity) {
         disposed = true
         foreground(false)
         cancelAction()
+    }
+
+    val mainTab: Page?
+        get() {
+            if (plan != null || page != Page.HOME && previous.lastOrNull()?.page != Page.HOME)
+                return null
+            return when (page) {
+                Page.HOME,
+                Page.FAVORITES,
+                Page.FILTERS -> page
+                Page.SEARCH -> page.takeIf { selection == Pick.TIMETABLE }
+                else -> null
+            }
+        }
+
+    fun openTab(next: Page) {
+        if (next == mainTab) {
+            sheet =
+                if (next == Page.HOME && sheet == Sheet.PARTIAL) Sheet.FULL
+                else if (next == Page.HOME) Sheet.PARTIAL else Sheet.FULL
+            return
+        }
+        // Switching sections must not turn Android Back into a stack of tabs.
+        if (page != Page.HOME) back()
+        when (next) {
+            Page.SEARCH -> choose(Pick.TIMETABLE)
+            Page.FAVORITES,
+            Page.FILTERS -> show(next)
+            else -> sheet = Sheet.PARTIAL
+        }
     }
 
     fun show(page: Page, size: Sheet = Sheet.FULL) {
@@ -1226,6 +1284,7 @@ internal class NativeDashboard(val activity: MainActivity) {
     }
 
     fun endJourney() {
+        shareNextRide = false
         activity.handle(JSONObject().put("type", "stop"), "")
         refreshSession()
     }

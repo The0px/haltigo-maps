@@ -32,6 +32,9 @@ final class PassengerTests: XCTestCase {
         try tap("Suivant")
         capture("Permissions")
         try tap("Continuer")
+        XCTAssertTrue(app.staticTexts["Les arrêts près de toi"].waitForExistence(timeout: 5))
+        try tap("Favoris")
+        for _ in 0..<3 { try tap("Suivant") }
         try tap("Ouvrir la carte")
         XCTAssertTrue(app.buttons["Horaires"].firstMatch.waitForExistence(timeout: 12))
         let stops = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'CHARLEROI'"))

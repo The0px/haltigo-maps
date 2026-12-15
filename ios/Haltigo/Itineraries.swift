@@ -386,12 +386,35 @@ struct RidePanel: View {
             Text(lang.text(progress.source.description) + " · " + lang.text("Descendre à {0}", item.calls[ride.to].stop.name)).font(.subheadline)
             if let notice = store.notice { Text(notice).font(.headline) }
             ActionButton(title: lang.text("Je descends"), icon: "figure.walk") { store.finishLeg() }
-            Toggle(lang.text("Aider les voyageurs de cette rame"), isOn: Binding(get: { store.sharing != nil }, set: { _ in store.toggleSharing() }))
+            SharingPreference()
+            Warnings(alerts: item.alerts)
+            Button(lang.text("Arrêter le suivi"), role: .destructive) { store.stopGuidance() }
+        }
+    }
+}
+
+struct SharingPreference: View {
+    @Environment(Dashboard.self) private var store
+    var body: some View {
+        let lang = store.language
+        let riding = store.ride != nil
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(
+                get: { riding ? store.sharing != nil : store.shareNextRide },
+                set: { enable in
+                    if riding {
+                        if enable != (store.sharing != nil) { store.toggleSharing() }
+                    } else { store.shareNextRide = enable }
+                }
+            )) {
+                Label(lang.text("Aide entre voyageurs"), systemImage: "person.2.wave.2")
+                    .font(.headline)
+                Text(lang.text(riding ? "Partager pour ce trajet" : "Participer au prochain trajet"))
+                    .font(.subheadline)
+            }
             Text(lang.text("Pendant ce trajet, partage uniquement ta progression entre les arrêts, sans nom ni coordonnées GPS."))
                 .font(.footnote).foregroundStyle(.secondary)
             if store.shareError { Text(lang.text("Partage en attente de connexion")).font(.footnote) }
-            Warnings(alerts: item.alerts)
-            Button(lang.text("Arrêter le suivi"), role: .destructive) { store.stopGuidance() }
         }
     }
 }
@@ -417,7 +440,6 @@ struct WalkPanel: View {
                 HStack {
                     Chip(text: lang.text("Boussole"), symbol: "location.north.fill", selected: store.compass) {
                         store.compass.toggle()
-                        store.gps.compass(store.compass)
                         store.focus = .pedestrian
                     }
                     Chip(text: lang.text("Tout le trajet"), symbol: "map") { store.move(.fit(walk.walk.path)) }

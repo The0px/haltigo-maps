@@ -2,13 +2,13 @@ import { mkdir, copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { mapLimits, mapDay, mapWindow } from '../shared/mapBudget'
 import { cities } from '../client/regions'
-import { riderGuide } from './riderGuide'
+import { guideFor } from './riderGuide'
 import { fleetFiles } from './fleet'
 
-export async function nativeAssets(output: string) {
+export async function nativeAssets(output: string, platform: 'android' | 'ios') {
   await mkdir(output, { recursive: true })
   await fleetFiles(output)
-  await Bun.write(join(output, 'guide.json'), JSON.stringify(riderGuide))
+  await Bun.write(join(output, 'guide.json'), JSON.stringify(guideFor(platform)))
   const [daily, maximum] = mapLimits.directions.device
   await Bun.write(
     join(output, 'directions.json'),
@@ -22,18 +22,40 @@ export async function nativeAssets(output: string) {
   await copyFile('mobile/maps.json', join(output, 'maps.json'))
   // Native SDKs ignore the system night palette when JSON styling is set.
   // Apply the same quiet background and label rules on both platforms.
-  const underground = [
-    { elementType: 'geometry', stylers: [{ color: '#152337' }] },
-    { elementType: 'labels.text.fill', stylers: [{ color: '#a7bed0' }] },
-    { elementType: 'labels.text.stroke', stylers: [{ color: '#152337' }] },
-    ...rules.filter((rule) => rule.elementType.startsWith('labels')),
-    ...Object.entries({
-      'poi.park': '#123738',
+  const palettes = {
+    night: {
+      land: '#20232c',
+      label: '#d3d9e8',
+      park: '#193d36',
+      road: '#414758',
+      highway: '#56576a',
+      rail: '#83889a',
+      water: '#123d58',
+    },
+    tunnel: {
+      land: '#152337',
+      label: '#a7bed0',
+      park: '#123738',
       road: '#34465b',
-      'road.highway': '#41546a',
-      'transit.line': '#657791',
+      highway: '#41546a',
+      rail: '#657791',
       water: '#09283d',
-    }).map(([featureType, color]) => ({ featureType, elementType: 'geometry', stylers: [{ color }] })),
-  ]
-  await Bun.write(join(output, 'tunnel.json'), JSON.stringify(underground))
+    },
+  }
+  for (const [name, palette] of Object.entries(palettes)) {
+    const layers = [
+      { elementType: 'geometry', stylers: [{ color: palette.land }] },
+      { elementType: 'labels.text.fill', stylers: [{ color: palette.label }] },
+      { elementType: 'labels.text.stroke', stylers: [{ color: palette.land }] },
+      ...rules.filter((rule) => rule.elementType.startsWith('labels')),
+      ...Object.entries({
+        'poi.park': palette.park,
+        road: palette.road,
+        'road.highway': palette.highway,
+        'transit.line': palette.rail,
+        water: palette.water,
+      }).map(([featureType, color]) => ({ featureType, elementType: 'geometry', stylers: [{ color }] })),
+    ]
+    await Bun.write(join(output, name + '.json'), JSON.stringify(layers))
+  }
 }

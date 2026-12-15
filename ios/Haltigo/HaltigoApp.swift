@@ -184,8 +184,11 @@ private struct MapTools: View {
                         store.move(.point(store.position ?? store.center, max(17, store.zoom)), following: .pedestrian)
                     }
                 }
-                if !compact && store.focus != .driver && !store.active {
-                    tool(lang.text("Orienter au nord"), "location.north.line") { store.move(.north) }
+                if (!compact || store.headingUp) && store.focus != .driver && !store.active {
+                    tool(lang.text(store.headingUp ? "Orienter au nord" : "Dans le sens de la marche"),
+                         store.headingUp ? "location.north.fill" : "location.north.line", active: store.headingUp) {
+                        store.toggleBearing()
+                    }
                 }
                 Button {
                     store.preferences.pitch.toggle()

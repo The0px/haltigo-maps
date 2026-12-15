@@ -25,7 +25,7 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
         super.init()
         permission = manager.authorizationStatus
         manager.delegate = self
-        manager.headingFilter = 2
+        manager.headingFilter = 0.5
         manager.activityType = .otherNavigation
         manager.showsBackgroundLocationIndicator = true
     }
@@ -42,7 +42,17 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
         sync()
     }
 
-    func compass(_ enabled: Bool) { headingEnabled = enabled; sync() }
+    func compass(_ enabled: Bool) {
+        guard enabled != headingEnabled else { return }
+        headingEnabled = enabled
+        sync()
+    }
+
+    func direction(_ now: Int) -> Double? {
+        if let reading, reading.valid(now, maximum: 30), Double(now) - reading.time < 4,
+           reading.speed >= 1.15, (0...360).contains(reading.bearing) { return reading.bearing }
+        return heading
+    }
     private func sync() {
         let run = allowed && (visible || guiding)
         manager.allowsBackgroundLocationUpdates = run && guiding
@@ -102,9 +112,8 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
         }
     }
     func locationManager(_ manager: CLLocationManager, didUpdateHeading next: CLHeading) {
-        guard next.headingAccuracy >= 0, next.headingAccuracy < 40 else { return }
+        guard headingEnabled, visible, allowed, next.headingAccuracy >= 0, next.headingAccuracy < 40 else { return }
         let angle = next.trueHeading >= 0 ? next.trueHeading : next.magneticHeading
-        let smooth = heading.map { $0 + turn($0, angle) * 0.4 } ?? angle
-        if abs(turn(heading ?? smooth + 5, smooth)) >= 1 { heading = smooth }
+        if angle.isFinite { heading = angle }
     }
 }

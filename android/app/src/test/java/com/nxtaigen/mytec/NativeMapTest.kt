@@ -303,6 +303,53 @@ class NativeMapTest {
     }
 
     @Test
+    fun compassWorksEvenWhenTheTopOfTheScreenPointsAtTheSky() {
+        for (yaw in listOf(0.0, 90.0, 179.0, 270.0, 359.9)) {
+            val a = Math.toRadians(yaw)
+            for (degrees in 0..93) {
+                val tilt = Math.toRadians(degrees.toDouble())
+                val rotation =
+                    floatArrayOf(
+                        0f,
+                        (sin(a) * cos(tilt)).toFloat(),
+                        (-sin(a) * sin(tilt)).toFloat(),
+                        0f,
+                        (cos(a) * cos(tilt)).toFloat(),
+                        (-cos(a) * sin(tilt)).toFloat(),
+                        0f,
+                        sin(tilt).toFloat(),
+                        cos(tilt).toFloat(),
+                    )
+                assertEquals(0.0, turnDelta(yaw, screenAzimuth(rotation)!!), 0.001)
+            }
+        }
+        assertNull(screenAzimuth(FloatArray(9)))
+    }
+
+    @Test
+    fun bearingsCrossNorthAndRemainSmoothWithDelayedMapCallbacks() {
+        for (period in listOf(8L, 16L, 33L)) {
+            val filter = BearingMotion()
+            var shown = 358.0
+            var previous = shown
+            for (ms in 0L..1200L step period) {
+                val target = (358.0 + min(ms, 600) * 0.15) % 360
+                val next = filter.sample(previous % 360, target, ms, true)
+                val step = turnDelta(shown, next)
+                assertTrue(step >= -0.001)
+                assertTrue(step <= period * 0.52 + 0.001)
+                previous = shown
+                shown = next
+            }
+            assertEquals(0.0, turnDelta(shown, 88.0), 0.15)
+            assertEquals(270.0, filter.sample(270.0, null, 1300, true), 0.0)
+            assertEquals(55.0, filter.sample(270.0, 55.0, 1320, false), 0.0)
+            filter.reset()
+            assertTrue(abs(turnDelta(40.0, filter.sample(40.0, 220.0, 8000, true))) <= 8.33)
+        }
+    }
+
+    @Test
     fun onlyARealCourseOverridesTheCompassAndTurnsTakeTheShortWay() {
         val fixed = Fix(a, 5.0, 0.0, 10, 179.0)
         assertNull(travelBearing(null, fixed))

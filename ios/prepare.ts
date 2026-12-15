@@ -13,7 +13,7 @@ if (!key || !/^AIza[\w-]{35}$/.test(key))
 await writeFile('ios/Secrets.xcconfig', 'GOOGLE_MAPS_IOS_KEY = ' + key + '\n', { mode: 0o600 })
 await chmod('ios/Secrets.xcconfig', 0o600)
 const assets = 'ios/Generated'
-await nativeAssets(assets)
+await nativeAssets(assets, 'ios')
 await Bun.write(assets + '/phrases.json', JSON.stringify(nativeMessages))
 const catalog = assets + '/Resources.xcassets'
 const icon = catalog + '/AppIcon.appiconset'

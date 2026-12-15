@@ -18,13 +18,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.toColorInt
 
 internal val panelGap = Arrangement.spacedBy(9.dp)
 internal val panelContent = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 22.dp)
@@ -35,7 +37,7 @@ internal fun StopRow(
     pick: () -> Unit,
     nearby: Boolean = false,
     metresAway: Int? = null,
-    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
+    shape: ListItemShapes = rowShape(0, 1),
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val agency = place.operator?.let { agencyName(it) }
@@ -59,7 +61,7 @@ internal fun StopRow(
 }
 
 @Composable
-internal fun SearchSheet(model: NativeDashboard) {
+internal fun SearchSheet(model: NativeDashboard, inline: Boolean) {
     val input = model.searchText
     val matches = model.matches
     val field = model.selection
@@ -70,119 +72,160 @@ internal fun SearchSheet(model: NativeDashboard) {
     }
     val stops = if (input.isBlank()) model.area.stops else matches.stops
     val list = remember(stops, model.center) { stops.distinctBy { it.id }.take(18) }
-    Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            input,
-            model::lookup,
-            Modifier.padding(horizontal = 18.dp, vertical = 5.dp)
-                .fillMaxWidth()
-                .focusRequester(focus),
-            singleLine = true,
-            shape = RoundedCornerShape(22.dp),
-            placeholder = {
-                Text(
-                    when (field) {
-                        Pick.LINE -> tr("Numéro de ligne")
-                        Pick.TIMETABLE -> tr("Gare, arrêt ou ligne")
-                        else -> tr("Gare, arrêt ou adresse")
-                    },
-                )
-            },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon =
-                if (input.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { model.lookup("") }) {
-                            Icon(Icons.Default.Clear, tr("Effacer"))
+    // The IME can leave less than 90 dp of height in landscape. Keep the
+    // same input node (and focus) while moving the results beside it.
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            val scheme = MaterialTheme.colorScheme
+            TextField(
+                input,
+                model::lookup,
+                Modifier.padding(
+                        horizontal = if (inline) 8.dp else 18.dp,
+                        vertical = if (inline) 0.dp else 5.dp,
+                    )
+                    .fillMaxWidth()
+                    .focusRequester(focus),
+                singleLine = true,
+                shape = CircleShape,
+                colors =
+                    TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        focusedContainerColor = scheme.surfaceContainerHigh,
+                        unfocusedContainerColor = scheme.surfaceContainerLow,
+                    ),
+                placeholder = {
+                    Text(
+                        when (field) {
+                            Pick.LINE -> tr("Numéro de ligne")
+                            Pick.TIMETABLE -> tr("Gare, arrêt ou ligne")
+                            else -> tr("Gare, arrêt ou adresse")
+                        },
+                        maxLines = if (inline) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = {
+                    if (inline)
+                        IconButton(onClick = model::back) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour"))
+                        }
+                    else Icon(Icons.Default.Search, null)
+                },
+                trailingIcon =
+                    if (input.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { model.lookup("") }) {
+                                Icon(Icons.Default.Clear, tr("Effacer"))
+                            }
+                        }
+                    } else null,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard.clearFocus() }),
+            )
+            key(field, input) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = if (inline) PaddingValues(horizontal = 6.dp) else panelContent,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    if (inline)
+                        model.problem?.let { problem ->
+                            item("problem", "status") { Caption(problem) }
+                        }
+                    if (field == Pick.FROM && input.isBlank())
+                        item("gps", "gps") {
+                            ListRow(
+                                tr("Ma position"),
+                                icon = R.drawable.ht_locate_fixed,
+                                onClick = model::fromGPS,
+                            )
+                        }
+                    if (input.isBlank() && field != Pick.LINE && model.stars.isNotEmpty()) {
+                        item("favorites", "heading") { Section(tr("Favoris")) }
+                        itemsIndexed(
+                            model.stars,
+                            key = { _, p -> "star-" + p.id },
+                            contentType = { _, _ -> "station" },
+                        ) { index, place ->
+                            StopRow(
+                                place,
+                                { model.pick(place) },
+                                shape = rowShape(index, model.stars.size),
+                            ) {
+                                StarButton(model, place)
+                            }
                         }
                     }
-                } else null,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard.clearFocus() }),
-        )
-        key(field, input) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = panelContent,
-                verticalArrangement = panelGap,
-            ) {
-                if (field == Pick.FROM && input.isBlank())
-                    item("gps", "gps") {
-                        ListRow(
-                            tr("Ma position"),
-                            icon = R.drawable.ht_locate_fixed,
-                            onClick = model::fromGPS,
+                    val first =
+                        if (
+                            input.isNotBlank() &&
+                                field == Pick.TIMETABLE &&
+                                matches.lines.none {
+                                    it.name.equals(input.trim(), ignoreCase = true)
+                                }
                         )
+                            4
+                        else 0
+                    fun LazyListScope.results(places: List<Place>, group: String) {
+                        itemsIndexed(
+                            places,
+                            key = { _, place -> group + place.id },
+                            contentType = { _, _ -> "station" },
+                        ) { index, place ->
+                            StopRow(
+                                place,
+                                { model.pick(place) },
+                                shape = rowShape(index, places.size),
+                            )
+                        }
                     }
-                if (input.isBlank() && field != Pick.LINE && model.stars.isNotEmpty()) {
-                    item("favorites", "heading") { Section(tr("Favoris")) }
-                    items(model.stars, key = { "star-" + it.id }, contentType = { "station" }) {
-                        place ->
-                        StopRow(place, { model.pick(place) }) { StarButton(model, place) }
+                    results(list.take(first), "station-")
+                    if (field == Pick.LINE || field == Pick.TIMETABLE) {
+                        items(
+                            matches.lines.distinctBy { it.id },
+                            key = { "line-" + it.id },
+                            contentType = { "line" },
+                        ) { line ->
+                            LineRow(line, label = line.title, onClick = { model.selectLine(line) })
+                        }
                     }
-                }
-                val first =
+                    if (field != Pick.LINE) {
+                        if (input.isBlank() && !inline)
+                            item("stops", "heading") { Section(tr("Arrêts à proximité")) }
+                        val others = list.drop(first)
+                        val priority = if (matches.addresses.isEmpty()) others.size else 3
+                        results(others.take(priority), "near-")
+                        results(matches.addresses.distinctBy { it.id }, "address-")
+                        results(others.drop(priority), "extra-")
+                    }
                     if (
                         input.isNotBlank() &&
-                            field == Pick.TIMETABLE &&
-                            matches.lines.none { it.name.equals(input.trim(), ignoreCase = true) }
-                    )
-                        4
-                    else 0
-                items(
-                    list.take(first),
-                    key = { "station-" + it.id },
-                    contentType = { "station" },
-                ) { place ->
-                    StopRow(place, { model.pick(place) })
-                }
-                if (field == Pick.LINE || field == Pick.TIMETABLE) {
-                    items(
-                        matches.lines.distinctBy { it.id },
-                        key = { "line-" + it.id },
-                        contentType = { "line" },
-                    ) { line ->
-                        LineRow(line, label = line.title, onClick = { model.selectLine(line) })
+                            !model.busy &&
+                            model.problem == null &&
+                            (field == Pick.LINE || list.isEmpty()) &&
+                            matches.addresses.isEmpty() &&
+                            (field !in listOf(Pick.TIMETABLE, Pick.LINE) || matches.lines.isEmpty())
+                    ) {
+                        item("none", "empty") { Caption(tr("Aucun résultat")) }
                     }
-                }
-                if (field != Pick.LINE) {
-                    if (input.isBlank())
-                        item("stops", "heading") { Section(tr("Arrêts à proximité")) }
-                    val others = list.drop(first)
-                    val priority = if (matches.addresses.isEmpty()) others.size else 3
-                    items(
-                        others.take(priority),
-                        key = { "near-" + it.id },
-                        contentType = { "station" },
-                    ) { place ->
-                        StopRow(place, { model.pick(place) })
-                    }
-                    items(
-                        matches.addresses.distinctBy { it.id },
-                        key = { "address-" + it.id },
-                        contentType = { "address" },
-                    ) { place ->
-                        StopRow(place, { model.pick(place) })
-                    }
-                    items(
-                        others.drop(priority),
-                        key = { "extra-" + it.id },
-                        contentType = { "station" },
-                    ) { place ->
-                        StopRow(place, { model.pick(place) })
-                    }
-                }
-                if (
-                    input.isNotBlank() &&
-                        !model.busy &&
-                        model.problem == null &&
-                        (field == Pick.LINE || list.isEmpty()) &&
-                        matches.addresses.isEmpty() &&
-                        (field !in listOf(Pick.TIMETABLE, Pick.LINE) || matches.lines.isEmpty())
-                ) {
-                    item("none", "empty") { Caption(tr("Aucun résultat")) }
                 }
             }
+        },
+    ) { elements, limits ->
+        val width = limits.maxWidth
+        val height = limits.maxHeight
+        val across = inline && width >= 480.dp.roundToPx()
+        val fieldWidth = if (across) (width * .46f).toInt() else width
+        val inputBox = elements[0].measure(Constraints(maxWidth = fieldWidth, maxHeight = height))
+        val x = if (across) fieldWidth else 0
+        val y = if (across) 0 else inputBox.height
+        val results = elements[1].measure(Constraints.fixed(width - x, height - y))
+        layout(width, height) {
+            inputBox.placeRelative(0, if (across) (height - inputBox.height) / 2 else 0)
+            results.placeRelative(x, y)
         }
     }
 }
@@ -201,40 +244,53 @@ internal fun LineRow(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Row(
-            Modifier.padding(13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
-        ) {
-            ServiceBadge(badge, line.color, line.mode)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.labelMedium,
-                    color =
-                        if (cancelled) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(13.dp)) {
+            val stacked =
+                maxWidth.value / LocalDensity.current.fontScale <
+                    (238 + (badge.length - 3).coerceAtLeast(0) * 9)
+            val direction: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.labelMedium,
+                        color =
+                            if (cancelled) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            if (time != null)
-                Text(
-                    clock(time),
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            else
-                Symbol(
-                    R.drawable.ht_chevron_right,
-                    size = 18,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                ) {
+                    Box(if (stacked) Modifier.weight(1f) else Modifier) {
+                        ServiceBadge(badge, line.color, line.mode)
+                    }
+                    if (!stacked) direction(Modifier.weight(1f))
+                    if (time != null)
+                        Text(
+                            clock(time),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    else
+                        Symbol(
+                            R.drawable.ht_chevron_right,
+                            size = 18,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                }
+                if (stacked) direction(Modifier.fillMaxWidth())
+            }
         }
     }
 }
@@ -371,11 +427,41 @@ internal fun LineSheet(model: NativeDashboard) {
 
 @Composable
 internal fun FavoritesSheet(model: NativeDashboard) {
-    if (model.stars.isEmpty()) Caption(tr("Ajoute un arrêt à tes favoris avec l’étoile."))
-    model.stars.forEach { place ->
-        StopRow(place, { model.openBoard(place) }) { StarButton(model, place) }
+    val starred = model.stars
+    val nearby = remember(model.area.stops) { model.area.stops.distinctBy { it.id }.take(5) }
+    if (starred.isEmpty()) {
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = RoundedCornerShape(26.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(48.dp).background(Sun, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Symbol(R.drawable.ht_star, size = 28, tint = Ink)
+                }
+                Text(
+                    tr("Ajoute un arrêt à tes favoris avec l’étoile."),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        }
     }
-    Primary(tr("Horaires"), icon = R.drawable.ht_clock_3) { model.choose(Pick.TIMETABLE) }
+    Primary(tr("Chercher un arrêt"), icon = R.drawable.ht_map_pin) { model.openTab(Page.SEARCH) }
+    if (starred.isEmpty() && nearby.isNotEmpty()) Section(tr("Arrêts à proximité"))
+    val places = starred.ifEmpty { nearby }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        places.forEachIndexed { index, place ->
+            StopRow(place, { model.openBoard(place) }, shape = rowShape(index, places.size)) {
+                StarButton(model, place)
+            }
+        }
+    }
 }
 
 @Composable
@@ -394,39 +480,59 @@ internal fun AlertsSheet(model: NativeDashboard) {
 }
 
 @Composable
-internal fun FiltersSheet(model: NativeDashboard) {
+internal fun ApplyFilters(model: NativeDashboard, modifier: Modifier = Modifier) {
+    Primary(tr("Appliquer"), modifier = modifier, enabled = !model.busy, onClick = model::back)
+}
+
+@Composable
+internal fun FiltersSheet(model: NativeDashboard, dockApply: Boolean) {
     val f = model.filter
-    Section(tr("Réseau"))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-                "sncb" to 0xff1166b1,
-                "tec" to 0xffd8352c,
-                "stib" to 0xff1984c0,
-                "delijn" to 0xffe6ad04,
-            )
-            .forEach { (key, dot) ->
-                FilterChip(
-                    selected = f.operator == key,
-                    onClick = { model.chooseFilter(f.operator(key)) },
-                    label = { Text(agencyName(key), fontWeight = FontWeight.Bold) },
-                    shape = CircleShape,
-                    leadingIcon = {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(Color(dot)))
-                    },
-                )
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Section(tr("Réseau"))
+        if (f != MapFilter())
+            TextButton(onClick = { model.chooseFilter(MapFilter()) }) { Text(tr("Tout afficher")) }
+    }
+    val networks = listOf("sncb", "tec", "stib", "delijn")
+    ChoiceStrip(
+        networks.map { it to agencyName(it) },
+        f.operator,
+        columns = 2,
+        allowClear = true,
+        icon = { key, selected ->
+            if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp))
+            else {
+                val dot =
+                    when (key) {
+                        "sncb" -> Color(0xff1166b1)
+                        "tec" -> Color(0xffd8352c)
+                        "stib" -> Color(0xff1984c0)
+                        else -> Color(0xffe6ad04)
+                    }
+                Box(Modifier.size(13.dp).clip(CircleShape).background(dot))
             }
+        },
+    ) {
+        model.chooseFilter(f.operator(it))
     }
     Section(tr("Transport"))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("train", "bus", "tram", "metro").forEach { value ->
-            FilterChip(
-                selected = f.mode == value,
-                onClick = { model.chooseFilter(f.mode(value)) },
-                shape = CircleShape,
-                label = { Text(modeTitle(value)) },
-                leadingIcon = { Symbol(iconFor(value), size = 17) },
+    ChoiceStrip(
+        listOf("train", "bus", "tram", "metro").map { it to modeTitle(it) },
+        f.mode,
+        columns = 2,
+        allowClear = true,
+        icon = { mode, selected ->
+            Symbol(
+                iconFor(mode),
+                size = 22,
+                tint = if (selected) Ink else MaterialTheme.colorScheme.onSurface,
             )
-        }
+        },
+    ) {
+        model.chooseFilter(f.mode(it))
     }
     if (
         model.city.id == "charleroi" &&
@@ -434,32 +540,23 @@ internal fun FiltersSheet(model: NativeDashboard) {
             (f.mode == null || f.mode == "metro")
     ) {
         Section(tr("Métro léger de Charleroi"))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("M2" to "#00895E", "M3" to "#FFA320", "M4" to "#1762DE").forEach { (name, color)
-                ->
-                val selected = f.line?.name == name
-                FilterChip(
-                    selected = selected,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        if (!selected) model.pickMetro(name)
-                        else model.chooseFilter(f.copy(line = null))
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    label = { Text(name, fontWeight = FontWeight.Bold) },
-                    leadingIcon =
-                        if (selected) {
-                            { Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }
-                        } else null,
-                    colors =
-                        FilterChipDefaults.filterChipColors(
-                            labelColor =
-                                if (name == "M3") MaterialTheme.colorScheme.secondary
-                                else if (isSystemInDarkTheme()) MaterialTheme.colorScheme.primary
-                                else Color(color.toColorInt()),
-                        ),
-                )
-            }
+        ChoiceStrip(
+            listOf("M2", "M3", "M4").map { it to it },
+            f.line?.name,
+            allowClear = true,
+            icon = { line, selected ->
+                val color =
+                    when (line) {
+                        "M2" -> Color(0xff00895e)
+                        "M3" -> Color(0xffffa320)
+                        else -> Color(0xff1762de)
+                    }
+                if (selected) Icon(Icons.Default.Check, null, Modifier.size(18.dp))
+                else Box(Modifier.size(12.dp).clip(CircleShape).background(color))
+            },
+        ) { name ->
+            if (f.line?.name != name) model.pickMetro(name)
+            else model.chooseFilter(f.copy(line = null))
         }
     }
     ListRow(
@@ -468,12 +565,5 @@ internal fun FiltersSheet(model: NativeDashboard) {
         R.drawable.ht_list_filter,
         onClick = { model.choose(Pick.LINE) },
     )
-    Primary(tr("Appliquer"), enabled = !model.busy, onClick = model::back)
-    if (f != MapFilter())
-        TextButton(
-            onClick = { model.chooseFilter(MapFilter()) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(tr("Tout afficher"))
-        }
+    if (!dockApply) ApplyFilters(model)
 }

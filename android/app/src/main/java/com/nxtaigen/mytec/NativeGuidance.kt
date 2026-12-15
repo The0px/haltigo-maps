@@ -4,7 +4,6 @@ import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -96,6 +95,8 @@ internal fun VehicleSheet(model: NativeDashboard) {
                     onClick = { choose = 2 },
                 )
             }
+            if (canBoard && model.plan == null)
+                item("sharing", "sharing") { SharingPanel(model, compact = true) }
             if (canBoard)
                 item("begin", "primary") {
                     Primary(
@@ -200,10 +201,13 @@ internal fun GuidanceSheet(model: NativeDashboard) {
                     if (service?.frame?.stage == frame.stage) service.confirm()
                 }
             }
+        if (ride != null && (frame.canShare || frame.stage == Stage.WAIT))
+            item("help", "help") { SharingPanel(model) }
         item("audio", "toggle") {
-            Option(tr("Guidage vocal"), model.voice) { model.setOption("voice", it) }
+            Option(tr("Guidage vocal"), model.voice, icon = R.drawable.ht_audio_lines) {
+                model.setOption("voice", it)
+            }
         }
-        if (ride != null && frame.canShare) item("help", "help") { SharingPanel(model, ride) }
         if (ride != null && frame.stage in listOf(Stage.RIDE, Stage.ALIGHT)) {
             item("correction", "section") { Section(tr("Indiquer mon arrêt")) }
             items((ride.from..ride.to).toList(), key = { it }, contentType = { "stop" }) { i ->
@@ -242,17 +246,59 @@ internal fun GuidanceSheet(model: NativeDashboard) {
 }
 
 @Composable
-private fun SharingPanel(model: NativeDashboard, ride: Ride) {
+private fun SharingPanel(model: NativeDashboard, compact: Boolean = false) {
     val state = model.helpers
+    val aboard = model.frame?.canShare == true
+    val participating = if (aboard) state != null else model.shareNextRide
+    var explanation by remember(aboard, model.plan) { mutableStateOf(false) }
+    val text =
+        tr(
+            "Ta progression entre les arrêts aide les voyageurs du même véhicule. Haltigo la partage par Internet et Bluetooth, sans nom ni coordonnées GPS. Le partage s’arrête à la descente.",
+        )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Option(
-            tr("Partager pour ce trajet"),
-            state != null,
-            tr(
-                "Ta progression entre les arrêts aide les voyageurs du même véhicule. Haltigo la partage par Internet et Bluetooth, sans nom ni coordonnées GPS. Le partage s’arrête à la descente.",
-            ),
-        ) {
-            model.activity.enableSharing(ride, it)
+            tr("Aide entre voyageurs"),
+            participating,
+            if (aboard) tr("Partager pour ce trajet") else tr("Participer au prochain trajet"),
+            icon = R.drawable.ht_users,
+        ) { enabled ->
+            if (enabled) explanation = true else model.participate(false)
+        }
+        if (!compact && state == null)
+            Caption(
+                if (participating) tr("Le partage démarrera à bord et s’arrêtera à la descente.")
+                else tr("Le partage est facultatif. Ton GPS reste privé."),
+            )
+        if (explanation) {
+            AlertDialog(
+                onDismissRequest = { explanation = false },
+                icon = { Symbol(R.drawable.ht_users) },
+                title = { Text(tr("Aide entre voyageurs")) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(text)
+                        Spacer(Modifier.height(10.dp))
+                        Caption(
+                            tr(
+                                "Si tu refuses le Bluetooth, le partage passe uniquement par Internet.",
+                            ),
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            explanation = false
+                            model.participate(true)
+                        },
+                    ) {
+                        Text(tr("Participer"))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { explanation = false }) { Text(tr("Annuler")) }
+                },
+            )
         }
         if (state != null) {
             val label =
@@ -294,9 +340,10 @@ private fun UpdatePanel(model: NativeDashboard) {
             modifier = Modifier.fillMaxWidth(),
         )
     if (link != null) {
-        OutlinedButton(
+        FilledTonalButton(
             onClick = { model.activity.updateAction(link.first) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shapes = ButtonDefaults.shapes(),
         ) {
             Text(link.second)
         }
@@ -327,6 +374,7 @@ internal fun SettingsSheet(model: NativeDashboard) {
             onClick = { selection = 2 },
         )
     }
+    SharingPanel(model)
     Section(tr("Carte"))
     Column(verticalArrangement = gap) {
         Option(
@@ -390,28 +438,17 @@ internal fun SettingsSheet(model: NativeDashboard) {
         )
     }
     Section(tr("Vitesse de marche"))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        listOf("relaxed" to tr("Tranquille"), "normal" to tr("Normale"), "brisk" to tr("Rapide"))
-            .forEach { (key, title) ->
-                FilterChip(
-                    selected = model.pace == key,
-                    onClick = { model.pace(key) },
-                    label = { Text(title) },
-                    shape = CircleShape,
-                )
-            }
-    }
+    ChoiceStrip(
+        listOf("relaxed" to tr("Tranquille"), "normal" to tr("Normale"), "brisk" to tr("Rapide")),
+        selected = model.pace,
+        onPick = model::pace,
+    )
     Section(tr("Marge avant le départ"))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        listOf(0, 60, 120, 300).forEach { sec ->
-            FilterChip(
-                selected = model.margin == sec,
-                onClick = { model.margin(sec) },
-                label = { Text((sec / 60).toString() + " " + tr("min")) },
-                shape = CircleShape,
-            )
-        }
-    }
+    ChoiceStrip(
+        listOf(0, 60, 120, 300).map { it to ((it / 60).toString() + "\u00a0" + tr("min")) },
+        selected = model.margin,
+        onPick = model::margin,
+    )
     Section(tr("Aide et nouveautés"))
     ListRow(
         tr("Revoir le tutoriel"),

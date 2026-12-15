@@ -1,8 +1,6 @@
 package com.nxtaigen.mytec
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -30,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 @Composable
@@ -49,20 +48,33 @@ internal fun MapScreen(model: NativeDashboard) {
         val expanded = model.sheet == Sheet.FULL || keyboard > 0.dp
         val compact = model.sheet == Sheet.COMPACT && !expanded
         val open = model.page
+        val inlineSearch = open == Page.SEARCH && keyboard > 0.dp && available < 250.dp
+        val tab = model.mainTab?.takeIf { keyboard == 0.dp && available >= 195.dp }
+        val textScale = density.fontScale.coerceIn(1f, 1.6f)
+        val menuHeight = if (tab == null) 0.dp else 82.dp + 10.dp * (textScale - 1f)
         val guiding = model.follow == Follow.DRIVER || open == Page.GUIDANCE
-        val banner = if (open == Page.HOME || guiding) 76.dp else 0.dp
+        val banner = if (open == Page.HOME || guiding) 70.dp else 0.dp
         val requested =
             if (wide || expanded) available
             else if (compact) {
-                if (open == Page.HOME) 116.dp else 104.dp
+                105.dp + menuHeight + 66.dp * (textScale - 1f)
             } else {
-                val partial = if (open == Page.HOME) 306.dp else 350.dp
-                minOf(partial, available * 0.48f).coerceAtLeast(156.dp)
+                val partial =
+                    if (open == Page.HOME) 214.dp + menuHeight + 164.dp * (textScale - 1f)
+                    else 350.dp
+                minOf(partial, available * (0.49f + 0.28f * (textScale - 1f)))
+                    .coerceAtLeast(minOf(available, 110.dp + menuHeight))
             }
         val height = minOf(requested, available)
-        val currentHeight by animateDpAsState(height, animationSpec = tween(230), label = "Panneau")
+        val currentHeight by
+            animateDpAsState(
+                height,
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                label = "Panneau",
+            )
         val depth = if (wide || keyboard > 0.dp) available else minOf(available, currentHeight)
         val compactHeader = available < 250.dp
+        val dockApply = open == Page.FILTERS && height - menuHeight >= 325.dp && !compact
         // The GL map keeps its size when opening a sheet or the keyboard.
         // Its geographic anchor only moves after the target changes.
         val insetBottom =
@@ -109,22 +121,25 @@ internal fun MapScreen(model: NativeDashboard) {
                 // The scroll child must be measured only within the visible
                 // viewport. Translating a full-height sheet hides its last rows.
                 Modifier.align(Alignment.BottomStart)
-                    .width(column)
+                    .width(if (inlineSearch) maxWidth else column)
                     .height(depth + feet + if (wide) top else 0.dp),
             shape =
                 if (wide) RoundedCornerShape(0.dp)
                 else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 12.dp,
+            shadowElevation = 7.dp,
         ) {
             Column(
                 Modifier.fillMaxSize().padding(top = if (wide) top else 0.dp, bottom = feet),
             ) {
-                if (!wide && !compactHeader && keyboard == 0.dp) SheetHandle(model)
-                SheetHeader(model, compact && !wide || compactHeader)
+                if (
+                    !wide && !compactHeader && keyboard == 0.dp && (tab == null || tab == Page.HOME)
+                )
+                    SheetHandle(model)
+                if (!inlineSearch) SheetHeader(model, compact && !wide || compactHeader)
                 if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 model.problem
-                    ?.takeUnless { compact && !wide }
+                    ?.takeUnless { compact && !wide || inlineSearch }
                     ?.let {
                         Text(
                             it,
@@ -142,7 +157,7 @@ internal fun MapScreen(model: NativeDashboard) {
                     Modifier.fillMaxWidth()
                         .weight(1f)
                         .then(
-                            if (wide || keyboard > 0.dp) Modifier
+                            if (wide || keyboard > 0.dp || tab != null && tab != Page.HOME) Modifier
                             else Modifier.nestedScroll(rememberSheetScroll(model)),
                         ),
                 ) {
@@ -150,7 +165,7 @@ internal fun MapScreen(model: NativeDashboard) {
                         if (wide || !compact || open == Page.HOME) {
                             when (open) {
                                 Page.HOME -> HomeSheet(model)
-                                Page.SEARCH -> SearchSheet(model)
+                                Page.SEARCH -> SearchSheet(model, inlineSearch)
                                 Page.BOARD -> BoardSheet(model)
                                 Page.VEHICLE -> VehicleSheet(model)
                                 Page.LINE -> LineSheet(model)
@@ -173,7 +188,7 @@ internal fun MapScreen(model: NativeDashboard) {
                                             Page.ROUTE -> RouteSheet(model)
                                             Page.WALK -> WalkSheet(model)
                                             Page.FAVORITES -> FavoritesSheet(model)
-                                            Page.FILTERS -> FiltersSheet(model)
+                                            Page.FILTERS -> FiltersSheet(model, dockApply)
                                             Page.SETTINGS -> SettingsSheet(model)
                                             Page.ALERTS -> AlertsSheet(model)
                                             else -> Unit
@@ -183,6 +198,9 @@ internal fun MapScreen(model: NativeDashboard) {
                         }
                     }
                 }
+                if (dockApply)
+                    ApplyFilters(model, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                if (tab != null) MainNavigation(model, tab, column.value / textScale < 297)
             }
         }
         VehicleChooser(model)
@@ -251,6 +269,19 @@ private fun rememberSheetScroll(model: NativeDashboard): NestedScrollConnection 
         object : NestedScrollConnection {
             private var drag = 0f
 
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (
+                    source != NestedScrollSource.UserInput ||
+                        model.page != Page.HOME ||
+                        model.sheet == Sheet.FULL ||
+                        available.y >= 0f
+                )
+                    return Offset.Zero
+                // Expand before scrolling short lists, to keep the search field in reach.
+                drag = minOf(drag, 0f) + available.y
+                return Offset(0f, available.y)
+            }
+
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
@@ -288,25 +319,107 @@ private fun rememberSheetScroll(model: NativeDashboard): NestedScrollConnection 
 
 @Composable
 private fun TopBar(model: NativeDashboard, modifier: Modifier) {
-    Surface(
+    val colors = MaterialTheme.colorScheme
+    Row(
         modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(26.dp),
-        shadowElevation = 4.dp,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(
-            Modifier.heightIn(min = 64.dp)
-                .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Brand(model.city.name, Modifier.weight(1f))
-            SymbolButton(R.drawable.ht_star, tr("Favoris")) { model.show(Page.FAVORITES) }
-            Box {
-                SymbolButton(R.drawable.ht_bell, tr("Perturbations")) { model.show(Page.ALERTS) }
-                if (model.alerts.isNotEmpty())
-                    Badge(Modifier.align(Alignment.TopEnd).padding(end = 9.dp, top = 8.dp))
+        Box(Modifier.weight(1f).padding(end = 14.dp)) {
+            Surface(
+                Modifier.widthIn(max = 212.dp),
+                color = colors.surfaceContainerLowest,
+                shape = CircleShape,
+                shadowElevation = 3.dp,
+            ) {
+                Brand(
+                    model.city.name,
+                    Modifier.padding(start = 9.dp, end = 16.dp, top = 7.dp, bottom = 7.dp),
+                )
             }
-            SymbolButton(R.drawable.ht_settings, tr("Paramètres")) { model.show(Page.SETTINGS) }
+        }
+        Surface(
+            shape = CircleShape,
+            color = colors.surfaceContainerLowest,
+            shadowElevation = 3.dp,
+        ) {
+            Row(Modifier.padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    SymbolButton(R.drawable.ht_bell, tr("Perturbations")) {
+                        model.show(Page.ALERTS)
+                    }
+                    if (model.alerts.isNotEmpty())
+                        Badge(Modifier.align(Alignment.TopEnd).padding(end = 9.dp, top = 8.dp))
+                }
+                SymbolButton(R.drawable.ht_settings, tr("Paramètres")) { model.show(Page.SETTINGS) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainNavigation(model: NativeDashboard, selected: Page, narrow: Boolean) {
+    val palette = MaterialTheme.colorScheme
+    val entries =
+        listOf(
+            Triple(Page.HOME, R.drawable.ht_map, tr("Carte")),
+            Triple(
+                Page.SEARCH,
+                R.drawable.ht_clock_3,
+                if (model.language == "nl") tr("Départs") else tr("Horaires"),
+            ),
+            Triple(Page.FAVORITES, R.drawable.ht_star, tr("Favoris")),
+            Triple(
+                Page.FILTERS,
+                R.drawable.ht_sliders_horizontal,
+                when {
+                    narrow -> tr("Filtres")
+                    model.language == "de" -> tr("Transport")
+                    else -> tr("Transports")
+                },
+            ),
+        )
+    NavigationBar(
+        containerColor = palette.surfaceContainerLow,
+        tonalElevation = 0.dp,
+        windowInsets = WindowInsets(0, 0, 0, 0),
+    ) {
+        for ((key, icon, title) in entries) {
+            val current = selected == key
+            NavigationBarItem(
+                selected = current,
+                onClick = { model.openTab(key) },
+                icon = {
+                    BadgedBox(
+                        badge = { if (key == Page.FILTERS && model.filter != MapFilter()) Badge() },
+                    ) {
+                        Symbol(icon, size = 23)
+                    }
+                },
+                label = {
+                    Text(
+                        title,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelMedium,
+                        textAlign = TextAlign.Center,
+                        fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+                        autoSize =
+                            androidx.compose.foundation.text.TextAutoSize.StepBased(
+                                minFontSize = 8.sp,
+                                maxFontSize = if (narrow) 12.sp else 13.sp,
+                                stepSize = 0.5.sp,
+                            ),
+                    )
+                },
+                colors =
+                    NavigationBarItemDefaults.colors(
+                        indicatorColor = Sun,
+                        selectedIconColor = Ink,
+                        selectedTextColor = palette.onSurface,
+                        unselectedIconColor = palette.onSurfaceVariant,
+                        unselectedTextColor = palette.onSurfaceVariant,
+                    ),
+            )
         }
     }
 }
@@ -334,7 +447,9 @@ private fun MapDock(model: NativeDashboard, modifier: Modifier, tall: Boolean) {
                     ) {
                         Symbol(
                             if (along) R.drawable.ht_navigation else R.drawable.ht_compass,
-                            if (along) tr("Orienter au nord") else tr("Dans le sens de la marche"),
+                            label =
+                                if (along) tr("Orienter au nord")
+                                else tr("Dans le sens de la marche"),
                         )
                     }
                 }
@@ -377,7 +492,7 @@ private fun MapDock(model: NativeDashboard, modifier: Modifier, tall: Boolean) {
                 IconButton(onClick = { model.locate() }) {
                     Symbol(
                         R.drawable.ht_locate_fixed,
-                        tr("Ma position"),
+                        label = tr("Ma position"),
                         tint =
                             if (model.follow == Follow.USER || model.follow == Follow.HEADING)
                                 MaterialTheme.colorScheme.primary
@@ -404,7 +519,7 @@ private fun SheetHandle(model: NativeDashboard) {
     val label = if (full) tr("Réduire") else tr("Agrandir")
     Box(
         Modifier.fillMaxWidth()
-            .height(36.dp)
+            .height(30.dp)
             .draggable(
                 drag,
                 Orientation.Vertical,
@@ -427,8 +542,8 @@ private fun SheetHandle(model: NativeDashboard) {
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.width(46.dp)
-                .height(5.dp)
+            Modifier.width(36.dp)
+                .height(4.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.46f)),
         )
@@ -534,7 +649,7 @@ internal fun StarButton(model: NativeDashboard, stop: Place) {
     val active = model.stars.any { it.id == stop.id }
     IconButton(onClick = { model.star(stop) }) {
         if (active) Icon(Icons.Default.Star, tr("Retirer des favoris"), tint = Color(0xFFD59B00))
-        else Symbol(R.drawable.ht_star, tr("Ajouter aux favoris"))
+        else Symbol(R.drawable.ht_star, label = tr("Ajouter aux favoris"))
     }
 }
 
@@ -561,51 +676,21 @@ internal fun HomeSheet(model: NativeDashboard) {
                     onClick = model::showCurrent,
                 )
             }
-        } else
-            item("plan", "primary") {
-                Surface(
-                    onClick = { model.choose(Pick.TO) },
-                    shape = RoundedCornerShape(28.dp),
-                    color = Sun,
-                    contentColor = Ink,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        Modifier.heightIn(min = 64.dp)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+        } else item("plan", "primary") { DestinationSearch { model.choose(Pick.TO) } }
+        if (model.filter != MapFilter() && model.plan == null) {
+            item("filter", "applied") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = { model.openTab(Page.FILTERS) },
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Symbol(R.drawable.ht_route, size = 26)
-                        Text(
-                            tr("Où vas-tu ?"),
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Box(
-                            Modifier.size(37.dp).background(Ink, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Symbol(R.drawable.ht_arrow_up_right, size = 21, tint = Color.White)
-                        }
+                        Symbol(R.drawable.ht_sliders_horizontal, size = 18)
+                        Spacer(Modifier.width(6.dp))
+                        Text(model.filter.label(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                }
-            }
-        item("actions", "actions") {
-            Row(
-                Modifier.fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 5.dp)
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                HomeAction(R.drawable.ht_clock_3, tr("Horaires")) { model.choose(Pick.TIMETABLE) }
-                HomeAction(
-                    R.drawable.ht_sliders_horizontal,
-                    model.filter.label().ifBlank { tr("Transports") },
-                    selected = model.filter != MapFilter(),
-                ) {
-                    model.show(Page.FILTERS)
+                    TextButton(onClick = { model.chooseFilter(MapFilter()) }) {
+                        Text(tr("Tout afficher"))
+                    }
                 }
             }
         }
@@ -622,7 +707,8 @@ internal fun HomeSheet(model: NativeDashboard) {
         item("close", "title") { Section(tr("Arrêts à proximité")) }
         if (places.isEmpty())
             item("none", "status") {
-                Caption(if (model.offline) tr("Hors connexion") else tr("Aucun arrêt à proximité"))
+                if (model.loadingArea) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else Caption(if (model.offline) tr("Hors connexion") else tr("Aucun arrêt à proximité"))
             }
         itemsIndexed(places, key = { _, p -> p.id }, contentType = { _, _ -> "station" }) {
             index,
@@ -645,50 +731,35 @@ internal fun HomeSheet(model: NativeDashboard) {
 }
 
 @Composable
-private fun RowScope.HomeAction(
-    @DrawableRes icon: Int,
-    label: String,
-    selected: Boolean = false,
-    go: () -> Unit,
-) {
+private fun DestinationSearch(onClick: () -> Unit) {
     val palette = MaterialTheme.colorScheme
-    val time = icon == R.drawable.ht_clock_3
-    val container =
-        when {
-            selected -> palette.primary
-            time -> palette.primaryContainer
-            else -> palette.tertiaryContainer
-        }
-    val textColor =
-        when {
-            selected -> palette.onPrimary
-            time -> palette.onPrimaryContainer
-            else -> palette.onTertiaryContainer
-        }
-    FilledTonalButton(
-        onClick = go,
-        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 54.dp),
-        colors =
-            ButtonDefaults.filledTonalButtonColors(
-                containerColor = container,
-                contentColor = textColor,
-            ),
-        shape = RoundedCornerShape(20.dp),
-        contentPadding = PaddingValues(8.dp, 12.dp),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        color = if (isSystemInDarkTheme()) palette.surfaceContainerHigh else Ink,
+        contentColor = Color.White,
+        shape = CircleShape,
     ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-            maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.18f) 1 else 2,
+        Row(
+            Modifier.heightIn(min = 60.dp)
+                .padding(start = 9.dp, end = 19.dp, top = 8.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Symbol(icon, size = 21)
+            Box(
+                Modifier.size(44.dp).background(Sun, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Search, null, Modifier.size(26.dp), tint = Ink)
+            }
             Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
+                tr("Où vas-tu ?"),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.4).sp,
             )
+            Symbol(R.drawable.ht_arrow_up_right, size = 21, tint = Color.White)
         }
     }
 }

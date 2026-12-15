@@ -24,6 +24,60 @@ internal fun compassBearing(
     return compass?.takeIf { compassRecent && it.isFinite() }
 }
 
+// When the device stands upright its top edge points into the sky. Blend
+// toward the back camera axis before that projection becomes singular.
+// The input has already been remapped to the current display orientation.
+internal fun screenAzimuth(matrix: FloatArray): Double? {
+    val tilt = matrix[7].toDouble()
+    val mix = ((abs(tilt) - 0.58) / 0.32).coerceIn(0.0, 1.0)
+    val weight = mix * mix * (3 - 2 * mix)
+    val east = (1 - weight) * matrix[1] - sign(tilt) * weight * matrix[2]
+    val north = (1 - weight) * matrix[4] - sign(tilt) * weight * matrix[5]
+    if (!east.isFinite() || !north.isFinite() || hypot(east, north) < 0.2) return null
+    return Math.toDegrees(atan2(east, north))
+}
+
+// Ease the most recent absolute heading once, on the display clock. Reading
+// the last submitted angle avoids feeding an older asynchronous SDK frame
+// back into the filter, which otherwise produces a visible step backwards.
+internal class BearingMotion {
+    private var last: Double? = null
+    private var frame = 0L
+
+    fun reset() {
+        last = null
+    }
+
+    fun sample(current: Double, goal: Double?, ms: Long, animate: Boolean): Double {
+        if (goal == null || !goal.isFinite()) {
+            reset()
+            return current
+        }
+        val dt = ms - frame
+        val previous = last?.takeIf { dt in 0..180 && abs(turnDelta(current, it)) < 32 }
+        val start = previous ?: current
+        val step = if (previous == null) 16.0 else dt.coerceIn(0, 42).toDouble()
+        val turn = turnDelta(start, goal)
+        val amount = abs(turn)
+        val tau =
+            when {
+                amount < 2 -> 95.0
+                amount < 15 -> 70.0
+                else -> 58.0
+            }
+        val maxStep = 0.52 * step
+        val angle =
+            when {
+                !animate -> goal
+                amount <= 0.12 -> start
+                else -> start + (turn * (1 - exp(-step / tau))).coerceIn(-maxStep, maxStep)
+            }
+        frame = ms
+        last = angle
+        return angle
+    }
+}
+
 // Presentation only. The dot and its camera sample the same point on the
 // monotonic clock. Neither that point nor its velocity leaves this view.
 internal class LocationPresentation {

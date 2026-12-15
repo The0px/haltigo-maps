@@ -50,6 +50,7 @@ for (const name of [
   'cities.json',
   'guide.json',
   'maps.json',
+  'night.json',
   'tunnel.json',
   'directions.json',
   'fleet.json',

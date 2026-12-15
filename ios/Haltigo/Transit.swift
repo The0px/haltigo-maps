@@ -233,6 +233,7 @@ struct Vehicle: Decodable, Identifiable, Service {
     let trace: Motion?
     let family: String?
     let turns: [Double]?
+    var bearing: Double? = nil
     var id: String { run.id }
     var label: String {
         switch source {

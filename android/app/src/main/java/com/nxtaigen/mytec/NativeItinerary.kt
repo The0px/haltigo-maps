@@ -208,25 +208,29 @@ internal fun PlannerSheet(model: NativeDashboard) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             ListRow(
                 if (model.useGPS) tr("Ma position") else from?.name ?: tr("Départ"),
                 detail =
                     if (model.useGPS && from == null) tr("Recherche du signal GPS…")
                     else from?.hint,
                 icon = R.drawable.ht_locate_fixed,
+                shape = rowShape(0, 2),
                 onClick = { model.choose(Pick.FROM) },
             )
             ListRow(
                 to?.name ?: tr("Où vas-tu ?"),
                 to?.hint,
                 R.drawable.ht_map_pin,
+                shape = rowShape(1, 2),
                 onClick = { model.choose(Pick.TO) },
             )
         }
-        SymbolButton(R.drawable.ht_arrow_down_up, tr("Inverser"), model::swap)
+        FilledTonalIconButton(onClick = model::swap) {
+            Symbol(R.drawable.ht_arrow_down_up, label = tr("Inverser"))
+        }
     }
-    if (!model.useGPS)
+    if (!model.useGPS && from == null)
         TextButton(onClick = model::fromGPS) {
             Symbol(R.drawable.ht_locate_fixed, size = 18)
             Spacer(Modifier.width(8.dp))
@@ -239,20 +243,31 @@ internal fun PlannerSheet(model: NativeDashboard) {
         onClick = { model.show(Page.FILTERS) },
     )
     Primary(
-        tr("Calculer l’itinéraire"),
-        icon = R.drawable.ht_route,
-        enabled = ready,
-        onClick = model::planRoutes,
+        when {
+            from == null -> tr("Choisir le départ")
+            to == null -> tr("Choisir la destination")
+            else -> tr("Calculer l’itinéraire")
+        },
+        icon = if (ready) R.drawable.ht_route else R.drawable.ht_map_pin,
+        enabled = !model.busy,
+        onClick = {
+            when {
+                from == null -> model.choose(Pick.FROM)
+                to == null -> model.choose(Pick.TO)
+                else -> model.planRoutes()
+            }
+        },
     )
-    OutlinedButton(
-        onClick = { model.openWalk() },
-        enabled = ready,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-    ) {
-        Symbol(R.drawable.ht_footprints)
-        Spacer(Modifier.width(8.dp))
-        Text(tr("Tout à pied"))
-    }
+    if (ready)
+        FilledTonalButton(
+            onClick = { model.openWalk() },
+            enabled = ready,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+        ) {
+            Symbol(R.drawable.ht_footprints)
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Tout à pied"))
+        }
 }
 
 @Composable

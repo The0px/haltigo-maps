@@ -32,6 +32,10 @@ extension Dashboard {
             self.notice = nil
             self.gps.guide(true)
             self.show(.ride, .small)
+            if self.shareNextRide {
+                self.shareNextRide = false
+                self.sharing = Assistance(route.run, count: trip.calls.count)
+            }
             self.navigate()
             let point = route.course.point(self.progress?.offset ?? route.offsets[route.from])
             self.move(.point(point, 17.4), following: .vehicle)
@@ -45,7 +49,6 @@ extension Dashboard {
             self.compass = true
             self.notice = nil
             self.gps.guide(true)
-            self.gps.compass(true)
             self.level = .small
             self.move(.point(self.position ?? walk.course.point(0), 19), following: .pedestrian)
             self.navigate()
@@ -55,7 +58,6 @@ extension Dashboard {
         stopSharing()
         pendingGuidance = nil
         compass = false
-        gps.compass(false)
         gps.guide(false)
         guide.end()
         walkStarted = false

@@ -42,6 +42,8 @@ final class Dashboard {
     var language: Language
     var city: City
     var welcomed: Bool
+    var readEdition: String?
+    var hasNews: Bool { welcomed && !active && Handbook.current.edition != readEdition }
     var favorites: [Stop]
     var page: Page = .home
     var level: Level = .small
@@ -57,6 +59,7 @@ final class Dashboard {
     var at = Date.now
     var scheduled = false
     var arriveBy = false
+    var vehicleChoices: [Vehicle] = []
     var timePicker = false
     var pickerArrival = false
     var boardAt: Date?
@@ -83,8 +86,15 @@ final class Dashboard {
     var fleetVersion = 0
     var cameraVersion = 0
     var viewport: Viewport?
-    var focus: Focus = .free
-    var compass = false
+    var focus: Focus = .free {
+        didSet {
+            if oldValue == .rider && focus != .rider && !walkStarted { compass = false }
+        }
+    }
+    var compass = false {
+        didSet { gps.compass(compass) }
+    }
+    var headingUp: Bool { focus == .rider && compass }
     var visible = false
     var now = unixTime()
     var ride: RideRoute?
@@ -94,6 +104,7 @@ final class Dashboard {
     var walkNext: Leg?
     var walkStarted = false
     var upcoming: String?
+    var shareNextRide = false
     var sharing: Assistance?
     var peerHint: Assistance.Sample?
     var shareError = false
@@ -129,6 +140,7 @@ final class Dashboard {
         center = home.coord
         preferences = UserPrefs(defaults)
         welcomed = defaults.bool(forKey: "welcomed")
+        readEdition = defaults.string(forKey: "news.edition")
         favorites = defaults.data(forKey: "stars").flatMap { try? JSONDecoder().decode([Stop].self, from: $0) } ?? []
         gps.onNewFix = { [weak self] in self?.newFix() }
         expireBoards()
@@ -177,7 +189,13 @@ final class Dashboard {
             move(.point(center, 15.8))
         }
     }
+    func markNewsRead() {
+        readEdition = Handbook.current.edition
+        defaults.set(readEdition, forKey: "news.edition")
+    }
+
     func enter() {
+        markNewsRead()
         welcomed = true
         defaults.set(true, forKey: "welcomed")
         defaults.set(language.rawValue, forKey: "language")
@@ -210,6 +228,7 @@ final class Dashboard {
     func newFix() {
         now = unixTime()
         if gps.denied {
+            compass = false
             waitingForPosition = false
             pendingGuidance = nil
             if active { stopGuidance() }
@@ -223,6 +242,16 @@ final class Dashboard {
             move(.point(position, 16.8), following: .rider)
         }
         if active { navigate() }
+    }
+    func toggleBearing() {
+        if headingUp {
+            compass = false
+            move(.north, following: .rider)
+        } else {
+            guard !gps.denied else { problem = "Localisation désactivée"; return }
+            compass = true
+            if focus != .rider || position == nil { locate() }
+        }
     }
     func locate() {
         if let position { move(.point(position, max(zoom, 16.6)), following: .rider) }
@@ -330,7 +359,6 @@ final class Dashboard {
         walkNext = nil
         focus = .free
         compass = false
-        gps.compass(false)
         pendingGuidance = nil
     }
     func back() {

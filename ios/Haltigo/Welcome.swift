@@ -39,11 +39,20 @@ struct Welcome: View {
         }
     }
     var body: some View {
-        let lang = store.language
         NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
+            if step == 3 && !Handbook.current.steps.isEmpty {
+                TourPages(back: { step = 2 }) { store.enter() }
+            } else {
+                setup
+            }
+        }.frame(maxWidth: 700)
+    }
+
+    private var setup: some View {
+        let lang = store.language
+        return VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 5) {
-                    ForEach(0..<4) { i in Capsule().fill(i <= step ? Color.sunflower : Color.secondary.opacity(0.14)).frame(height: 5) }
+                    ForEach(0..<3) { i in Capsule().fill(i <= step ? Color.sunflower : Color.secondary.opacity(0.14)).frame(height: 5) }
                 }.accessibilityHidden(true).padding(.horizontal, 22)
                 if step == 1 {
                     List {
@@ -93,17 +102,12 @@ struct Welcome: View {
                                 }.buttonStyle(.glass).disabled(store.preferences.alerts || store.notificationError)
                                 Text(lang.text("Tout est facultatif. Tu peux changer d’avis dans les paramètres."))
                                     .font(.footnote).foregroundStyle(.secondary)
-                            } else {
-                                tip("map", lang.text("Explore la carte"), lang.text("Touche une ligne, un véhicule ou un arrêt pour voir les horaires."))
-                                tip("signpost.right", lang.text("Prépare ton trajet"), lang.text("Choisis ta destination, ton réseau et l’heure à laquelle tu veux arriver."))
-                                tip("figure.walk", lang.text("Suis le trajet"), lang.text("Commence la marche puis indique quand tu montes à bord."))
-                                tip("clock", lang.text("En direct ou estimé"), lang.text("Sans position récente, les véhicules avancent d’après les horaires."))
                             }
                         }.padding(.horizontal, 24).padding(.vertical, 15)
                     }
                 }
             }
-            .navigationTitle(step == 0 ? "" : lang.text(step == 1 ? "Ville de départ" : step == 2 ? "Autorisations" : "Comment ça marche"))
+            .navigationTitle(step == 0 ? "" : lang.text(step == 1 ? "Ville de départ" : "Autorisations"))
             .navigationBarTitleDisplayMode(step == 0 ? .inline : .large)
             .toolbar {
                 if step > 0 {
@@ -113,13 +117,161 @@ struct Welcome: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                ActionButton(title: lang.text(step == 3 ? "Ouvrir la carte" : step == 2 ? "Continuer" : "Suivant"),
-                             icon: step == 3 ? "map" : "arrow.right") {
+                ActionButton(title: lang.text(step == 2 ? "Continuer" : "Suivant"),
+                             icon: "arrow.right") {
                     withAnimation(reduced ? nil : .snappy) {
-                        if step == 3 { store.enter() } else { step += 1 }
+                        if step == 2 && Handbook.current.steps.isEmpty { store.enter() } else { step += 1 }
                     }
                 }.padding(.horizontal, 22).padding(.vertical)
             }
-        }.frame(maxWidth: 700)
+    }
+}
+
+struct Handbook: Decodable {
+    struct Step: Decodable {
+        let kind: String
+        let title: String
+        let body: String
+        var icon: String {
+            switch kind {
+            case "stop": return "mappin.and.ellipse"
+            case "arrive": return "clock.badge.checkmark"
+            case "line": return "tram.fill"
+            default: return "location.north.fill"
+            }
+        }
+    }
+
+    struct Note: Decodable, Identifiable {
+        let id: String
+        let title: String
+        let lines: [String]
+    }
+
+    let steps: [Step]
+    let notes: [Note]
+    var edition: String? { notes.first?.id }
+
+    static let current = bundleData("guide", as: Handbook.self) ?? Handbook(steps: [], notes: [])
+}
+
+struct TourPages: View {
+    @Environment(Dashboard.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var page = 0
+    @State private var starred = false
+    var back: (() -> Void)? = nil
+    let finish: () -> Void
+
+    private let steps = Handbook.current.steps
+    var body: some View {
+        let lang = store.language
+        let last = page == steps.count - 1
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                ForEach(steps.indices, id: \.self) { i in
+                    Capsule().fill(i <= page ? Color.sunflower : Color.secondary.opacity(0.14)).frame(height: 5)
+                }
+            }.accessibilityHidden(true).padding(.horizontal, 23)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    let step = steps[page]
+                    HStack {
+                        Image(systemName: step.icon).font(.system(size: 38, weight: .semibold))
+                            .foregroundStyle(Color.nightInk).frame(width: 84, height: 84)
+                            .background(Color.sunflower, in: .rect(cornerRadius: 28))
+                            .accessibilityHidden(true)
+                        Spacer()
+                        Text("\(page+1) / \(steps.count)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    Text(lang.text(step.title)).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Text(lang.text(step.body)).font(.title3).fixedSize(horizontal: false, vertical: true)
+                    if step.kind == "stop" {
+                        Button { starred.toggle() } label: {
+                            HStack {
+                                Image(systemName: "tram.fill")
+                                Text(store.city.name(lang)).font(.headline)
+                                Spacer()
+                                Image(systemName: starred ? "star.fill" : "star")
+                                    .foregroundStyle(starred ? Color.orange : .accentColor)
+                                    .contentTransition(.symbolEffect(.replace))
+                            }.padding(.vertical, 8).padding(.horizontal, 4)
+                        }
+                        .buttonStyle(.glass)
+                        .accessibilityLabel(lang.text("Favoris"))
+                        .accessibilityAddTraits(starred ? .isSelected : [])
+                    }
+                }
+                .padding(24)
+            }.id(page)
+        }
+        .navigationTitle(lang.text("Découvrir Haltigo"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if page > 0 || back != nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(lang.text("Retour"), systemImage: "chevron.left") {
+                        if page > 0 { page -= 1 } else { back?() }
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(lang.text("Passer le tutoriel"), systemImage: "xmark", action: finish)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            ActionButton(title: lang.text(last ? (back == nil ? "Fermer" : "Ouvrir la carte") : "Suivant"),
+                         icon: last ? "checkmark" : "arrow.right") {
+                withAnimation(reduced ? nil : .snappy) {
+                    if last { finish() } else { page += 1 }
+                }
+            }.padding(.horizontal, 22).padding(.vertical)
+        }
+    }
+}
+
+struct NewsButton: View {
+    @Environment(Dashboard.self) private var store
+    @State private var presented = false
+    let compact: Bool
+    var body: some View {
+        let lang = store.language
+        if let latest = Handbook.current.notes.first {
+            HStack(spacing: 12) {
+                Button { presented = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(lang.text("Nouveautés")).font(.headline)
+                            if compact { Text(lang.text(latest.title)).font(.subheadline).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        if !compact { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+                    }.frame(minHeight: 44).contentShape(.rect)
+                }.buttonStyle(.plain)
+                if compact {
+                    Button(lang.text("Fermer"), systemImage: "xmark") { store.markNewsRead() }
+                        .labelStyle(.iconOnly).buttonStyle(.glass).frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            .padding(compact ? 12 : 0)
+            .background(Color.accentColor.opacity(compact ? 0.09 : 0), in: .rect(cornerRadius: 20))
+            .sheet(isPresented: $presented, onDismiss: { store.markNewsRead() }) {
+                NavigationStack {
+                    List {
+                        ForEach(Handbook.current.notes) { note in
+                            Section(lang.text(note.title)) {
+                                ForEach(note.lines, id: \.self) { line in
+                                    Text(lang.text(line)).padding(.vertical, 5)
+                                }
+                            }
+                        }
+                    }
+                    .navigationTitle(lang.text("Nouveautés"))
+                    .toolbar { Button(lang.text("Fermer")) { presented = false } }
+                }
+            }
+        }
     }
 }

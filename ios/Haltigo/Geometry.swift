@@ -151,8 +151,9 @@ struct VehiclePosition {
     let track: Course?
     let offset: Double
     var turns: [Double]? = nil
+    var measuredHeading: Double? = nil
     func heading(_ delta: Double = 0, span: Double = 4) -> Double? {
-        guard let track, track.length > 0.2 else { return nil }
+        guard let track, track.length > 0.2 else { return measuredHeading }
         let low = turns?.last(where: { $0 + 0.2 < offset }) ?? 0
         let high = turns?.first(where: { $0 + 0.2 >= offset }) ?? track.length
         let s = max(low, min(high, offset + delta))
@@ -178,14 +179,16 @@ struct VehicleTrack {
         if item.source == "gps" || item.source == "network" {
             if age < -15 || age >= (item.source == "gps" ? 36 : 90) { return nil }
         } else if age > 45 { return nil }
-        guard let course else { return VehiclePosition(coord: item.coord, track: nil, offset: 0) }
+        let measured = VehiclePosition(coord: item.coord, track: nil, offset: 0, measuredHeading: item.bearing)
+        guard let course else { return measured }
         let s: Double
         if let trace = item.trace {
             s = trace.offset(max(0, age))
             if age <= 0 || (trace.coast == nil && trace.motion.count <= 2) {
                 let onTrack = course.point(s)
                 let close = item.coord.distance(onTrack) <= (item.line.mode == .bus ? 17 : 32)
-                return VehiclePosition(coord: close ? onTrack : item.coord, track: course, offset: s, turns: item.turns)
+                guard close else { return measured }
+                return VehiclePosition(coord: onTrack, track: course, offset: s, turns: item.turns)
             }
         } else if course.path.count > 1 {
             let i = min(course.path.count - 2, max(0, Int(age / 5)))
@@ -195,6 +198,66 @@ struct VehicleTrack {
             s = course.metres[i] + (course.metres[i + 1] - course.metres[i]) * t
         } else { s = 0 }
         return VehiclePosition(coord: course.point(s), track: course, offset: s, turns: item.turns)
+    }
+}
+
+// Coordinates used for display stay separate from the fix used for guidance.
+// A short forecast ends even if Core Location stops delivering samples.
+struct RiderMotion {
+    private var fix: Reading?
+    private var start: Geo?
+    private var end: Geo?
+    private var epoch = 0.0, duration = 0.0, horizon = 0.0
+
+    mutating func update(_ next: Reading?, now: Double, clock: Double, animate: Bool) {
+        guard let next else { self = RiderMotion(); return }
+        if fix?.time == next.time && fix?.point == next.point && animate { return }
+        let current = sample(clock), period = next.time - (fix?.time ?? next.time - 1)
+        fix = next
+        start = next.point
+        end = next.point
+        epoch = clock
+        duration = 0
+        horizon = 0
+        let age = now - next.time
+        guard animate, next.accuracy <= 35, (-0.1...1.5).contains(age) else { return }
+        if let current, (0.05...4).contains(period), current.distance(next.point) < min(110, 30 + 58 * period) {
+            start = current
+            duration = max(0.18, min(0.78, period * 0.65))
+        }
+        guard next.accuracy <= 25, (1.15...55).contains(next.speed),
+              (0...360).contains(next.bearing) else { return }
+        horizon = max(0, min(1.25 - max(0, age), 16 / next.speed))
+        let d = next.speed * horizon, angle = next.bearing * radians
+        end = Geo(next.point.lon + sin(angle) * d / (111195 * cos(next.point.lat * radians)),
+                  next.point.lat + cos(angle) * d / 111195)
+    }
+    func sample(_ clock: Double) -> Geo? {
+        guard let start, let fix, let end else { return nil }
+        let dt = max(0, clock - epoch)
+        let base = start.mix(fix.point, duration > 0 ? min(1, dt / duration) : 1)
+        let advance = horizon > 0 ? min(1, dt / horizon) : 0
+        return Geo(base.lon + (end.lon - fix.point.lon) * advance, base.lat + (end.lat - fix.point.lat) * advance)
+    }
+    func moving(_ clock: Double) -> Bool { clock < epoch + max(duration, horizon) }
+}
+
+// Use the on-screen extent of each carriage and badge instead of offsetting
+// the coordinates of two services which happen to be at the same stop.
+struct VehicleFootprint {
+    let label: CGRect
+    let body: CGRect
+
+    init(center: CGPoint, badge: CGSize, lift: Double, length: Double, width: Double, angle: Double) {
+        label = CGRect(x: center.x - badge.width / 2, y: center.y - lift * badge.height,
+                       width: badge.width, height: badge.height).insetBy(dx: -3, dy: -3)
+        let s = abs(sin(angle * radians)), c = abs(cos(angle * radians))
+        let w = length * s + width * c, h = length * c + width * s
+        body = length > 0 ? CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h) : .null
+    }
+    func overlaps(_ other: VehicleFootprint) -> Bool {
+        label.intersects(other.label) || body.intersects(other.body) ||
+            label.intersects(other.body) || body.intersects(other.label)
     }
 }
 

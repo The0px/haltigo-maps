@@ -3,10 +3,49 @@ import { messages } from '../../shared/messages'
 // The native screens and the background service read the same catalogue.
 // Keep shared labels in the main catalogue.
 const native = {
+  'Choisir le départ': ['Vertrekpunt kiezen', 'Start auswählen'],
+  'Choisir la destination': ['Bestemming kiezen', 'Ziel auswählen'],
+  'Chercher un arrêt': ['Een halte zoeken', 'Haltestelle suchen'],
+  'Plus simple en chemin': ['Makkelijker onderweg', 'Einfacher unterwegs'],
+  'Dans les paramètres, active « Aide entre voyageurs » pour ton prochain trajet. Tu peux arrêter le partage quand tu veux.':
+    [
+      'Schakel in de instellingen ‘Hulp van reizigers’ in voor je volgende rit. Je kunt op elk moment stoppen met delen.',
+      'Aktiviere in den Einstellungen „Unterwegs einander helfen“ für deine nächste Fahrt. Du kannst die Freigabe jederzeit beenden.',
+    ],
+  'La boussole tourne plus doucement avec toi, même quand tu passes le nord.': [
+    'Het kompas draait vloeiender mee, ook als je voorbij het noorden draait.',
+    'Der Kompass dreht sich gleichmäßiger mit dir, auch über Norden hinweg.',
+  ],
+  'En bas de l’écran, passe de la carte aux horaires, aux favoris et aux filtres de transport.': [
+    'Onderaan wissel je tussen de kaart, de vertrektijden, je favorieten en de vervoersfilters.',
+    'Wechsle unten zwischen Karte, Fahrplan, Favoriten und Filtern für Verkehrsmittel.',
+  ],
+  'La carte suit le mode sombre de ton téléphone.': [
+    'De kaart volgt de donkere modus van je telefoon.',
+    'Die Karte passt sich dem Dunkelmodus deines Smartphones an.',
+  ],
   Nouveautés: ['Nieuw', 'Neuigkeiten'],
   'Revoir le tutoriel': ['Uitleg opnieuw bekijken', 'Anleitung wiederholen'],
   'Passer le tutoriel': ['Uitleg overslaan', 'Anleitung überspringen'],
   'Découvrir Haltigo': ['Ontdek Haltigo', 'Haltigo entdecken'],
+  Participer: ['Deelnemen', 'Teilnehmen'],
+  'Le partage démarrera à bord et s’arrêtera à la descente.': [
+    'Delen begint aan boord en stopt zodra je uitstapt.',
+    'Die Freigabe beginnt beim Einsteigen und endet beim Aussteigen.',
+  ],
+  'Le partage est facultatif. Ton GPS reste privé.': [
+    'Delen is optioneel. Je gps-locatie blijft privé.',
+    'Das Teilen ist freiwillig. Dein GPS-Standort bleibt privat.',
+  ],
+  'Si tu refuses le Bluetooth, le partage passe uniquement par Internet.': [
+    'Zonder bluetooth deel je alleen via internet.',
+    'Ohne Bluetooth wird nur über das Internet geteilt.',
+  ],
+  'Aide entre voyageurs': ['Hulp van reizigers', 'Unterwegs einander helfen'],
+  'Participer au prochain trajet': [
+    'Deelnemen aan de volgende rit',
+    'Bei der nächsten Fahrt teilnehmen',
+  ],
   'Aide et nouveautés': ['Hulp en nieuws', 'Hilfe und Neuigkeiten'],
   'Les arrêts près de toi': ['Haltes in de buurt', 'Haltestellen in der Nähe'],
   'Fais glisser le panneau vers le haut. Touche un arrêt pour voir les prochains départs. L’étoile le garde dans tes favoris.':

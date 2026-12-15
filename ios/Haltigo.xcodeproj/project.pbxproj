@@ -30,6 +30,7 @@
 		9E13337E54B1C89DA17B03C4 /* HaltigoMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751737A6CA142571910D7929 /* HaltigoMap.swift */; };
 		9E646ABBFD8167576D3AF8B4 /* maps.json in Resources */ = {isa = PBXBuildFile; fileRef = 5A17BF57FDE7048412502D02 /* maps.json */; };
 		A7E3CCFFDEDDF669F84302CC /* directions.json in Resources */ = {isa = PBXBuildFile; fileRef = C3495FAFF9255513978081EB /* directions.json */; };
+		B6F5CA563FD17C21E6E6E91D /* night.json in Resources */ = {isa = PBXBuildFile; fileRef = 877D598483A9C2083C8256D8 /* night.json */; };
 		C13C58B0CEE723AC287C569F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0E5E9FAE2F4A5F961198AE73 /* InfoPlist.strings */; };
 		CE1DB027CC1B64A20A23B589 /* JourneyLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 065C1A619A796AF10D69FA20 /* JourneyLive.swift */; };
 		CFC58FF1BACB6CE97F37EE2E /* JourneyLive.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C5BE4DF4C81D4FFC65BFDA7F /* JourneyLive.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -98,6 +99,7 @@
 		751737A6CA142571910D7929 /* HaltigoMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaltigoMap.swift; sourceTree = "<group>"; };
 		7D468FE98F51A6FADE609CB5 /* guide.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = guide.json; sourceTree = "<group>"; };
 		8500C2FE6ED3BDE160D074BA /* Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Planner.swift; sourceTree = "<group>"; };
+		877D598483A9C2083C8256D8 /* night.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = night.json; sourceTree = "<group>"; };
 		8FFAE03BBAB490B215581817 /* HaltigoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HaltigoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		93EC82904506830F5C3C3F74 /* cities.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = cities.json; sourceTree = "<group>"; };
 		95DEF7188AA1EDDEF04F86E4 /* phrases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = phrases.json; sourceTree = "<group>"; };
@@ -146,6 +148,7 @@
 				E339749CE9AD06AA142EC628 /* fleet.json */,
 				7D468FE98F51A6FADE609CB5 /* guide.json */,
 				5A17BF57FDE7048412502D02 /* maps.json */,
+				877D598483A9C2083C8256D8 /* night.json */,
 				95DEF7188AA1EDDEF04F86E4 /* phrases.json */,
 				A10D9ED96FFC773D9CD3EB91 /* Resources.xcassets */,
 				A61554BB87ABB77F38CBC218 /* tunnel.json */,
@@ -388,6 +391,7 @@
 				214AC0896AE4C63D8ECD5803 /* fleet.json in Resources */,
 				F249CD90ABC2645B4279DD5A /* guide.json in Resources */,
 				9E646ABBFD8167576D3AF8B4 /* maps.json in Resources */,
+				B6F5CA563FD17C21E6E6E91D /* night.json in Resources */,
 				8656529175DCB852CFC2E9FB /* phrases.json in Resources */,
 				7C33B674ADB0E6B6ED053AF9 /* tunnel.json in Resources */,
 			);

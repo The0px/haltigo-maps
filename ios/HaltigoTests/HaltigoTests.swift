@@ -195,6 +195,39 @@ final class HaltigoTests: XCTestCase {
         guide.update(Reading(point: b, time: 1002, accuracy: 6, speed: 0, bearing: 0), now: 1002)
         XCTAssertTrue(guide.arrived)
     }
+    func testRiderMotionDoesNotRestartOnRepeatedReportsOrPredictIndefinitely() throws {
+        var rider = RiderMotion()
+        let fix = Reading(point: a, time: 100, accuracy: 3, speed: 20, bearing: 90)
+        rider.update(fix, now: 100, clock: 10, animate: true)
+        XCTAssertEqual(rider.sample(10), a)
+        XCTAssertEqual(a.distance(try XCTUnwrap(rider.sample(10.4))), 8, accuracy: 0.03)
+        rider.update(fix, now: 100.5, clock: 10.5, animate: true)
+        XCTAssertEqual(a.distance(try XCTUnwrap(rider.sample(19))), 16, accuracy: 0.03)
+        XCTAssertFalse(rider.moving(19))
+        let jump = Reading(point: b, time: 102, accuracy: 3, speed: 0, bearing: -1)
+        rider.update(jump, now: 102, clock: 12, animate: true)
+        XCTAssertEqual(rider.sample(12), b)
+        rider.update(nil, now: 104, clock: 14, animate: true)
+        XCTAssertNil(rider.sample(14))
+        rider.update(fix, now: 105, clock: 15, animate: true)
+        XCTAssertEqual(rider.sample(20), a)
+        rider.update(fix, now: 100, clock: 10, animate: false)
+        XCTAssertEqual(rider.sample(20), a)
+    }
+
+    func testGroupedMarkersTakeBothTheModelAndItsBadgeIntoAccount() {
+        func footprint(_ x: Double, _ y: Double, angle: Double = 90) -> VehicleFootprint {
+            VehicleFootprint(center: CGPoint(x: x, y: y), badge: CGSize(width: 38, height: 24),
+                             lift: 1.4, length: 85, width: 14, angle: angle)
+        }
+        let first = footprint(0, 0)
+        XCTAssertTrue(first.overlaps(footprint(66, 0)))
+        XCTAssertTrue(first.overlaps(footprint(37, 15)))
+        XCTAssertFalse(first.overlaps(footprint(110, 0)))
+        XCTAssertFalse(footprint(0, 0, angle: 0).overlaps(footprint(66, 0, angle: 0)))
+        XCTAssertEqual(turn(359, 1), 2)
+    }
+
     func testVehiclePerspectiveFollowsZoomAndTiltWithoutChangingAnchor() throws {
         let center = CGPoint(x: 196, y: 241)
         let size = CGSize(width: 393, height: 852)

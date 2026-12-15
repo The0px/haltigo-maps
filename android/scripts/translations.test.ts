@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
-import { releaseText, riderGuide } from '../../mobile/riderGuide'
+import { guideFor, releaseText, riderGuide } from '../../mobile/riderGuide'
 import { nativeMessages } from './translations'
 
 test('Android guidance and system messages are translated offline in both languages', () => {
@@ -21,7 +21,7 @@ test('Android guidance and system messages are translated offline in both langua
 test('tutorials and rider release notes use the same offline catalogue', () => {
   const keys = [
     ...riderGuide.steps.flatMap((s) => [s.title, s.body]),
-    ...riderGuide.notes.flatMap((n) => [n.title, ...n.lines]),
+    ...guideFor('android').notes.flatMap((n) => [n.title, ...n.lines]),
   ]
   expect(new Set(riderGuide.notes.map((n) => n.id)).size).toBe(riderGuide.notes.length)
   for (const key of keys) {
@@ -30,7 +30,9 @@ test('tutorials and rider release notes use the same offline catalogue', () => {
   }
   const doc = releaseText(nativeMessages)
   expect(doc.match(/^### /gm)).toHaveLength(3)
-  for (const key of riderGuide.notes[0].lines) {
+  expect(guideFor('ios').notes[0].lines).toEqual(riderGuide.notes[0].lines)
+  expect(guideFor('android').notes[0].lines).toHaveLength(riderGuide.notes[0].lines.length + 1)
+  for (const key of guideFor('android').notes[0].lines) {
     for (const note of [key, ...nativeMessages[key]]) expect(doc).toContain('- ' + note + '\n')
   }
   expect(doc).not.toMatch(/(commit|release|GitHub|\.apk\b|GTFS|API|SDK|\bbuild\b)/i)

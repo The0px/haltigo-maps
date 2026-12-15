@@ -75,6 +75,15 @@ struct Panel: View {
             .id(store.page)
         }
         .padding(.top, sidebar ? 12 : 22)
+        .confirmationDialog(lang.text("Quel véhicule veux-tu suivre ?"), isPresented: Binding(
+            get: { !store.vehicleChoices.isEmpty },
+            set: { if !$0 { store.vehicleChoices = [] } }
+        ), titleVisibility: .visible, presenting: store.vehicleChoices) { vehicles in
+            ForEach(vehicles) { v in
+                Button("\(v.badge) · \(v.destination)") { store.openTrip(v.run) }
+            }
+            Button(lang.text("Annuler"), role: .cancel) {}
+        }
         .sheet(isPresented: $store.timePicker) {
             let start = store.scheduled ? store.at : Date.now.addingTimeInterval(store.pickerArrival ? 7200 : 300)
             TimePanel(date: store.page == .board ? (store.boardAt ?? .now) : start, arrive: store.pickerArrival)
@@ -229,6 +238,7 @@ struct HomePanel: View {
             action("Favoris", icon: "star") { store.show(.favorites) }
             action("Transports", icon: "slider.horizontal.3") { store.show(.filters, .large) }
         }
+        if store.hasNews { NewsButton(compact: true) }
         if store.filter != Filter() {
             HStack {
                 Text(filterName(store.filter, lang)).font(.subheadline.bold())
@@ -296,6 +306,7 @@ struct SettingsPanel: View {
     @Environment(Dashboard.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var cities = false
+    @State private var replaying = false
     var body: some View {
         @Bindable var store = store
         let lang = store.language
@@ -331,6 +342,8 @@ struct SettingsPanel: View {
             }
         }
         Divider()
+        SharingPreference()
+        Divider()
         Text(lang.text("Vitesse de marche")).font(.headline)
         Picker(lang.text("Vitesse de marche"), selection: $store.preferences.pace) {
             Text(lang.text("Tranquille")).tag("relaxed")
@@ -341,7 +354,16 @@ struct SettingsPanel: View {
             Text(lang.text("Correspondance") + " · \(store.preferences.margin / 60) min")
         }
         Divider()
-        Text(lang.text("Le partage entre voyageurs est facultatif. Il s’arrête à la fin de chaque trajet.")).font(.subheadline).foregroundStyle(.secondary)
+        if !Handbook.current.steps.isEmpty {
+            Text(lang.text("Aide et nouveautés")).font(.headline)
+            Button(lang.text("Revoir le tutoriel"), systemImage: "book") { replaying = true }
+                .frame(minHeight: 44)
+                .sheet(isPresented: $replaying) {
+                    NavigationStack { TourPages { replaying = false } }
+                }
+            NewsButton(compact: false)
+            Divider()
+        }
         DisclosureGroup(lang.text("Sources")) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("SNCB/NMBS · TEC · STIB/MIVB · De Lijn")

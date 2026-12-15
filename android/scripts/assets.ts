@@ -11,7 +11,7 @@ import type { Network } from '../../shared/types'
 
 const output = process.argv[2]
 await mkdir(output, { recursive: true })
-await nativeAssets(output)
+await nativeAssets(output, 'android')
 await Bun.write(join(output, 'release-notes.md'), releaseText(nativeMessages))
 await Bun.write(join(output, 'google-policy.txt'), googleMapPolicy)
 await Bun.write(join(output, 'languages.json'), JSON.stringify(nativeMessages))

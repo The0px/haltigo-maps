@@ -314,7 +314,12 @@ private fun PracticeCard(kind: String) {
                                     tr("Retirer des favoris"),
                                     tint = Color(0xFF916500),
                                 )
-                            else Symbol(R.drawable.ht_star, tr("Ajouter aux favoris"), tint = Ink)
+                            else
+                                Symbol(
+                                    R.drawable.ht_star,
+                                    label = tr("Ajouter aux favoris"),
+                                    tint = Ink,
+                                )
                         }
                     } else if (filter) Icon(Icons.Default.CheckCircle, null, tint = Ocean)
                 }
