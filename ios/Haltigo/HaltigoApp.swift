@@ -75,10 +75,17 @@ private struct MapHome: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var vertical
     private let peek = PresentationDetent.height(232)
+    // Give the map the space left by the two fields, time controls and the native tab bar.
+    // The expanded planner and larger text sizes still scroll independently.
+    private var plannerHeight: CGFloat? {
+        guard store.page == .home, typeSize <= .large else { return nil }
+        return store.offersDirectWalk ? 407 : 343
+    }
+    private var middle: PresentationDetent { plannerHeight.map { .height($0) } ?? .medium }
     private var detent: Binding<PresentationDetent> {
         Binding(get: {
-            switch store.level { case .small: peek; case .middle: .medium; case .large: .large }
-        }, set: { value in store.level = value == peek ? .small : value == .medium ? .middle : .large })
+            switch store.level { case .small: peek; case .middle: middle; case .large: .large }
+        }, set: { value in store.level = value == peek ? .small : value == middle ? .middle : .large })
     }
     var body: some View {
         GeometryReader { geo in
@@ -88,7 +95,7 @@ private struct MapHome: View {
             // safe content height alone hides the location control and the
             // map provider's attribution behind the floating sheet.
             let half = (geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom) * 0.5
-            let bottom = wide ? 0.0 : store.level == .small ? 241 : half + 14
+            let bottom = wide ? 0.0 : store.level == .small ? 241 : (plannerHeight.map { $0 + geo.safeAreaInsets.bottom } ?? half) + 14
             let guiding = store.page == .ride || (store.page == .walking && store.walkStarted)
             let padding = UIEdgeInsets(top: guiding ? 92 : wide ? 8 : 66, left: wide ? sidebar + 20 : 2, bottom: bottom, right: 0)
             ZStack(alignment: .topLeading) {
@@ -110,7 +117,7 @@ private struct MapHome: View {
                                 .padding(.leading, wide ? sidebar + 12 : 0).padding(.bottom, 30)
                         }
                         Spacer(minLength: 0)
-                        MapTools(compact: geo.size.height - bottom < 340)
+                        MapTools(compact: geo.size.height - bottom < 336 && !store.showLocationHelp)
                             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     }
                 }
@@ -131,11 +138,11 @@ private struct MapHome: View {
             .sheet(isPresented: Binding(get: { !wide }, set: { _ in })) {
                 Panel(sidebar: false)
                     .environment(store)
-                    .presentationDetents([peek, .medium, .large], selection: detent)
+                    .presentationDetents([peek, middle, .large], selection: detent)
                     .presentationDragIndicator(.visible)
-                    .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                    .presentationBackgroundInteraction(.enabled(upThrough: middle))
                     .interactiveDismissDisabled()
-                    .onAppear { if typeSize.isAccessibilitySize { store.level = .middle } }
+                    .onAppear { if typeSize.isAccessibilitySize && store.page == .home { store.level = .large } }
             }
         }
     }
@@ -143,6 +150,17 @@ private struct MapHome: View {
 
 private struct MapHeader: View {
     @Environment(Dashboard.self) private var store
+
+    private var subtitle: String {
+        let lang = store.language
+        if store.offline { return lang.text("Hors connexion") }
+        if store.underground { return lang.text("Dans le tunnel") }
+        if store.page == .vehicle, let trip = store.trip {
+            return store.focus == .vehicle ? lang.text("Ligne") + " " + trip.line.name : lang.text("Vue libre")
+        }
+        return store.city.name(lang)
+    }
+
     var body: some View {
         let lang = store.language
         GlassEffectContainer(spacing: 10) {
@@ -157,7 +175,7 @@ private struct MapHeader: View {
                                 Text("Haltigo").font(.title3.bold())
                                 Text("Maps").font(.title3.weight(.medium)).foregroundStyle(.secondary)
                             }.tracking(-0.65).accessibilityElement(children: .combine)
-                            Text(store.offline ? lang.text("Hors connexion") : store.underground ? lang.text("Dans le tunnel") : store.city.name(lang))
+                            Text(subtitle)
                                 .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         }
                     }.lineLimit(1).minimumScaleFactor(0.7).padding(.leading, 7).padding(.trailing, 15).frame(minHeight: 50)
@@ -182,6 +200,7 @@ private struct MapHeader: View {
 
 private struct MapTools: View {
     let compact: Bool
+    @Namespace private var glass
     @Environment(Dashboard.self) private var store
     private func tool(_ title: String, _ symbol: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -193,8 +212,9 @@ private struct MapTools: View {
     }
     var body: some View {
         let lang = store.language
-        GlassEffectContainer(spacing: 12) {
-            VStack(spacing: 10) {
+        let layout = compact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
+        GlassEffectContainer(spacing: 6) {
+            layout {
                 if store.page == .vehicle || store.page == .ride, store.trackedPosition != nil {
                     tool(lang.text("Suivre sur la carte"), "binoculars.fill", active: store.focus == .vehicle) { store.followVehicle() }
                 } else if store.page == .walking, store.walkStarted, store.focus != .pedestrian {
@@ -202,19 +222,21 @@ private struct MapTools: View {
                         store.move(.point(store.position ?? store.center, max(17, store.zoom)), following: .pedestrian)
                     }
                 }
-                if (!compact || store.headingUp) && !store.active {
+                if !store.active {
                     tool(lang.text(store.headingUp ? "Orienter au nord" : "Dans le sens de la marche"),
                          store.headingUp ? "location.north.fill" : "location.north.line", active: store.headingUp) {
                         store.toggleBearing()
-                    }
+                    }.glassEffectID("compass", in: glass)
                 }
                 Button {
                     store.preferences.pitch.toggle()
                 } label: {
                     Text(store.preferences.pitch ? "2D" : "3D").font(.headline).frame(width: 46, height: 46)
                 }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
+                    .glassEffectID("pitch", in: glass)
                 tool(lang.text("Ma position"), store.focus == .rider ? "dot.scope" : "scope",
                      active: store.focus == .rider) { store.locate() }
+                    .glassEffectID("position", in: glass)
                     .accessibilityValue(lang.text(store.locationStatus.message))
             }
         }

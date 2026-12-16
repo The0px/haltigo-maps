@@ -138,7 +138,20 @@ extension Service {
     }
 }
 
+struct RoadEstimate: Codable {
+    let time, delay: Seconds
+    let slow: Bool
+    var departureDelay: Seconds? = nil
+
+    func label(_ lang: Language) -> String {
+        if delay < 60 { return lang.text("Circulation ralentie") }
+        let minutes = String((delay + 30) / 60)
+        return lang.text(slow ? "Trafic · retard estimé de {0} min" : "Retard estimé · +{0} min", minutes)
+    }
+}
+
 protocol Timed {
+    var road: RoadEstimate? { get }
     var status: String { get }
     var departure: Seconds { get }
     var scheduled: Seconds { get }
@@ -146,6 +159,29 @@ protocol Timed {
     var estimated: Bool? { get }
 }
 extension Timed {
+    func traffic(at now: Seconds, departing: Bool = true) -> RoadEstimate? {
+        guard status == "planned", let road, (0..<36).contains(now - road.time) else { return nil }
+        let delay = departing ? (road.departureDelay ?? road.delay) : road.delay
+        guard delay >= 60 || road.slow else { return nil }
+        return RoadEstimate(time: road.time, delay: delay, slow: road.slow)
+    }
+
+    // Planning, alarms and boarding keep the original times.
+    func forecastDelay(at now: Seconds, departing: Bool = true) -> Seconds {
+        let delay = traffic(at: now, departing: departing)?.delay ?? 0
+        return delay >= 60 ? delay : 0
+    }
+
+    func displayTime(_ time: Seconds, at now: Seconds) -> String {
+        let extra = forecastDelay(at: now, departing: time == departure)
+        return (extra > 0 ? "≈ " : "") + clock(time + extra)
+    }
+
+    func projected(_ time: Seconds, at now: Seconds) -> Seconds? {
+        let result = time + forecastDelay(at: now, departing: time == departure)
+        return !cancelled && result / 60 >= now / 60 ? result : nil
+    }
+
     var cancelled: Bool { status == "cancelled" || status == "skipped" }
     var delay: Int { Int((Double(departure - scheduled) / 60).rounded()) }
     var quality: String {
@@ -161,6 +197,7 @@ struct Departure: Codable, Identifiable, Service, Timed {
     let number, platform: String?
     let index, departure, scheduled: Int
     let estimated: Bool?
+    var road: RoadEstimate? = nil
     var id: String { "\(run.id)|\(index)" }
 }
 
@@ -189,10 +226,11 @@ struct Call<S: Decodable & Sendable>: Decodable, Timed {
     let status: String
     let estimated: Bool?
     let board, alight: Bool
+    var road: RoadEstimate? = nil
     func replacingStop(_ original: Stop) -> Call<Stop> {
         Call<Stop>(stop: original, arrival: arrival, departure: departure, scheduledArrival: scheduledArrival,
                    scheduled: scheduled, platform: platform, plannedPlatform: plannedPlatform, status: status,
-                   estimated: estimated, board: board, alight: alight)
+                   estimated: estimated, board: board, alight: alight, road: road)
     }
 }
 typealias Visit = Call<Stop>
@@ -237,6 +275,21 @@ struct Vehicle: Decodable, Identifiable, Service {
     let turns: [Double]?
     var bearing: Double? = nil
     var id: String { run.id }
+
+    func fresh(at now: Double) -> Bool {
+        if let until, now > Double(until) { return false }
+        let age = now - Double(time)
+        switch source {
+        case "gps": return (-15.0..<36.0).contains(age)
+        case "network": return (-15.0..<90.0).contains(age)
+        default: return age <= 45
+        }
+    }
+
+    func estimated(at now: Seconds) -> Bool {
+        (source != "gps" && source != "network") || (trace?.coast != nil && now - time > 1)
+    }
+
     var label: String {
         switch source {
         case "gps": "Position GPS"
@@ -265,16 +318,16 @@ struct Display: Decodable {
         if pending == true { return "Départ à confirmer" }
         if done == true { return "Course terminée" }
         if waiting == true { return "Départ prévu" }
-        guard let motion, position(at: Double(now)) != nil else { return "D’après les horaires" }
-        return motion.label
+        guard let motion, motion.fresh(at: Double(now)) else { return "Position indisponible" }
+        return observed && motion.estimated(at: now) ? "Position estimée" : motion.label
     }
     var observed: Bool { motion?.source == "gps" || motion?.source == "network" }
     func stopDescription(at now: Seconds) -> String? {
         guard current(at: now), done != true else { return nil }
         if waiting == true || pending == true { return "Départ" }
-        guard position(at: Double(now)) != nil else { return nil }
+        guard motion?.fresh(at: Double(now)) == true else { return nil }
         guard stopped == true else { return "Prochain arrêt" }
-        return observed ? "À l’arrêt" : "Arrêt estimé"
+        return motion?.estimated(at: now) == false ? "À l’arrêt" : "Arrêt estimé"
     }
 }
 struct Trip: Decodable, Service {

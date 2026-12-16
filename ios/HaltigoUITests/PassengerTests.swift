@@ -265,6 +265,84 @@ final class PassengerTests: XCTestCase {
         verify("0")
     }
 
+    // Uses the local national timetable. At night, an upcoming bus may not
+    // have a position yet. Never force it onto the map just to run the test.
+    func testFollowingABusRespectsPanningAndTraffic() async throws {
+        try openMap()
+        try tap("Transports")
+        try tap("STIB")
+        try tap("Bus")
+        try tap("Appliquer")
+        try tap("Horaires")
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        field.tap()
+        field.typeText("Porte de Namur")
+        try tap("station.stib.Porte de Namur")
+
+        let rows = app.buttons.matching(identifier: "departure.stib")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        capture("Départs des bus")
+        let follow = app.buttons["vehicle.follow"].firstMatch
+        let traffic = app.descendants(matching: .any)["vehicle.traffic"].firstMatch
+        var ready = false
+        for index in 0..<4 {
+            let item = rows.element(boundBy: index)
+            guard item.waitForExistence(timeout: 8) else { break }
+            for _ in 0..<2 where !item.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            guard item.isHittable else { break }
+            item.tap()
+            XCTAssertTrue(traffic.waitForExistence(timeout: 8))
+            if follow.exists && follow.isEnabled && follow.label.contains("Plein écran") {
+                ready = true
+                break
+            }
+            try tap("Retour")
+        }
+        guard ready else { throw XCTSkip("No active bus at this stop has a position.") }
+        try await Task.sleep(for: .seconds(1))
+        let badge = app.descendants(matching: .any)["vehicle.badge"].firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(badge.frame.width, 28, "Keep room for the line number beside the destination.")
+        XCTAssertTrue(badge.label.hasPrefix("Ligne "))
+        capture("Bus suivi")
+        if !traffic.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(traffic.isHittable)
+        traffic.tap()
+        let map = app.coordinate(withNormalizedOffset: .init(dx: 0.34, dy: 0.27))
+        map.press(forDuration: 0.1, thenDragTo: map.withOffset(.init(dx: 95, dy: 27)))
+        XCTAssertTrue(follow.wait(for: \.label, toEqual: "Suivre", timeout: 4))
+        try await Task.sleep(for: .seconds(6))
+        XCTAssertEqual(follow.label, "Suivre")
+        capture("Déplacement manuel")
+        if !follow.isHittable { app.scrollViews.firstMatch.swipeDown() }
+        follow.tap()
+        let lock = app.buttons["Suivre sur la carte"].firstMatch
+        XCTAssertTrue(lock.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        try await Task.sleep(for: .seconds(1))
+        capture("Carte recentrée")
+        try await Task.sleep(for: .seconds(5))
+        XCTAssertTrue(lock.isSelected)
+        capture("Actualisation du suivi")
+        let tilt = app.buttons["2D"].firstMatch
+        if tilt.isHittable {
+            tilt.tap()
+            try tap("3D")
+            XCTAssertTrue(lock.isSelected)
+        }
+        let pivot = app.coordinate(withNormalizedOffset: .init(dx: 0.45, dy: 0.31))
+        pivot.doubleTap()
+        try await Task.sleep(for: .seconds(1))
+        capture("Zoom pendant le suivi")
+        XCTAssertTrue(lock.isSelected)
+        if follow.label == "Détails" {
+            follow.tap()
+            XCTAssertTrue(traffic.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            capture("Retour aux détails")
+        }
+        try tap("Retour")
+    }
+
     func testStationAndTrain() async throws {
         try launch()
         try tap("Horaires")

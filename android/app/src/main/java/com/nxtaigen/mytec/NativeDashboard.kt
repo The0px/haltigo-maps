@@ -55,6 +55,7 @@ internal data class ViewTarget(
     val bounds: List<Point> = emptyList(),
     val bearing: Float = 0f,
     val tilt: Float? = null,
+    val keepView: Boolean = false,
 )
 
 internal class SearchMatches(
@@ -164,6 +165,7 @@ internal class NativeDashboard(val activity: MainActivity) {
     }
 
     var intro by mutableIntStateOf(0)
+    var roadTraffic by mutableStateOf(false)
     var buildings by mutableStateOf(prefs.getBoolean("buildings", true))
         private set
 
@@ -397,6 +399,13 @@ internal class NativeDashboard(val activity: MainActivity) {
     private var lastBoard = 0L
     private var resolving: TransitRequest? = null
     private var awaitingGPS: Follow? = null
+    private var gestures = 0L
+
+    fun mapGesture() {
+        awaitingGPS = null
+        gestures++
+    }
+
     var travelCourse by mutableStateOf<Pair<Double, Long>?>(null)
         private set
 
@@ -501,7 +510,7 @@ internal class NativeDashboard(val activity: MainActivity) {
                     if (lastArea == 0L || at - lastArea >= 5000) refreshArea()
                     if ((page == Page.VEHICLE || plan != null) && at - lastTrip >= 5000)
                         refreshRun()
-                    if (page == Page.BOARD && boardTime == null && at - lastBoard >= 15000)
+                    if (page == Page.BOARD && boardTime == null && at - lastBoard >= 10000)
                         reloadBoard(false)
                 }
                 delay(1000)
@@ -906,13 +915,14 @@ internal class NativeDashboard(val activity: MainActivity) {
         matches = SearchMatches()
         val input = searchText.trim()
         if (input.isEmpty()) return
-        val filter = if (selection == Pick.LINE) filter.copy(line = null) else MapFilter()
         val q =
-            transitQuery("search", filter).put("query", input).put("near", center.coarse().json())
+            transitQuery("search", filter.forSearch(selection))
+                .put("query", input)
+                .put("near", center.coarse().json())
         val endpoint = selection == Pick.FROM || selection == Pick.TO
         if (endpoint) {
             q.put("stopsOnly", true)
-            this.filter.line?.let { q.put("preferredLine", it.id) }
+            filter.line?.let { q.put("preferredLine", it.id) }
         }
         val geocode = endpoint && input.length >= 3
         request(tr("Recherche indisponible")) {
@@ -1051,7 +1061,10 @@ internal class NativeDashboard(val activity: MainActivity) {
         boardJob?.cancel()
         lastBoard = SystemClock.elapsedRealtime()
         val q =
-            transitQuery("board", filter).put("stop", place.stopId).put("at", boardTime ?: now())
+            transitQuery("board", filter)
+                .put("stop", place.stopId)
+                .put("at", boardTime ?: now())
+                .put("traffic", boardTime == null)
         if (force) {
             busy = true
             problem = null
@@ -1208,6 +1221,8 @@ internal class NativeDashboard(val activity: MainActivity) {
         tripJob?.cancel()
         run = null
         selected = id
+        unfollow()
+        val startingGesture = gestures
         show(Page.VEHICLE, Sheet.PARTIAL)
         lastTrip = SystemClock.elapsedRealtime()
         request(tr("Horaires indisponibles")) {
@@ -1225,6 +1240,8 @@ internal class NativeDashboard(val activity: MainActivity) {
                     ?: result.calls
                         .indexOfLast { it.time.alight && !it.time.cancelled }
                         .coerceAtLeast(boarding + 1)
+            // The rider may already have panned while this request was in flight.
+            if (startingGesture != gestures) return@request
             if (result.display?.motion != null) followVehicle()
             else if (start != null && start in result.calls.indices)
                 focus(result.calls[start].stop.point, 17.8f)
@@ -1264,13 +1281,18 @@ internal class NativeDashboard(val activity: MainActivity) {
     fun followVehicle(compact: Boolean = false) {
         val trip = run ?: return
         val current = trip.display?.motion?.pose(System.currentTimeMillis() / 1000.0)
-        if (current == null) {
-            fit(trip.path.points)
-            return
-        }
-        follow = Follow.VEHICLE
-        target = ViewTarget(current.point, 17.8f, tilt = if (tilt) 46f else 0f)
+        if (current == null) return
+        awaitingGPS = null
         if (compact) sheet = Sheet.COMPACT
+        if (follow == Follow.VEHICLE) return
+        follow = Follow.VEHICLE
+        target =
+            ViewTarget(
+                current.point,
+                if (compact && zoom >= 15.5f) zoom else 17.8f,
+                tilt = if (tilt) 46f else 0f,
+                keepView = compact && zoom >= 15.5f,
+            )
     }
 
     fun showCurrent() {

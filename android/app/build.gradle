@@ -65,6 +65,23 @@ android {
 }
 
 def repository = rootProject.file('..')
+// Bundle the same small illustration on all three platforms. Compose draws
+// the vector directly, with no SVG parser or network dependency in the APK.
+def skyline = new File(repository, 'shared/belgium.svg')
+def artwork = layout.buildDirectory.dir('artwork').get().asFile
+def welcomeVector = tasks.register('welcomeVector') {
+    inputs.file skyline
+    def icon = new File(artwork, 'drawable/ht_belgium.xml')
+    outputs.file icon
+    doLast {
+        icon.parentFile.mkdirs()
+        icon.withOutputStream { out ->
+            def problem = com.android.ide.common.vectordrawable.Svg2Vector.parseSvgToXml(skyline.toPath(), out)
+            if (problem) throw new GradleException(problem)
+        }
+    }
+}
+android.sourceSets.main.res.srcDir(artwork)
 def generated = layout.buildDirectory.dir('timetable').get().asFile
 def copyNetwork = tasks.register('copyNetwork', Exec) {
     workingDir repository
@@ -89,7 +106,7 @@ def buildWeb = tasks.register('buildWeb', Exec) {
     commandLine 'bun', 'run', 'build', '--outDir', new File(webAssets, 'web').absolutePath
 }
 android.sourceSets.main.assets.srcDirs(generated, webAssets)
-tasks.named('preBuild').configure { dependsOn(copyNetwork, buildWeb) }
+tasks.named('preBuild').configure { dependsOn(copyNetwork, buildWeb, welcomeVector) }
 tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
     doFirst {
         if (!(mapsKey ==~ /AIza[\w-]{35}/)) {

@@ -57,6 +57,8 @@ internal class MapVehicle(data: JSONObject) {
     val time = data.getLong("time")
     val source = data.getString("source")
     val point = data.getJSONArray("coord").point()
+    val origin =
+        data.optJSONObject("trace")?.optDouble("origin")?.takeIf { it.isFinite() && it >= 0 }
     private val until = data.numberOrNull("until")
     private val bearing = data.optDouble("bearing").takeIf { it.isFinite() && it >= 0 && it < 360 }
     private val motion: DoubleArray?

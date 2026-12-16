@@ -15,6 +15,31 @@ class NativeMapTest {
     private val key = RunKey("A", "2026-12-15", "sncb")
     private val train = PublicService(key, line, "Charleroi-Central", "4181")
 
+    @Test
+    fun liveRowsUseFreshTrafficAndNeverPromiseAPastTime() {
+        val scheduled = ServiceTime(1440, 1500, 1440, 1500, "", "planned", false, true, true)
+        val delayed = scheduled.copy(road = RoadEstimate(1500, 120, true))
+        assertEquals(120L, delayed.forecastDelay(1535))
+        assertEquals(0L, delayed.forecastDelay(1499))
+        assertEquals(0L, delayed.copy(status = "updated").forecastDelay(1535))
+        assertEquals(0L, delayed.forecastDelay(1536))
+        assertEquals(1560L, delayed.passage(1535, false))
+        assertEquals(1620L, delayed.passage(1535, true))
+        val pause = scheduled.copy(road = RoadEstimate(1500, 120, true, departureDelay = 60))
+        assertEquals(1560L, pause.passage(1535, false))
+        assertEquals(1560L, pause.passage(1535, true))
+        assertEquals(60L, pause.traffic(1535)?.delay)
+        val recovered = scheduled.copy(road = RoadEstimate(1500, 60, false, departureDelay = 0))
+        assertNull(recovered.traffic(1500))
+        assertEquals(1500L, recovered.passage(1500, true))
+        assertNull(delayed.passage(1536, false))
+        assertNull(delayed.copy(status = "updated").passage(1520, false))
+        assertNull(delayed.copy(status = "skipped").passage(1520, true))
+        assertEquals(1440L, scheduled.passage(1499, false))
+        assertNull(scheduled.passage(1500, false))
+        assertEquals(1500L, delayed.departure)
+    }
+
     private fun service(): JSONObject {
         val coords = listOf(a, b, c)
         val calls = JSONArray()
@@ -133,6 +158,7 @@ class NativeMapTest {
         )
         fun sign() = MapRun.read(data).stopSign(2220)
         assertEquals(2220L, sign()?.at)
+        assertEquals(2220L, sign()?.displayedAt)
         display.put("stopped", true)
         assertEquals(2250L, sign()?.at)
         assertEquals(tr("Départ estimé"), sign()?.caption)
@@ -141,6 +167,7 @@ class NativeMapTest {
         assertEquals(tr("Départ à confirmer"), sign()?.caption)
         display.put("pending", false).put("index", 2)
         assertEquals(2340L, sign()?.at)
+        assertEquals(2340L, sign()?.displayedAt)
         assertNull(MapRun.read(data).stopSign(2400))
         display.put("done", true)
         assertNull(sign())
@@ -421,6 +448,51 @@ class NativeMapTest {
     }
 
     @Test
+    fun busDoesNotLurchOnReturnOfSignalOrLaggingCameraReadback() {
+        val pan = FollowMotion()
+        assertEquals(a, pan.sample(a, a, 0, true))
+        val close = a.mix(b, 0.01)
+        assertEquals(close, pan.sample(c, close, 16, true))
+        assertEquals(close, pan.sample(c, b, 32, true))
+        val join = pan.sample(a, b, 732, true)
+        assertTrue(pan.moving)
+        assertTrue(join.lon in close.lon..b.lon)
+        assertEquals(b, pan.sample(a, b, 1450, true))
+        assertFalse(pan.moving)
+        pan.reset()
+        assertEquals(c, pan.sample(c, b, 1500, true))
+        assertEquals(b, pan.sample(c, b, 1510, false))
+        assertFalse(pan.moving)
+        pan.reset()
+        assertEquals(a, pan.sample(a, close, 2000, true))
+        assertTrue(pan.moving)
+        assertEquals(close, pan.sample(a, close, 2450, true))
+    }
+
+    @Test
+    fun aDoubleTapAwayFromTheBusKeepsTheLockAndADragReleasesIt() {
+        assertFalse(FollowMotion.draggedAway(52.0, 1f))
+        assertFalse(FollowMotion.draggedAway(18.0, -0.5f))
+        assertFalse(FollowMotion.draggedAway(0.4, 0f))
+        assertTrue(FollowMotion.draggedAway(33.0, 0.005f))
+    }
+
+    @Test
+    fun followCatchesUpEvenIfSeveralCameraFramesAreSkipped() {
+        val pan = FollowMotion()
+        pan.sample(a, a, 0, true)
+        pan.sample(a, b, 40, true)
+        // The SDK keeps reading the original centre. The bus moves in 10 m steps.
+        val moving = (1..5).map { b.mix(c, 0.015 * it) }
+        val frames = moving.mapIndexed { i, target ->
+            pan.sample(a, target, 40L + (i + 1) * 300L, true)
+        }
+        assertTrue(frames.zipWithNext().all { (left, right) -> left.lon < right.lon })
+        assertEquals(moving.last(), frames.last())
+        assertFalse(pan.moving)
+    }
+
+    @Test
     fun littleJumpsDoNotRestartBetweenCameraFrames() {
         fun bus(micro: Int, time: Long) =
             MapVehicle(
@@ -441,6 +513,7 @@ class NativeMapTest {
         animator.update(listOf(p), 2000.0, true)
         animator.update(listOf(q), 2010.0, true)
         assertTrue(animator.pose(q, 2010.0)!!.point.distance(p.point) < 0.3)
+        assertTrue(animator.correctingUntil > 2010.5)
         val middle = animator.pose(q, 2010.5)!!.point
         assertTrue(middle.lon > p.point.lon && middle.lon < q.point.lon)
         animator.update(listOf(q), 2010.5, true)
@@ -490,5 +563,10 @@ class NativeMapTest {
         assertNull(MapFilter("sncb", "train").operator("stib").mode)
         assertNull(MapFilter("delijn", "bus").mode("metro").operator)
         assertNull(MapFilter().line(line).mode("bus").line)
+        val selected = MapFilter().line(line)
+        assertEquals(selected, selected.forSearch(Pick.TIMETABLE))
+        assertEquals(MapFilter("sncb", "train"), selected.forSearch(Pick.LINE))
+        assertEquals(MapFilter(), selected.forSearch(Pick.FROM))
+        assertEquals(MapFilter(), selected.forSearch(Pick.TO))
     }
 }

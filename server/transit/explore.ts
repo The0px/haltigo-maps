@@ -3,6 +3,7 @@ import { distance, normalize } from '../../shared/geo'
 import { nowSeconds, today } from '../../shared/time'
 import {
   tileCenter,
+  forecastDelay,
   movingService,
   serviceProgress,
   type BoardResult,
@@ -153,7 +154,11 @@ export function timetable(
     until = at + 86400
   const days = node.agency.window(at, until)
   const routes = new Set<Route>()
-  const all: { run: Run; index: number; time: ReturnType<typeof callTime> }[] = []
+  // New live boards opt in so older clients never receive a late bus
+  // whose published departure is already in the past.
+  const now = node.agency.rt?.now() ?? nowSeconds()
+  const traffic = input.traffic && Math.abs(now - at) <= 60
+  const all: { run: Run; index: number; time: ReturnType<typeof callTime>; expected: number }[] = []
   for (const { pattern: p, index: i } of node.services) {
     if (!matches(p.route, { mode: input.mode, operator: input.operator })) continue
     routes.add(p.route)
@@ -165,22 +170,25 @@ export function timetable(
         const when = dep(run, i)
         if (when < at - 21600 || when > until + 3600) continue
         const time = callTime(run, i, true)
-        if (time.departure < at || time.departure > until) continue
-        all.push({ run, index: i, time })
+        if (!traffic && time.road) delete time.road
+        const expected = time.departure + (traffic ? forecastDelay(time, now) : 0)
+        if (expected < at || expected > until) continue
+        all.push({ run, index: i, time, expected })
       }
     }
   }
   const departures: Passage[] = []
   const ordered = all.sort(
     (a, b) =>
-      a.time.departure - b.time.departure ||
+      a.expected - b.expected ||
       Math.abs(a.time.scheduled - a.time.departure) - Math.abs(b.time.scheduled - b.time.departure),
   )
   const seen = new Set<string>()
   let next: number | undefined
-  for (const { run, index, time } of ordered) {
-    if (departures.length >= 32 && time.departure > departures.at(-1)!.departure) {
-      next = time.departure
+  let last: number | undefined
+  for (const { run, index, time, expected } of ordered) {
+    if (departures.length >= 32 && last != null && expected > last) {
+      next = expected
       break
     }
     const service = info(run, lang)
@@ -191,6 +199,7 @@ export function timetable(
       if (seen.has(key)) continue
       seen.add(key)
     }
+    last = expected
     departures.push({ ...service, index, ...time })
   }
   const nearby = net

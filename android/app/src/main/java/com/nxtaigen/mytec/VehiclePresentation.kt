@@ -155,9 +155,17 @@ internal class LocationPresentation {
 // One short correction per new observation, always along its actual path.
 // Camera frames, fetch retries and unchanged reports never restart the clock.
 internal class VehiclePresentation {
-    private data class Correction(val from: Double, val start: Double, val duration: Double)
+    private data class Correction(
+        val from: Double,
+        val start: Double,
+        val duration: Double,
+        val speed: Double,
+    )
 
     private var corrections = mutableMapOf<RunKey, Correction>()
+    var correctingUntil = 0.0
+        private set
+
     private var known = emptyMap<RunKey, MapVehicle>()
 
     fun update(fleet: List<MapVehicle>, now: Double, animate: Boolean) {
@@ -165,27 +173,56 @@ internal class VehiclePresentation {
         if (animate)
             for (vehicle in fleet) {
                 val old = known[vehicle.key] ?: continue
-                if (old.source != vehicle.source || old.time > vehicle.time) continue
-                if (old.time == vehicle.time && old.point == vehicle.point) {
+                if (
+                    old.source != vehicle.source ||
+                        old.time > vehicle.time ||
+                        vehicle.time - old.time >= 46
+                )
+                    continue
+                if (
+                    old.time == vehicle.time &&
+                        old.point == vehicle.point &&
+                        old.origin == vehicle.origin
+                ) {
                     corrections[vehicle.key]?.let { next[vehicle.key] = it }
                     continue
                 }
+                if (old.time == vehicle.time) continue
+                val earlier = pose(old, now - 0.1)
                 val from = pose(old, now) ?: continue
                 val target = vehicle.pose(now) ?: continue
                 val path = target.path ?: continue
-                val hit = path.project(from.point)
-                val delta = target.offset - hit.offset
+                // A clipped trace slides at each update. Its origin keeps us on
+                // the same branch even at a crossing or a U-turn.
+                val start =
+                    if (old.origin != null && vehicle.origin != null && from.path != null)
+                        old.origin + from.offset - vehicle.origin
+                    else path.project(from.point).offset
+                val delta = target.offset - start
                 if (
-                    hit.distance < 16 &&
-                        abs(delta) > 0.6 &&
-                        delta in -36.0..280.0 &&
-                        target.point.distance(path.at(target.offset)) < 2
-                ) {
-                    next[vehicle.key] =
-                        Correction(hit.offset, now, (abs(delta) / 26).coerceIn(0.35, 1.8))
-                }
+                    start !in 0.0..path.total ||
+                        delta !in -45.0..310.0 ||
+                        abs(delta) < 0.6 ||
+                        path.at(start).distance(from.point) > 3 ||
+                        target.point.distance(path.at(target.offset)) > 2
+                )
+                    continue
+                val rate =
+                    when (vehicle.service.line.mode) {
+                        "train" -> 52.0
+                        "bus" -> 19.0
+                        else -> 25.0
+                    }
+                val duration = (0.35 + abs(delta) / rate).coerceIn(0.6, 5.2)
+                val speed =
+                    ((from.offset - (earlier?.offset ?: from.offset)) * 10).coerceIn(
+                        0.0,
+                        max(0.0, delta / duration) * 2,
+                    )
+                next[vehicle.key] = Correction(start, now, duration, speed)
             }
         corrections = next
+        correctingUntil = next.values.maxOfOrNull { it.start + it.duration } ?: 0.0
         known = fleet.associateBy { it.key }
     }
 
@@ -198,9 +235,64 @@ internal class VehiclePresentation {
             corrections.remove(item.key)
             return target
         }
-        val s = shift.from + (target.offset - shift.from) * t * (2 - t)
+        val s =
+            shift.from +
+                (target.offset - shift.from) * t * t * (3 - 2 * t) +
+                shift.speed * shift.duration * t * (1 - t) * (1 - t)
         return target.copy(point = path.at(s), offset = s)
     }
+}
+
+// The SDK can still return the previous frame. Integrate from the last
+// requested centre. A normal frame follows the displayed vehicle exactly.
+// A discontinuity (e.g. a signal returning after a tunnel) gets one rejoin.
+internal class FollowMotion {
+    companion object {
+        // Double-tap zoom can move the SDK's target towards the finger.
+        // Let the camera rejoin the vehicle. Only a separate drag unlocks it.
+        fun draggedAway(metres: Double, zoomDelta: Float) = metres > 2 && abs(zoomDelta) < 0.04f
+    }
+
+    private var point: Point? = null
+    private var lastTarget: Point? = null
+    private var from: Point? = null
+    private var started = 0L
+    private var duration = 0.0
+
+    fun reset() {
+        point = null
+        lastTarget = null
+        from = null
+    }
+
+    fun sample(current: Point, target: Point, ms: Long, animate: Boolean): Point {
+        val start = point ?: current
+        val threshold = if (lastTarget == null) 0.3 else 9.0
+        val jump = (lastTarget ?: current).distance(target)
+        lastTarget = target
+        if (!animate) from = null
+        // Keep the original deadline while the target moves. A slow renderer
+        // can receive several large deltas before the first rejoin has finished.
+        else if (jump > threshold && from == null) {
+            from = start
+            started = ms
+            duration = (320 + start.distance(target) * 4).coerceIn(380.0, 1400.0)
+        }
+        val anchor = from
+        val next =
+            if (anchor == null || ms - started >= duration) {
+                from = null
+                target
+            } else {
+                val t = ((ms - started) / duration).coerceIn(0.0, 1.0)
+                anchor.mix(target, t * t * (3 - 2 * t))
+            }
+        point = next
+        return next
+    }
+
+    val moving
+        get() = from != null
 }
 
 // Screen-space bounds of the body and its label. Keep the actual coordinates

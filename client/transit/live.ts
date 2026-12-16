@@ -1,5 +1,31 @@
-import type { Connection, JourneyResult, Operator } from '../../shared/transit'
+import type { TripSection } from '../../shared/segment'
+import { clock, dayLabel, today } from '../../shared/time'
+import type { Connection, JourneyResult, Operator, LineInfo } from '../../shared/transit'
 import { tr } from '../../shared/i18n'
+
+// The same message has to survive a switch between the full sheet and
+// the compact map, even when the vehicle disappears at the terminus.
+export function journeyPhase(
+  line: Pick<LineInfo, 'operator' | 'mode'>,
+  section: Pick<TripSection, 'partial' | 'playable' | 'departure' | 'arrival'>,
+  current: { done: boolean; waiting: boolean; pendingDeparture: boolean } | undefined,
+  now: number,
+) {
+  const { partial, playable, departure, arrival } = section
+  const ended = !!current?.done || (partial && now > arrival)
+  const later = !!current?.waiting || (partial && now < departure)
+  let message: string | undefined
+  if (!current) message = tr('Course supprimée')
+  else if (!playable) message = tr('Trajet indisponible')
+  else if (ended)
+    message =
+      line.operator === 'sncb' && line.mode === 'train'
+        ? tr('Arrivée estimée à') + ' ' + clock(arrival)
+        : tr('Cette course est terminée.')
+  else if (current.pendingDeparture) message = tr('Départ à confirmer')
+  else if (later) message = tr('Départ') + ' · ' + dayLabel(today(departure), now)
+  return { ended, later, message }
+}
 
 export function positionLabel(source: string, projected: boolean) {
   if (!projected && source === 'gps') return tr('Position transmise')

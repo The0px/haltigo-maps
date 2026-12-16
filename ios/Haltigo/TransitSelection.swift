@@ -21,7 +21,7 @@ extension Dashboard {
     func openTab(_ next: Page) {
         guard let current = mainTab else { return }
         if next == current {
-            level = next == .home && level != .small ? .small : .large
+            level = next == .home && level == .large ? .small : .large
             return
         }
         if page != .home { home() }

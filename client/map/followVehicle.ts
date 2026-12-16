@@ -1,5 +1,5 @@
 import type { Map as GlMap } from 'maplibre-gl'
-import { clamp, mix } from '../../shared/geo'
+import { clamp, distance, mix } from '../../shared/geo'
 import type { Coord } from '../../shared/types'
 import { standardOf, guiding } from './standard'
 import { canFrame } from './viewport'
@@ -12,8 +12,8 @@ export function followDelta(map: Pick<GlMap, 'project' | 'getCenter'>, target: C
 
 // A pinch around a finger can leave the vehicle away from the screen centre.
 // Resume from the actual position after the gesture. The target keeps moving.
-export function settleFocus(from: Coord, to: Coord, elapsed: number) {
-  const x = clamp(elapsed / 420, 0, 1)
+export function settleFocus(from: Coord, to: Coord, elapsed: number, duration = 420) {
+  const x = clamp(elapsed / duration, 0, 1)
   return mix(from, to, x * x * (3 - 2 * x))
 }
 
@@ -27,10 +27,14 @@ export function followVehicle(map: GlMap, sample: (now: number) => Coord | undef
     last = -Infinity,
     lastMotion = -Infinity
   let resumeAt = 0,
+    duration = 420,
+    lastTarget: Coord | undefined,
     from: Coord | undefined
   function rejoin() {
     if (!closed && !reduced) {
       from = map.getCenter().toArray()
+      duration = 420
+      lastTarget = undefined
       resumeAt = performance.now() + 165
     }
     wake()
@@ -54,8 +58,18 @@ export function followVehicle(map: GlMap, sample: (now: number) => Coord | undef
     last = t
     const usable = !map.isZooming() && canFrame(map.getContainer()) && !guiding(map)
     const current = usable ? sample(Date.now() / 1000) : undefined
-    if (from && t >= resumeAt + 420) from = undefined
-    const point = current && from ? settleFocus(from, current, t - resumeAt) : current
+    if (current && !reduced) {
+      // A discontinuity after a missing signal should only start one rejoin.
+      // No easing on normal frames, where the fleet already does it.
+      if (!from && lastTarget && distance(lastTarget, current) > 9) {
+        from = map.getCenter().toArray()
+        resumeAt = t
+        duration = clamp(320 + distance(from, current) * 4, 380, 1400)
+      }
+      lastTarget = current
+    }
+    if (from && t >= resumeAt + duration) from = undefined
+    const point = current && from ? settleFocus(from, current, t - resumeAt, duration) : current
     const move = point && followDelta(map, point) > (reduced ? 2 : 0.18)
     if (point && move) {
       lastMotion = t

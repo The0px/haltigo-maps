@@ -3,7 +3,8 @@ import type { Preferences } from '../preferences'
 import { useAndroid } from '../android'
 import { followingOnDevice, TransitTracking } from './TransitTracking'
 import type { TripSection, SegmentChoice } from '../../shared/segment'
-import { type ReactNode } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
+import { useStandard } from '../map/standard'
 import {
   ArrowDown,
   ArrowRight,
@@ -15,14 +16,18 @@ import {
   X,
   Footprints,
   Map,
+  Layers,
   Navigation,
   Route,
 } from 'lucide-react'
 import { tr } from '../../shared/i18n'
-import { positionLabel } from './live'
+import { journeyPhase, positionLabel } from './live'
 import { clock, dayLabel, duration, meters, today } from '../../shared/time'
 import {
   serviceProgress,
+  nextPassageTime,
+  recentRoadEstimate,
+  currentDeparture,
   displayedCoord,
   type MovingService,
   type BoardResult,
@@ -33,7 +38,15 @@ import {
   type Connection,
   type Passage,
 } from '../../shared/transit'
-import { Alerts, CallClock, LineBadge, TransportStop, operatorLabel, ServiceStatus } from './common'
+import {
+  Alerts,
+  CallClock,
+  LineBadge,
+  TransportStop,
+  operatorLabel,
+  ServiceStatus,
+  roadOutlook,
+} from './common'
 import { ChoiceField } from '../components/ChoiceField'
 
 export function StopActions({ choose }: { choose: (side: 'from' | 'to') => void }) {
@@ -88,7 +101,7 @@ export function DepartureRow({ v, now, choose }: { v: Passage; now: number; choo
       <LineBadge line={v.line} number={v.number} />
       <span className="be-copy">
         <strong>{v.destination}</strong>
-        <ServiceStatus time={v} train={v.line.mode === 'train'} />
+        <ServiceStatus time={v} now={now} train={v.line.mode === 'train'} />
       </span>
       <CallClock call={v} now={now} />
       <ChevronRight size={15} />
@@ -118,6 +131,7 @@ export function Departures({
   showTime: () => void
   choose: (side: 'from' | 'to') => void
 }) {
+  const departures = board.departures.filter((d) => currentDeparture(d, now))
   return (
     <>
       <StopActions choose={choose} />
@@ -148,10 +162,10 @@ export function Departures({
           </small>
         )}
       </div>
-      {board.departures.map((v) => (
+      {departures.map((v) => (
         <DepartureRow v={v} key={v.day + v.ref + v.index} now={now} choose={() => open(v)} />
       ))}
-      {!board.departures.length && (
+      {!departures.length && (
         <p className="be-notice">{tr('Aucun passage dans les prochaines 24 h.')}</p>
       )}
       {board.next && (
@@ -171,8 +185,33 @@ export function Departures({
     </>
   )
 }
+// Keep the layer on the map when the phone sheet switches to its compact view.
+export function useRoadLayer(available: boolean) {
+  const view = useStandard()
+  const [active, setActive] = useState(false)
+  useEffect(() => {
+    if (!active || !view || !available) return
+    view.surface.setTraffic(true)
+    return () => view.surface.setTraffic(false)
+  }, [active, view, available])
+  if (!view || !available) return null
+  return (
+    <button
+      type="button"
+      className="soft-btn"
+      aria-label={tr('Trafic routier')}
+      aria-pressed={active}
+      onClick={() => setActive(!active)}
+    >
+      <Layers size={18} />
+      {tr('Trafic')}
+    </button>
+  )
+}
+
 export function JourneyStops({
   underground,
+  roadLayer,
   showInbound,
   section,
   toggleSection,
@@ -188,6 +227,7 @@ export function JourneyStops({
   preferences,
 }: {
   underground: boolean
+  roadLayer: ReactNode
   showInbound: () => void
   section: TripSection
   toggleSection: () => void
@@ -206,8 +246,7 @@ export function JourneyStops({
   const preview = previewAt != null
   const { from, to, departure: first, arrival: last, partial, playable } = section
   const onTrip = !partial || (now >= first && now <= last)
-  const ended = !!current?.done || (partial && now > last)
-  const later = !!current?.waiting || (partial && now < first)
+  const { ended, later, message } = journeyPhase(trip.line, section, current, now)
   const active = useAndroid()?.trip
   const tracking =
     !preview &&
@@ -226,29 +265,38 @@ export function JourneyStops({
         ? current.index
         : -1
   const focus = (preview || onTrip) && activeIndex >= from && activeIndex <= to ? activeIndex : -1
+  const live =
+    !preview &&
+    onTrip &&
+    !ended &&
+    !later &&
+    playable &&
+    (current?.source === 'gps' || current?.source === 'network')
+  const missing =
+    !preview &&
+    trip.line.operator === 'tec' &&
+    !live &&
+    !tracking &&
+    !later &&
+    !ended &&
+    !current?.pendingDeparture
+  const call = focus >= 0 && !missing ? trip.calls[focus] : undefined
+  const departing = focus < to && !!(current?.atStop || current?.pendingDeparture)
+  const passage =
+    call && !preview && !ended && !later ? nextPassageTime(call, now, departing) : undefined
+  const estimate = call && !preview ? recentRoadEstimate(call, now, !departing) : undefined
   const status = preview
     ? tr('Aperçu selon les horaires')
-    : !current
-      ? tr('Course supprimée')
-      : !playable
-        ? tr('Trajet indisponible')
-        : ended
-          ? trip.line.operator === 'sncb' && trip.line.mode === 'train'
-            ? tr('Arrivée estimée à') + ' ' + clock(last)
-            : tr('Cette course est terminée.')
-          : current.pendingDeparture
-            ? tr('Départ à confirmer')
-            : later
-              ? tr('Départ') + ' · ' + dayLabel(today(first), now)
-              : (current.source === 'gps' || current.source === 'network') && trip.vehicle
-                ? positionLabel(current.source, !!current.coast) +
-                  ' · ' +
-                  tr('Signal il y a {0} s', Math.max(0, now - trip.vehicle.time))
-                : trip.line.operator === 'tec'
-                  ? tr('Position indisponible')
-                  : current.source === 'updated'
-                    ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
-                    : tr('D’après les horaires') + ' · ' + tr('Position estimée')
+    : (message ??
+      ((current?.source === 'gps' || current?.source === 'network') && trip.vehicle
+        ? positionLabel(current.source, !!current.coast) +
+          ' · ' +
+          tr('Signal il y a {0} s', Math.max(0, now - trip.vehicle.time))
+        : trip.line.operator === 'tec'
+          ? tr('Position indisponible')
+          : current?.source === 'updated'
+            ? tr('Horaires actualisés') + ' · ' + tr('Position estimée')
+            : tr('D’après les horaires') + ' · ' + tr('Position estimée')))
   return (
     <>
       <LineSummary
@@ -257,23 +305,46 @@ export function JourneyStops({
         number={trip.number}
         otherNumber={trip.otherNumber}
       />
-      <div className="be-summary" data-tunnel={underground || undefined}>
+      <div
+        className="be-summary"
+        data-tunnel={underground || undefined}
+        data-live={(live && !current?.coast) || undefined}
+      >
         <div>
           <small>
             {underground && tr('Dans le tunnel') + ' · '}
             {tracking?.label || status}
           </small>
-          {focus >= 0 ? (
-            <strong>
-              {tracking?.current != null
-                ? tr('Arrêt actuel')
-                : !tracking && current?.pendingDeparture
-                  ? tr('Gare')
-                  : !tracking && current?.atStop
-                    ? tr('Arrêt estimé')
-                    : tr('Prochain arrêt')}{' '}
-              · {trip.calls[focus].stop.name}
-            </strong>
+          {call ? (
+            <>
+              <span className="be-location">
+                {tracking?.current != null
+                  ? tr('Arrêt actuel')
+                  : !tracking && current?.pendingDeparture
+                    ? tr('Gare')
+                    : !tracking && current?.atStop
+                      ? live && !current.coast
+                        ? tr('À l’arrêt')
+                        : tr('Arrêt estimé')
+                      : tr('Prochain arrêt')}
+              </span>
+              <strong>
+                {call.stop.name}
+                {passage != null && (
+                  <time>
+                    {call.estimated || (estimate?.delay ?? 0) >= 60 ? '≈ ' : ''}
+                    {clock(passage)}
+                  </time>
+                )}
+              </strong>
+              {!preview && !ended && !later && (passage == null || estimate) && (
+                <b className="be-road">
+                  {passage == null ? tr('Horaire à confirmer') : roadOutlook(call, now, !departing)}
+                </b>
+              )}
+            </>
+          ) : missing && current && playable ? (
+            <p>{tr('Retrouve les horaires ci-dessous. Le suivi reprendra au prochain signal.')}</p>
           ) : (
             partial && (
               <strong>
@@ -300,10 +371,11 @@ export function JourneyStops({
       )}
       {current && playable && focus >= 0 && (
         <div className="be-views">
-          <button type="button" className="soft-btn" onClick={follow}>
+          <button type="button" className="soft-btn" onClick={follow} disabled={missing && !following}>
             {following ? <Map size={19} /> : <Crosshair size={19} />}
             <span>{following ? tr('Tout le trajet') : tr('Suivre sur la carte')}</span>
           </button>
+          {roadLayer}
         </div>
       )}
       {preview ? (
@@ -352,12 +424,20 @@ export function JourneyStops({
               onClick={() => open(c.stop)}
               aria-current={focus === i ? 'step' : undefined}
             >
-              <CallClock call={c} arrival={i === to} />
+              <CallClock call={c} arrival={i === to} estimateAt={preview ? undefined : now} />
               <i style={{ borderColor: trip.line.color }} />
               <span className="be-copy">
                 <strong>{c.stop.name}</strong>
-                {(c.platform || c.status !== 'planned') && (
-                  <ServiceStatus time={c} arrival={i === to} train={trip.line.mode === 'train'} />
+                {(c.platform ||
+                  c.status !== 'planned' ||
+                  (!preview && recentRoadEstimate(c, now, i === to))) && (
+                  <ServiceStatus
+                    time={c}
+                    now={now}
+                    preview={preview}
+                    arrival={i === to}
+                    train={trip.line.mode === 'train'}
+                  />
                 )}
               </span>
               <ChevronRight size={16} />

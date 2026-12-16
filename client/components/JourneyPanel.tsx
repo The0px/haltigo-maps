@@ -1,3 +1,4 @@
+import { ProgressWave } from './ProgressWave'
 import { WalkingNotice } from './WalkingNotice'
 import { tr, locale } from '../../shared/i18n'
 import { motionReduced } from '../motion'
@@ -61,7 +62,7 @@ type Props = Common & {
 function Loading() {
   return (
     <div className="empty" role="status">
-      <span className="spinner" />
+      <ProgressWave />
       <h3>{tr('Calcul du trajet…')}</h3>
       <p>{tr('Comparaison des chemins à pied et des prochains départs.')}</p>
     </div>

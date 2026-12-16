@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { coverageFor, relatedAreas, type Area } from '../client/transit/coverage'
-import { areaInterval, liveWindow, serviceInterval, pollAfter } from '../client/transit/live'
+import {
+  areaInterval,
+  journeyPhase,
+  liveWindow,
+  serviceInterval,
+  pollAfter,
+} from '../client/transit/live'
 
 describe('Continuité pendant les gestes de carte', () => {
   const view: Area = { center: [4.355, 50.846], radius: 820, zoom: 15 }
@@ -28,6 +34,22 @@ describe('Continuité pendant les gestes de carte', () => {
     expect(far.radius).toBe(15000)
     expect(coverageFor({ ...view, radius: 15000 }, far)).toBe(far)
     expect(coverageFor(view, far).radius).toBeLessThan(2000)
+  })
+  test('la fiche réduite garde le statut de la course, même sans point sur la carte', () => {
+    const bus = { operator: 'stib', mode: 'bus' } as const
+    const trip = { partial: false, playable: true, departure: 100, arrival: 200 }
+    const current = { done: false, waiting: false, pendingDeparture: false }
+    // A real-time position can keep a delayed bus in service past its timetable.
+    expect(journeyPhase(bus, trip, current, 210).message).toBeUndefined()
+    const done = { ...current, done: true }
+    expect(journeyPhase(bus, trip, done, 210).message).toBe('Cette course est terminée.')
+    expect(journeyPhase(bus, trip, undefined, 120).message).toBe('Course supprimée')
+    expect(journeyPhase(bus, { ...trip, partial: true }, current, 94).later).toBe(true)
+    const train = { operator: 'sncb', mode: 'train' } as const
+    expect(journeyPhase(train, trip, done, 230).message).toContain('Arrivée estimée')
+    expect(journeyPhase(train, trip, { ...current, pendingDeparture: true }, 120).message).toBe(
+      'Départ à confirmer',
+    )
   })
   test('la fréquence dépend du flux disponible et de la proximité du départ', () => {
     expect(liveWindow(0, 10000)).toBe(true)

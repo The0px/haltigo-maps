@@ -1,3 +1,4 @@
+import { ProgressWave } from '../components/ProgressWave'
 import {
   BusFront,
   TrainFront,
@@ -7,13 +8,14 @@ import {
   ChevronRight,
   TriangleAlert,
   MapPin,
-  Clock3,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { language, tr } from '../../shared/i18n'
 import { clock, dayLabel, today, nowSeconds } from '../../shared/time'
 import {
   applyProgress,
+  recentRoadEstimate,
+  forecastDelay,
   operatorName,
   type TripProgress,
   type AreaResult,
@@ -85,31 +87,52 @@ export function CallClock({
   call,
   now,
   arrival = false,
+  estimateAt = now,
 }: {
   call: ServiceTime
+  estimateAt?: number
   now?: number
   arrival?: boolean
 }) {
-  const at = arrival ? call.arrival : call.departure
+  const extra = estimateAt == null ? 0 : forecastDelay(call, estimateAt, arrival)
+  const at = (arrival ? call.arrival : call.departure) + extra
   const scheduled = arrival ? call.scheduledArrival : call.scheduled
-  const shifted = (call.status === 'updated' || call.estimated) && minuteDifference(call, arrival) !== 0
+  const shifted =
+    extra > 0 || ((call.status === 'updated' || call.estimated) && minuteDifference(call, arrival) !== 0)
   return (
     <span className="be-clock" data-shifted={shifted || undefined}>
-      {now !== undefined ? <TransportTime time={at} now={now} /> : clock(at)}
+      <span>
+        {extra > 0 && '≈ '}
+        {now !== undefined ? <TransportTime time={at} now={now} /> : clock(at)}
+      </span>
       {shifted && <s>{clock(scheduled)}</s>}
     </span>
   )
 }
+export function roadOutlook(time: ServiceTime, now: number, arrival = false) {
+  const hint = recentRoadEstimate(time, now, arrival)
+  if (!hint) return
+  if (hint.delay < 60) return hint.slow ? tr('Circulation ralentie') : undefined
+  const minutes = Math.round(hint.delay / 60)
+  return hint.slow
+    ? tr('Trafic · retard estimé de {0} min', minutes)
+    : tr('Retard estimé · +{0} min', minutes)
+}
 export function ServiceStatus({
   time,
   train,
+  now = nowSeconds(),
+  preview = false,
   arrival = false,
 }: {
   time: ServiceTime
   train: boolean
+  now?: number
+  preview?: boolean
   arrival?: boolean
 }) {
   const delay = minuteDifference(time, arrival)
+  const traffic = !preview && roadOutlook(time, now, arrival)
   const cancelled = time.status === 'cancelled' || time.status === 'skipped'
   return (
     <span className="be-status">
@@ -121,20 +144,28 @@ export function ServiceStatus({
       )}
       <span
         className={
-          cancelled ? 'cancel' : delay > 0 ? 'late' : time.status === 'updated' ? 'live' : 'scheduled'
+          cancelled
+            ? 'cancel'
+            : traffic || delay > 0
+              ? 'late'
+              : time.status === 'updated'
+                ? 'live'
+                : 'scheduled'
         }
       >
         {cancelled
           ? tr(time.status === 'cancelled' ? 'Course supprimée' : 'Arrêt non desservi')
-          : time.estimated
-            ? tr('Heure estimée')
-            : time.status === 'updated'
-              ? delay > 0
-                ? tr('Retard de {0} min', delay)
-                : delay < 0
-                  ? tr('En avance de {0} min', -delay)
-                  : tr('À l’heure')
-              : tr('Prévu')}
+          : traffic
+            ? traffic
+            : time.estimated
+              ? tr('Heure estimée')
+              : time.status === 'updated'
+                ? delay > 0
+                  ? tr('Retard de {0} min', delay)
+                  : delay < 0
+                    ? tr('En avance de {0} min', -delay)
+                    : tr('À l’heure')
+                : tr('Prévu')}
       </span>
     </span>
   )
@@ -320,8 +351,8 @@ export function Loading({ state }: { state: { error?: string; loading: boolean; 
   if (state.loading)
     return (
       <div className="be-wait" role="status">
-        <Clock3 size={16} />
         {tr('Chargement…')}
+        <ProgressWave />
       </div>
     )
   return null

@@ -1,3 +1,4 @@
+import { ProgressWave } from './ProgressWave'
 import { tr } from '../../shared/i18n'
 import { useEffect, useState } from 'react'
 
@@ -40,9 +41,7 @@ export function Startup({ network, ready, error, retry, skip }: Props) {
         </>
       ) : (
         <>
-          <div className="splash-rail" aria-hidden="true">
-            <i />
-          </div>
+          <ProgressWave />
           <span role="status">
             {!network
               ? tr('Chargement du réseau…')

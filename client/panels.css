@@ -849,20 +849,6 @@
 .toast .icon-btn:hover {
   background: #ffffff1a;
 }
-.spinner {
-  display: block;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 3px solid #e3e7ed;
-  border-top-color: var(--ink);
-  animation: load 0.9s linear infinite;
-}
-@keyframes load {
-  to {
-    transform: rotate(360deg);
-  }
-}
 @media (min-width: 761px) and (max-height: 680px) {
   .card.page {
     padding: 12px 18px;

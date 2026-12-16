@@ -17,6 +17,7 @@ import { android, isAndroid, useAndroid } from '../android'
 import { chooseLanguage, useLanguage } from '../language'
 import { locate, notificationPermission } from '../location'
 import { cities, cityIds, cityName, homeFor, regions, regionName, type HomeCity } from '../regions'
+import belgium from '../../shared/belgium.svg?inline'
 import './welcome.css'
 
 type Access = 'locate' | 'notify' | 'motion'
@@ -250,6 +251,7 @@ export function Welcome({ finish }: { finish: (city: HomeCity, notifications: bo
           </div>
         </header>
         <div className="welcome-step" key={step}>
+          {step === 0 && <img className="welcome-scene" src={belgium} alt="" width="408" height="156" />}
           <h1 id="welcome-title" tabIndex={-1} ref={heading}>
             {title}
           </h1>

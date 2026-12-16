@@ -6,6 +6,16 @@ struct Panel: View {
     @Environment(Dashboard.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var searching: Bool
+    @State private var afterSearch: (() -> Void)?
+
+    // Let the text field resign first responder before its tab is removed
+    // and the system sheet shrinks to the stop or journey.
+    private func leaveSearch(_ action: @escaping () -> Void) {
+        guard searching else { action(); return }
+        afterSearch = action
+        searching = false
+    }
+
     private var title: String {
         switch store.page {
         case .home: ""
@@ -24,34 +34,55 @@ struct Panel: View {
         case .alerts: "Perturbations"
         }
     }
-    var body: some View {
-        @Bindable var store = store
+    private var page: some View {
         let lang = store.language
         let searchHeader = store.page == .search && sidebar
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             if store.page != .home {
                 GlassEffectContainer(spacing: 10) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: store.page == .vehicle ? 8 : 12) {
                         if store.active && (store.page == .ride || store.page == .walking) {
                             CircleAction(label: lang.text("Arrêter"), symbol: "stop.fill", tint: .red) { store.stopGuidance() }
                         } else {
-                            CircleAction(label: lang.text("Retour"), symbol: "chevron.left") { store.back() }
+                            CircleAction(label: lang.text("Retour"), symbol: "chevron.left") {
+                                leaveSearch { store.back() }
+                            }
                         }
                         if searchHeader {
                             SearchField(focused: $searching, compact: true)
                         } else {
-                            Text(lang.text(title))
-                                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                                .minimumScaleFactor(0.82)
-                            Spacer(minLength: 0)
-                            if store.busy && store.page != .search { ProgressView().controlSize(.small) }
+                            if store.page == .vehicle, let trip = store.trip {
+                                LineBadge(line: trip.line, badge: trip.badge)
+                                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                    .frame(maxWidth: 98).fixedSize()
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(lang.text("Ligne") + " " + trip.badge)
+                                    .accessibilityIdentifier("vehicle.badge")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(trip.destination).font(.headline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                                        .accessibilityAddTraits(.isHeader)
+                                    Text(lang.network(trip.line.operator) + " · " + lang.text(trip.line.mode.label))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
+                            } else {
+                                Text(lang.text(title))
+                                    .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                                    .minimumScaleFactor(0.82)
+                            }
+                            if store.page != .vehicle || store.trip == nil { Spacer(minLength: 0) }
                             if store.page == .filters && compact { ApplyFilters(small: true) }
                             else if store.page == .board, let stop = store.board?.stop { StarButton(stop: stop) }
                             else if !store.active && store.history.count > 1 {
-                                CircleAction(label: lang.text("Fermer"), symbol: "xmark") { store.home() }
+                                CircleAction(label: lang.text("Fermer"), symbol: "xmark") { leaveSearch { store.home() } }
                             }
                         }
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if store.busy && store.page != .search {
+                        ProgressView().progressViewStyle(.linear).tint(.accentColor)
+                            .padding(.horizontal, 12).offset(y: 6).allowsHitTesting(false)
                     }
                 }
                 .padding(.horizontal, searchHeader ? 10 : 18)
@@ -69,8 +100,8 @@ struct Panel: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     switch store.page {
-                    case .home: HomePanel(collapsed: !sidebar && store.level == .small)
-                    case .search: SearchPanel()
+                    case .home: HomePanel(sidebar: sidebar)
+                    case .search: SearchPanel(leave: leaveSearch)
                     case .planner: PlannerPanel()
                     case .filters: FilterPanel()
                     case .favorites: StopList(stops: store.favorites, empty: "Ajoute un arrêt à tes favoris avec l’étoile.")
@@ -78,7 +109,7 @@ struct Panel: View {
                     case .line: LinePanel()
                     case .journeys: JourneysPanel()
                     case .itinerary: ItineraryPanel()
-                    case .vehicle: VehiclePanel()
+                    case .vehicle: VehiclePanel(sidebar: sidebar)
                     case .walking: WalkPanel()
                     case .ride: RidePanel()
                     case .alerts: Warnings(alerts: store.alerts, empty: true)
@@ -89,14 +120,29 @@ struct Panel: View {
             .scrollDismissesKeyboard(.interactively)
             .id(store.page)
             if store.page == .filters && !compact {
-                ApplyFilters().padding(.horizontal, 18).padding(.top, 6)
-            }
-            if let tab = store.mainTab, store.page != .search || !searching {
-                TransitDock(tab: tab)
-                    .padding(.horizontal, 12).padding(.top, 7).padding(.bottom, sidebar ? 12 : 9)
+                ApplyFilters().padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 10)
             }
         }
         .padding(.top, searchHeader ? 7 : sidebar ? 12 : 22)
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        let lang = store.language
+        Group {
+            // In a short sidebar the keyboard and tab bar otherwise cover
+            // every result. Keep the text field mounted as focus changes.
+            if let tab = store.mainTab, !(sidebar && compact && store.page == .search) {
+                TransitDock(tab: tab) { page }
+            } else {
+                page
+            }
+        }
+        .onChange(of: searching) { _, focused in
+            guard !focused, let action = afterSearch else { return }
+            afterSearch = nil
+            if store.page == .search { action() }
+        }
         .confirmationDialog(lang.text("Quel véhicule veux-tu suivre ?"), isPresented: Binding(
             get: { !store.vehicleChoices.isEmpty },
             set: { if !$0 { store.vehicleChoices = [] } }
@@ -220,9 +266,13 @@ struct LineBadge: View {
     var badge: String?
     var body: some View {
         let color = UIColor(transit: line.color)
-        HStack(spacing: 5) {
-            Image(systemName: line.mode.symbol)
-            Text(badge ?? line.name).lineLimit(1).minimumScaleFactor(0.7)
+        let value = badge ?? line.name
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) {
+                Image(systemName: line.mode.symbol)
+                Text(value)
+            }.fixedSize()
+            Text(value).fontWidth(.condensed).lineLimit(1).minimumScaleFactor(0.78)
         }.font(.subheadline.bold()).padding(.horizontal, 10).frame(minHeight: 31)
             .background(Color(uiColor: color), in: .rect(cornerRadius: 11)).foregroundStyle(Color(uiColor: color.ink))
     }
@@ -244,7 +294,7 @@ struct StopList: View {
     @Environment(Dashboard.self) private var store
     let stops: [Stop]
     var empty = ""
-    var pick = false
+    var pick: ((Place) -> Void)?
     var body: some View {
         let lang = store.language
         if stops.isEmpty && !empty.isEmpty {
@@ -254,7 +304,7 @@ struct StopList: View {
             Row(icon: (stop.modes.first ?? .bus).symbol, title: stop.label(lang),
                 detail: lang.network(stop.operator) + " · " + stop.modes.map { lang.text($0.label) }.joined(separator: ", "),
                 network: stop.operator) {
-                if pick { store.pick(stop.point) } else { store.openBoard(stop) }
+                if let pick { pick(stop.point) } else { store.openBoard(stop) }
             }.accessibilityIdentifier("station." + stop.operator + "." + stop.name)
         }
     }
@@ -293,11 +343,12 @@ struct Warnings: View {
 
 struct HomePanel: View {
     @Environment(Dashboard.self) private var store
-    let collapsed: Bool
+    let sidebar: Bool
     var body: some View {
         let lang = store.language
-        PlannerPanel(collapsed: collapsed)
-        if !collapsed {
+        let full = sidebar || store.level == .large
+        PlannerPanel(collapsed: !sidebar && store.level == .small, showsFilters: full)
+        if full {
             Divider().padding(.top, 6)
             if store.hasNews { NewsButton(compact: true) }
             Label(lang.text("Arrêts à proximité"), systemImage: "mappin.and.ellipse")
@@ -328,9 +379,12 @@ struct FilterPanel: View {
         let lang = store.language
         let reset = store.filter != Filter() || store.pendingMetro != nil
         VStack(alignment: .leading, spacing: inline ? 8 : 13) {
-            HStack(spacing: 6) {
+            let stack = type >= .xxLarge
+            let layout = stack ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                : AnyLayout(HStackLayout(spacing: 6))
+            layout {
                 Text(lang.text(inline ? "Transports" : "Réseaux")).font(.headline)
-                Spacer(minLength: 0)
+                if !stack { Spacer(minLength: 0) }
                 Button(lang.text(reset ? "Tout afficher" : "Tous les réseaux")) {
                     store.filter = Filter()
                     store.filterChanged()
@@ -338,7 +392,7 @@ struct FilterPanel: View {
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 .foregroundStyle(reset ? Color.accentColor : .secondary)
                 .disabled(!reset)
-            }.padding(.vertical, -5)
+            }.padding(.vertical, stack ? 0 : -5)
             GlassEffectContainer(spacing: 4) {
                 LazyVGrid(columns: columns, spacing: 7) {
                     ForEach(["sncb", "tec", "stib", "delijn"], id: \.self) { network in
@@ -510,28 +564,43 @@ private struct SearchField: View {
 
 struct SearchPanel: View {
     @Environment(Dashboard.self) private var store
+    let leave: (@escaping () -> Void) -> Void
+
+    private func choose(_ place: Place) { leave { store.pick(place) } }
+
     var body: some View {
         let lang = store.language
+        if store.selection == .timetable, store.filter != Filter() {
+            HStack(spacing: 10) {
+                Text(filterName(store.filter, lang)).lineLimit(2).font(.subheadline.weight(.semibold))
+                Spacer(minLength: 0)
+                Button(lang.text("Tout afficher")) {
+                    store.filter = Filter()
+                    store.filterChanged()
+                    store.lookup()
+                }.buttonStyle(.glass)
+            }
+        }
         if store.selection == .departure {
-            Row(icon: "location.fill", title: lang.text("Ma position")) { store.fromGPS() }
+            Row(icon: "location.fill", title: lang.text("Ma position")) { leave { store.fromGPS() } }
         }
         if store.searchText.isEmpty {
             if store.selection != .line {
                 if !store.favorites.isEmpty {
                     Text(lang.text("Favoris")).font(.headline)
-                    StopList(stops: store.favorites, pick: true)
+                    StopList(stops: store.favorites, pick: choose)
                 }
                 Text(lang.text("Arrêts à proximité")).font(.headline)
-                StopList(stops: store.suggestions, pick: true)
+                StopList(stops: store.suggestions, pick: choose)
             }
         } else {
             let priority = store.selection == .timetable && !store.search.lines.contains {
                 $0.name.caseInsensitiveCompare(store.searchText.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
             }
-            if priority { StopList(stops: Array(store.search.stops.prefix(4)), pick: true) }
+            if priority { StopList(stops: Array(store.search.stops.prefix(4)), pick: choose) }
             if store.selection == .timetable || store.selection == .line {
                 ForEach(store.search.lines) { line in
-                    Button { store.openLine(line) } label: {
+                    Button { leave { store.openLine(line) } } label: {
                         HStack(spacing: 10) {
                             LineBadge(line: line)
                             Text(line.title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
@@ -544,11 +613,11 @@ struct SearchPanel: View {
                 let places = store.places
                 let other = store.search.stops.dropFirst(priority ? 4 : 0)
                 let count = places.isEmpty ? 8 : 3
-                StopList(stops: Array(other.prefix(count)), pick: true)
+                StopList(stops: Array(other.prefix(count)), pick: choose)
                 ForEach(places) { place in
-                    Row(icon: "mappin.circle", title: place.name, detail: place.detail) { store.pick(place) }
+                    Row(icon: "mappin.circle", title: place.name, detail: place.detail) { choose(place) }
                 }
-                if !places.isEmpty { StopList(stops: Array(other.dropFirst(count).prefix(5)),pick:true) }
+                if !places.isEmpty { StopList(stops: Array(other.dropFirst(count).prefix(5)), pick: choose) }
             }
             if !store.busy && store.search.stops.isEmpty && store.places.isEmpty && store.search.lines.isEmpty {
                 Text(lang.text("Aucun résultat")).foregroundStyle(.secondary)

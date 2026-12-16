@@ -16,7 +16,7 @@ export type Request =
   | { type: 'camera'; view: Camera; duration: number; pivot?: Coord }
   | { type: 'resize' | 'stop' }
   | { type: 'search'; query: string; id: number }
-  | { type: 'guidance'; active: boolean }
+  | { type: 'guidance' | 'traffic'; active: boolean }
 export type Update =
   | { type: 'frame'; frame: Lens }
   | { type: 'touch'; gesture: 'drag' | 'zoom' }

@@ -4,6 +4,8 @@ import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -12,13 +14,208 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 
 @Composable
-internal fun VehicleSheet(model: NativeDashboard) {
+internal fun VehicleHeading(
+    model: NativeDashboard,
+    run: MapRun,
+    compact: Boolean,
+    modifier: Modifier,
+) {
+    val service = run.service
+    val line = service.line
+    val sign = if (compact) run.stopSign(model.time) else null
+    val sub =
+        when {
+            sign?.displayedAt != null ->
+                displayTime(sign.displayedAt, sign.approximate) + " · " + sign.name
+            sign != null -> sign.name
+            compact && run.display != null -> run.display.label(model.time)
+            else -> agencyName(line.operator) + " · " + modeTitle(line.mode)
+        }
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.widthIn(max = 96.dp)) {
+            ServiceBadge(service.label, line.color)
+        }
+        Column(
+            Modifier.weight(1f)
+                .clickable(role = Role.Button, onClickLabel = tr("Voir le trajet")) {
+                    model.sheet = if (model.sheet == Sheet.FULL) Sheet.PARTIAL else Sheet.FULL
+                }
+                .padding(vertical = 4.dp),
+        ) {
+            Text(
+                service.destination,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                sub,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NextPassage(model: NativeDashboard, run: MapRun) {
+    val stamp = model.time
+    val current = run.display
+    val motion = current?.motion?.takeIf { it.fresh(stamp.toDouble()) && it.measured }
+    val stop = current?.index?.let { run.calls.getOrNull(it) }
+    val place = current?.stopLabel(stamp)
+    val status = current?.label(stamp) ?: tr("D’après les horaires")
+    val sign = run.stopSign(stamp)
+    val estimate = stop?.time?.let { it.traffic(stamp, sign?.at == it.departure)?.label() }
+    val color = MaterialTheme.colorScheme
+    val live = motion != null && !motion.estimated(stamp.toDouble())
+    Card(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = if (isSystemInDarkTheme()) color.surfaceContainerHigh else Ink,
+                contentColor = Color.White,
+            ),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(
+                    Modifier.size(9.dp)
+                        .background(if (live) Color(0xFF66E6B0) else Sun, CircleShape),
+                )
+                Text(
+                    status,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (motion != null)
+                    Text(
+                        tr("Signal il y a {0} s", (stamp - motion.time).coerceAtLeast(0)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFDADEED),
+                    )
+            }
+            if (sign != null && stop != null && place != null) {
+                Text(place, style = MaterialTheme.typography.labelMedium, color = Color(0xFFC9CFDE))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        sign.name,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (sign.displayedAt != null) {
+                        Text(
+                            displayTime(sign.displayedAt, sign.approximate),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Sun,
+                        )
+                    }
+                }
+                val late =
+                    when {
+                        stop.time.cancelled -> stop.time.quality
+                        sign.displayedAt == null -> tr("Horaire à confirmer")
+                        estimate != null -> estimate
+                        stop.time.departure > stop.time.scheduled -> stop.time.quality
+                        else -> null
+                    }
+                if (late != null)
+                    Text(late, style = MaterialTheme.typography.labelMedium, color = Sun)
+            } else if (current?.done != true) {
+                Text(
+                    tr("Retrouve les horaires ci-dessous. Le suivi reprendra au prochain signal."),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFE0E6F3),
+                )
+            } else {
+                Text(
+                    run.service.destination,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VehicleActions(model: NativeDashboard, run: MapRun, wide: Boolean) {
+    val locked = model.follow == Follow.VEHICLE
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilledTonalButton(
+            onClick = {
+                model.fit(run.path.points)
+                model.sheet = Sheet.COMPACT
+            },
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.weight(1f).heightIn(min = 50.dp).fillMaxHeight(),
+            colors =
+                ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.surfaceContainer,
+                    contentColor = colors.onSurface,
+                ),
+            contentPadding = PaddingValues(8.dp),
+        ) {
+            Text(tr("Tout le trajet"), fontWeight = FontWeight.Bold)
+        }
+        if (run.display?.done != true && !(wide && locked))
+            Button(
+                enabled = run.display?.motion?.fresh(model.time.toDouble()) == true,
+                onClick = { model.followVehicle(compact = true) },
+                modifier = Modifier.weight(1f).heightIn(min = 50.dp).fillMaxHeight(),
+                colors = ButtonDefaults.buttonColors(containerColor = Sun, contentColor = Ink),
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(8.dp),
+            ) {
+                Symbol(if (locked) R.drawable.ht_map else R.drawable.ht_locate_fixed, size = 19)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (locked) tr("Plein écran") else tr("Suivre"),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+    }
+}
+
+@Composable
+internal fun VehicleSheet(model: NativeDashboard, wide: Boolean) {
     val run = model.run ?: return
     val current = run.display
     val time = model.time
@@ -26,57 +223,55 @@ internal fun VehicleSheet(model: NativeDashboard) {
     val canBoard = run.canBoard(model.boarding, model.alighting, time)
     var choose by remember(run.key) { mutableIntStateOf(0) }
     val bus = run.service
+    val start =
+        remember(run.key) {
+            if (current?.done == true) 0 else ((index ?: 0) - 1).coerceIn(0, run.calls.lastIndex)
+        }
+    var showPast by remember(run.key) { mutableStateOf(false) }
+    val first = if (showPast) 0 else start
+    val lineColor = serviceColor(bus.line.color)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = panelContent,
         verticalArrangement = panelGap,
     ) {
-        item("agency", "header") {
-            LineRow(bus.line, bus.line.title, bus.label) { model.selectLine(bus.line) }
-        }
-        item("status", "status") {
-            val label = current?.label(time) ?: tr("D’après les horaires")
-            val upcoming = index?.let { run.calls.getOrNull(it) }
-            val stop =
-                if (upcoming == null) null
-                else current.stopLabel(time)?.let { it + " · " + upcoming.stop.pin }
-            val note =
-                listOfNotNull(
-                        stop,
-                        current
-                            ?.motion
-                            ?.takeIf { it.measured && it.fresh(time.toDouble()) }
-                            ?.let {
-                                tr("Signal il y a {0} s", (time - it.time).coerceAtLeast(0))
-                            },
-                        if (run.schematic) tr("Tracé indicatif") else null,
-                    )
-                    .joinToString("\n")
-            NoticeBox(label, note)
-        }
-        item("actions", "actions") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(
-                    onClick = {
-                        model.fit(run.path.points)
-                        model.sheet = Sheet.COMPACT
-                    },
+        item("status", "status") { NextPassage(model, run) }
+        item("actions", "actions") { VehicleActions(model, run, wide) }
+        item("line", "header") {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                TextButton(
+                    onClick = { model.selectLine(bus.line) },
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(10.dp),
+                    contentPadding = PaddingValues(4.dp),
+                    shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text(tr("Tout le trajet"))
+                    Symbol(iconFor(bus.line.mode), size = 19)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        tr("Ligne") + " " + bus.line.name,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Symbol(R.drawable.ht_chevron_right, size = 17)
                 }
-                if (current?.motion?.fresh(time.toDouble()) == true)
-                    Button(
-                        onClick = { model.followVehicle(compact = true) },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(10.dp),
-                    ) {
-                        Symbol(R.drawable.ht_locate_fixed, size = 19)
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr("Suivre"))
-                    }
+                if (bus.line.mode == "bus") {
+                    FilterChip(
+                        selected = model.roadTraffic,
+                        onClick = { model.roadTraffic = !model.roadTraffic },
+                        label = { Text(tr("Trafic")) },
+                        leadingIcon = {
+                            if (model.roadTraffic)
+                                Icon(Icons.Default.Check, null, Modifier.size(17.dp))
+                            else Symbol(R.drawable.ht_layers, size = 17)
+                        },
+                        modifier = Modifier.semantics { contentDescription = tr("Trafic routier") },
+                    )
+                }
             }
+            if (run.schematic) Caption(tr("Tracé indicatif"))
         }
         if (current?.done != true) {
             item("boarding", "choice") {
@@ -118,12 +313,33 @@ internal fun VehicleSheet(model: NativeDashboard) {
                 }
         }
         if (run.alerts.isNotEmpty()) item("alerts", "note") { AlertLink(model) }
-        itemsIndexed(
-            run.calls,
-            key = { i, p -> "call-" + i + "-" + p.stop.id },
-            contentType = { _, _ -> "call" },
-        ) { i, v ->
-            CallRow(v, i == run.calls.lastIndex, i == index) { model.openBoard(v.stop) }
+        if (first > 0)
+            item("past", "past") {
+                TextButton(
+                    onClick = { showPast = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Icon(Icons.Default.KeyboardArrowUp, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("Arrêts précédents"))
+                }
+            }
+        items(run.calls.size - first, key = { "call-" + (it + first) }, contentType = { "call" }) {
+            row ->
+            val i = row + first
+            val v = run.calls[i]
+            CallRow(
+                v,
+                arrival = i == run.calls.lastIndex,
+                current = i == index,
+                line = lineColor,
+                first = row == 0,
+                passed = index != null && i < index,
+                liveTime = time,
+            ) {
+                model.openBoard(v.stop)
+            }
         }
     }
     if (choose != 0)
@@ -178,7 +394,7 @@ internal fun GuidanceSheet(model: NativeDashboard) {
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     progress = { frame.progress / 1000f },
                     modifier = Modifier.fillMaxWidth().height(9.dp),
                 )
@@ -381,6 +597,7 @@ internal fun AppStatus.riderStatus(): String =
         else -> tr("Vérifie si une mise à jour est disponible.")
     }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun UpdatePanel(model: NativeDashboard) {
     val info = model.appStatus
@@ -406,11 +623,11 @@ private fun UpdatePanel(model: NativeDashboard) {
         )
         if (activeDownload) {
             if (info.percent > 0)
-                LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     progress = { info.percent.coerceIn(0, 100) / 100f },
                     modifier = Modifier.fillMaxWidth(),
                 )
-            else LinearProgressIndicator(Modifier.fillMaxWidth())
+            else LinearWavyProgressIndicator(Modifier.fillMaxWidth())
         }
         FilledTonalButton(
             enabled = link != null,
@@ -422,7 +639,7 @@ private fun UpdatePanel(model: NativeDashboard) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (checking) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.5.dp)
+                if (checking) LoadingIndicator(Modifier.size(26.dp))
                 else if (info.phase == "IDLE" && info.version.isBlank())
                     Icon(Icons.Default.Refresh, null, Modifier.size(21.dp))
                 Text(link?.second ?: tr("Vérification en cours…"))

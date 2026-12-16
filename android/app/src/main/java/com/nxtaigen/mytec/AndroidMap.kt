@@ -75,7 +75,9 @@ private class NativeMapView(private val model: NativeDashboard) :
     private var visible = false
     private var framePending = false
     private var frameTime = 0L
-    private var centeredAt = 0L
+    private val pan = FollowMotion()
+    private var animationSequence = 0
+    private var touching = false
     private var animating = false
     private var request: ViewTarget? = null
     private var pendingBounds: ViewTarget? = null
@@ -209,27 +211,23 @@ private class NativeMapView(private val model: NativeDashboard) :
                 startGesture = null
                 if (initial != null) {
                     val changed = initial.target.point().distance(current.target.point())
+                    val delta = current.zoom - initial.zoom
                     val centredZoom =
-                        abs(current.zoom - initial.zoom) >= 0.04f &&
+                        abs(delta) >= 0.04f &&
                             changed <
                                 max(
                                     3.0,
                                     5 * 156543.03 * cos(Math.toRadians(current.target.latitude)) /
                                         2.0.pow(current.zoom.toDouble()),
                                 )
-                    if (
-                        !centredZoom &&
-                            (changed > 1 ||
-                                abs(
-                                    turnDelta(
-                                        initial.bearing.toDouble(),
-                                        current.bearing.toDouble(),
-                                    ),
-                                ) > 2 ||
-                                abs(current.tilt - initial.tilt) > 2)
-                    )
-                        model.unfollow()
-                    else centeredAt = SystemClock.elapsedRealtime()
+                    val rotated =
+                        abs(turnDelta(initial.bearing.toDouble(), current.bearing.toDouble())) >
+                            2 || abs(current.tilt - initial.tilt) > 2
+                    val dragged =
+                        if (model.follow == Follow.VEHICLE) FollowMotion.draggedAway(changed, delta)
+                        else !centredZoom && (changed > 1 || rotated)
+                    if (dragged) model.unfollow()
+                    pan.reset()
                 }
                 // Some renderers report an idle event for every moveCamera
                 // in the follow loop. Stop markers move with the base map.
@@ -276,12 +274,14 @@ private class NativeMapView(private val model: NativeDashboard) :
         visible = true
         tiles.onResume()
         cars.onResume()
+        updateRoadLayer()
         activateCompass()
         schedule()
     }
 
     override fun onPause(owner: LifecycleOwner) {
         visible = false
+        updateRoadLayer()
         activateCompass()
         tiles.onPause()
         cars.onPause()
@@ -316,11 +316,28 @@ private class NativeMapView(private val model: NativeDashboard) :
         tiles.onDestroy()
     }
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> touching = true
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                touching = false
+                schedule(true)
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onCameraMoveStarted(reason: Int) {
         if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
             pendingBounds = null
             rotation.reset()
-            if (startGesture == null) startGesture = map?.cameraPosition
+            pan.reset()
+            animationSequence++
+            if (startGesture == null) {
+                model.mapGesture()
+                startGesture = map?.cameraPosition
+            }
             animating = false
         }
     }
@@ -375,6 +392,17 @@ private class NativeMapView(private val model: NativeDashboard) :
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun updateRoadLayer() {
+        val surface = map ?: return
+        val show =
+            model.roadTraffic &&
+                visible &&
+                model.page == Page.VEHICLE &&
+                model.run?.service?.line?.mode == "bus" &&
+                !model.inTunnel
+        if (surface.isTrafficEnabled != show) surface.isTrafficEnabled = show
+    }
 
     private fun padding() {
         val inset = min(bottom, (height - top - (dp * 130).toInt()).coerceAtLeast(0))
@@ -434,6 +462,13 @@ private class NativeMapView(private val model: NativeDashboard) :
         bottom = below
         val g = map ?: return
         if (width == 0 || height == 0 || destroyed) return
+        updateRoadLayer()
+        // While locked, let Maps rotate and zoom around the vehicle. An
+        // ordinary one-finger drag remains available to leave follow mode.
+        val freeZoom = model.follow != Follow.VEHICLE
+        if (g.uiSettings.isScrollGesturesEnabledDuringRotateOrZoom != freeZoom) {
+            g.uiSettings.isScrollGesturesEnabledDuringRotateOrZoom = freeZoom
+        }
         val palette = if (underground) tunnelStyle else if (systemNight) nightStyle else streetStyle
         if (appliedStyle !== palette) {
             if (!g.setMapStyle(palette)) g.setMapStyle(streetStyle)
@@ -474,8 +509,14 @@ private class NativeMapView(private val model: NativeDashboard) :
                         CameraPosition.Builder()
                             .target(destination.point.location())
                             .zoom(destination.zoom)
-                            .bearing(destination.bearing)
-                            .tilt(destination.tilt ?: if (tilt) 46f else 0f)
+                            .bearing(
+                                if (destination.keepView) g.cameraPosition.bearing
+                                else destination.bearing,
+                            )
+                            .tilt(
+                                if (destination.keepView) g.cameraPosition.tilt
+                                else destination.tilt ?: if (tilt) 46f else 0f,
+                            )
                             .build(),
                     ),
                 )
@@ -499,17 +540,21 @@ private class NativeMapView(private val model: NativeDashboard) :
     private fun animate(change: CameraUpdate) {
         val g = map ?: return
         rotation.reset()
+        pan.reset()
+        val sequence = ++animationSequence
         animating = true
         g.animateCamera(
             change,
             420,
             object : GoogleMap.CancelableCallback {
                 override fun onFinish() {
+                    if (animationSequence != sequence) return
                     animating = false
                     schedule()
                 }
 
                 override fun onCancel() {
+                    if (animationSequence != sequence) return
                     animating = false
                     schedule()
                 }
@@ -728,7 +773,7 @@ private class NativeMapView(private val model: NativeDashboard) :
         val calls = model.run?.takeIf { focused }
         val key =
             listOf(
-                model.area.stops,
+                if (calls == null) model.area.stops else null,
                 calls?.path,
                 model.page,
                 model.selectedStop,
@@ -763,7 +808,7 @@ private class NativeMapView(private val model: NativeDashboard) :
         fun visible(x: Float, y: Float) =
             x in 0f..width.toFloat() && y in top.toFloat()..(height - insetBottom).toFloat()
         for (vehicle in fleet.take(36)) {
-            val p = pt.toScreenLocation(vehicle.pose(now)?.point?.location() ?: continue)
+            val p = pt.toScreenLocation(animation.pose(vehicle, now)?.point?.location() ?: continue)
             if (visible(p.x.toFloat(), p.y.toFloat()))
                 used.add(
                     android.graphics.RectF(
@@ -862,10 +907,17 @@ private class NativeMapView(private val model: NativeDashboard) :
             frameTime = SystemClock.uptimeMillis()
             val elapsed = SystemClock.elapsedRealtime()
             drawLocation(elapsed)
-            followTarget()
-            drawVehicles()
+            val stamp = System.currentTimeMillis() / 1000.0
+            val tracked = if (active && model.frame?.tracking != null) guiding() else null
+            val selected =
+                if (focused) fleet.singleOrNull()?.takeIf { it.key == model.selected } else null
+            val shown = tracked ?: selected?.let { animation.pose(it, stamp) }
+            followTarget(shown)
+            drawVehicles(stamp, shown)
             if (
-                location.moving(elapsed) ||
+                pan.moving ||
+                    animation.correctingUntil > stamp ||
+                    location.moving(elapsed) ||
                     lastMotion > frameTime - 550L ||
                     SystemClock.elapsedRealtime() - lastFollowFrame < 160L ||
                     model.follow == Follow.GUIDE
@@ -903,26 +955,25 @@ private class NativeMapView(private val model: NativeDashboard) :
         return MapPose(point, foot, offset)
     }
 
-    private fun followTarget() {
+    private fun followTarget(shown: MapPose?) {
         val g = map ?: return
         val follow = model.follow
-        if (animating || startGesture != null || follow == Follow.NONE) {
+        if (animating || startGesture != null || follow == Follow.NONE || pendingBounds != null) {
             rotation.reset()
+            pan.reset()
             return
         }
+        if (touching) return
         val pose =
             when (follow) {
                 Follow.USER,
                 Follow.HEADING -> shownLocation?.let { MapPose(it, null, 0.0) }
-                Follow.GUIDE -> guiding()
-                else ->
-                    fleet.firstOrNull()?.let {
-                        animation.pose(it, System.currentTimeMillis() / 1000.0)
-                    }
+                Follow.GUIDE -> if (onFoot) guiding() else shown ?: guiding()
+                Follow.VEHICLE -> shown
+                Follow.NONE -> null
             } ?: return
         val camera = g.cameraPosition
         val from = camera.target.point()
-        val difference = from.distance(pose.point)
         val desired =
             when {
                 follow == Follow.USER -> 0.0
@@ -949,19 +1000,9 @@ private class NativeMapView(private val model: NativeDashboard) :
                 now,
                 android.animation.ValueAnimator.areAnimatorsEnabled(),
             )
-        if (difference < 0.06 && abs(turnDelta(current, bearing)) < 0.045) return
-        // Use the display time delta, not the frame count. During ordinary
-        // travel the dot is already smoothed, so keep its anchor centred.
-        val step = (now - lastFollowFrame).coerceIn(1, 48)
-        val easing =
-            when {
-                (follow == Follow.USER || follow == Follow.HEADING || onFoot) && difference < 25 ->
-                    1.0
-                now - centeredAt < 500 -> 1 - exp(-step / 100.0)
-                else -> 1 - exp(-step / 62.0)
-            }
         val next =
-            if (difference < 0.5 || easing == 1.0) pose.point else from.mix(pose.point, easing)
+            pan.sample(from, pose.point, now, android.animation.ValueAnimator.areAnimatorsEnabled())
+        if (from.distance(next) < 0.06 && abs(turnDelta(current, bearing)) < 0.045) return
         val position =
             CameraPosition.builder(camera)
                 .target(next.location())
@@ -1026,7 +1067,7 @@ private class NativeMapView(private val model: NativeDashboard) :
         }
     }
 
-    private fun drawVehicles() {
+    private fun drawVehicles(stamp: Double, shown: MapPose?) {
         val g = map ?: return
         if (!visible || width < 4 || height < 4 || destroyed) return
         val camera = g.cameraPosition
@@ -1036,14 +1077,12 @@ private class NativeMapView(private val model: NativeDashboard) :
         keep.clear()
         hits.clear()
         placed.clear()
-        val stamp = System.currentTimeMillis() / 1000.0
-        val guidingPose = if (active && model.frame?.tracking != null) guiding() else null
         if (camera.zoom >= 11 && !onFoot) {
             // Previously visible leaders win ties. Poll ordering and small
             // changes of zoom must not swap the two models each frame.
             for (pass in 0..1) for (item in fleet) {
                 if ((item.key in previousLeads) != (pass == 0)) continue
-                val pose = guidingPose ?: animation.pose(item, stamp) ?: continue
+                val pose = (if (focused) shown else animation.pose(item, stamp)) ?: continue
                 val estimate = view?.project(pose.point)
                 // A stale camera transform must not be used for culling.
                 // Recheck the anchor with the same SDK projection used by the labels.

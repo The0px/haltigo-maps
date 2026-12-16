@@ -317,6 +317,9 @@ export class GoogleSurface {
     )
       this.link.send({ type: 'follow', center, offset: padOffset(this.padding) })
   }
+  setTraffic(active: boolean) {
+    if (!this.closing) this.link.send({ type: 'traffic', active })
+  }
   setGuidance(active: boolean) {
     this.link.send({ type: 'guidance', active })
   }

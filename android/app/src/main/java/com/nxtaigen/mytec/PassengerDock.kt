@@ -3,25 +3,22 @@ package com.nxtaigen.mytec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -108,105 +105,113 @@ internal fun PassengerDock(model: NativeDashboard, selected: Page, narrow: Boole
             shape = CircleShape,
             shadowElevation = 7.dp,
         ) {
-            Row(
-                Modifier.fillMaxSize()
-                    .padding(5.dp)
-                    .selectableGroup()
-                    .pointerInput(
-                        model,
-                        selected,
-                        rtl,
-                    ) {
-                        fun previewAt(x: Float, y: Float) {
-                            val next = dockIndex(x, y, size.width, size.height, entries.size, rtl)
-                            if (next != null && next != (preview ?: current))
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            preview = next
-                        }
-                        // A drag previews the target. Commit once on release so a
-                        // swipe cannot start a stack of searches or move the sheet.
-                        try {
-                            detectHorizontalDragGestures(
-                                onDragStart = { previewAt(it.x, it.y) },
-                                onDragCancel = { preview = null },
-                                onDragEnd = {
-                                    val index = preview
-                                    preview = null
-                                    if (index != null && index != current)
-                                        model.openTab(entries[index].page)
-                                },
-                            ) { change, _ ->
-                                change.consume()
-                                previewAt(change.position.x, change.position.y)
+            // The sheet already handles the system navigation inset. Keep Material’s
+            // tab semantics, pressed feedback and sizing, and slide one shared highlight.
+            ShortNavigationBar(
+                containerColor = Color.Transparent,
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                modifier =
+                    Modifier.fillMaxSize()
+                        .padding(4.dp)
+                        // The bar measures each item against its own minimum width.
+                        // Let items share the bounded space inside the full-width Surface.
+                        .wrapContentWidth()
+                        .pointerInput(
+                            model,
+                            selected,
+                            rtl,
+                        ) {
+                            fun previewAt(x: Float, y: Float) {
+                                val next =
+                                    dockIndex(x, y, size.width, size.height, entries.size, rtl)
+                                if (next != null && next != (preview ?: current))
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                preview = next
                             }
-                        } finally {
-                            preview = null
+                            // A drag previews the target. Commit once on release so a
+                            // swipe cannot start a stack of searches or move the sheet.
+                            try {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { previewAt(it.x, it.y) },
+                                    onDragCancel = { preview = null },
+                                    onDragEnd = {
+                                        val index = preview
+                                        preview = null
+                                        if (index != null && index != current)
+                                            model.openTab(entries[index].page)
+                                    },
+                                ) { change, _ ->
+                                    change.consume()
+                                    previewAt(change.position.x, change.position.y)
+                                }
+                            } finally {
+                                preview = null
+                            }
                         }
-                    }
-                    .drawBehind {
-                        val cell = Size(size.width / entries.size, size.height)
-                        drawRoundRect(
-                            color = Sun,
-                            topLeft = Offset(dockLeft(slot, size.width, entries.size, rtl), 0f),
-                            size = cell,
-                            cornerRadius = CornerRadius(cell.minDimension / 2f),
-                        )
-                    },
+                        .drawBehind {
+                            val cell = Size(size.width / entries.size, size.height)
+                            drawRoundRect(
+                                color = Sun,
+                                topLeft = Offset(dockLeft(slot, size.width, entries.size, rtl), 0f),
+                                size = cell,
+                                cornerRadius =
+                                    CornerRadius(minOf(cell.minDimension / 2f, 27.dp.toPx())),
+                            )
+                        },
             ) {
                 entries.forEachIndexed { index, (key, icon, title) ->
                     val active = index == highlighted
                     val ink = if (active) Ink else palette.onSurfaceVariant
-                    Column(
-                        modifier =
-                            Modifier.weight(1f)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .selectable(
-                                    selected = index == current,
-                                    role = Role.Tab,
-                                    onClick = { model.openTab(key) },
-                                )
-                                .padding(horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement =
-                            Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (key == Page.FILTERS && model.filter != MapFilter()) {
-                                    val name = model.filter.line?.name
-                                    if (name != null && name.length <= 4 && !narrow) {
-                                        Badge(
-                                            containerColor = Ink,
-                                            contentColor = androidx.compose.ui.graphics.Color.White,
-                                        ) {
-                                            Text(
-                                                name,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    } else Badge(containerColor = palette.primary)
-                                }
-                            },
-                        ) {
-                            Symbol(icon, size = 22, tint = ink)
-                        }
-                        Text(
-                            title,
-                            color = ink,
-                            maxLines = 1,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            autoSize =
-                                TextAutoSize.StepBased(
-                                    minFontSize = minimumLabel,
-                                    maxFontSize = if (narrow) 12.sp else 13.sp,
-                                    stepSize = 0.5.sp,
-                                ),
-                        )
-                    }
+                    ShortNavigationBarItem(
+                        selected = index == current,
+                        onClick = { model.openTab(key) },
+                        modifier = Modifier.fillMaxHeight(),
+                        colors =
+                            ShortNavigationBarItemDefaults.colors(
+                                selectedIndicatorColor = Color.Transparent,
+                            ),
+                        icon = {
+                            BadgedBox(
+                                badge = {
+                                    if (key == Page.FILTERS && model.filter != MapFilter()) {
+                                        val name = model.filter.line?.name
+                                        if (name != null && name.length <= 4 && !narrow) {
+                                            Badge(
+                                                containerColor = Ink,
+                                                contentColor =
+                                                    androidx.compose.ui.graphics.Color.White,
+                                            ) {
+                                                Text(
+                                                    name,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        } else Badge(containerColor = palette.primary)
+                                    }
+                                },
+                            ) {
+                                Symbol(icon, size = 23, tint = ink)
+                            }
+                        },
+                        label = {
+                            Text(
+                                title,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                                color = ink,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                autoSize =
+                                    TextAutoSize.StepBased(
+                                        minFontSize = minimumLabel,
+                                        maxFontSize = if (narrow) 12.sp else 13.sp,
+                                        stepSize = 0.5.sp,
+                                    ),
+                            )
+                        },
+                    )
                 }
             }
         }

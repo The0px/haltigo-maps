@@ -2,6 +2,7 @@ import type { MercatorCoordinate } from 'maplibre-gl'
 import type { MovingService } from '../../shared/transit'
 import { movingAt, hasRun } from '../../shared/transit'
 import { clamp } from '../../shared/geo'
+import { beginCorrection, correctedOffset, type Correction } from './vehicleCorrection'
 import { legAt } from '../../shared/trackLeg'
 import { VehicleCanvas } from './vehicleCanvas'
 import { groupVehicles, mapScale, type Slot } from './spacing'
@@ -13,7 +14,7 @@ import { bounds, includeTram } from './surface'
 
 type Item = {
   run: MovingService
-  previous?: { start: number; from: number; duration: number }
+  previous?: Correction
   last?: { offset: number; scale: number; parts: UnitPose }
 }
 export class FleetLayer extends VehicleCanvas {
@@ -39,10 +40,8 @@ export class FleetLayer extends VehicleCanvas {
     const pose = locateService(item.run, now)
     const prev = item.previous
     if (prev && pose?.path && !this.reduced) {
-      const t = clamp((now - prev.start) / prev.duration, 0, 1)
-      if (t < 1) {
-        // Blend into a moving target, not a second frozen copy of the fix.
-        pose.offset = prev.from + (pose.offset - prev.from) * t * (2 - t)
+      if (now < prev.start + prev.duration) {
+        pose.offset = correctedOffset(prev, pose.offset, now)
         pose.coord = pose.path.at(pose.offset)
         pose.heading = legAt(pose.path, pose.offset).heading(pose.offset)
       } else item.previous = undefined
@@ -96,28 +95,20 @@ export class FleetLayer extends VehicleCanvas {
     const items = runs.slice(0, modelCapacity).map((run): Item => {
       const old = this.items.find((i) => hasRun(i.run, run))
       if (old?.run === run) return old
-      if (
-        !reduced &&
-        old &&
-        run.time > old.run.time &&
-        run.time - old.run.time < 46 &&
-        (run.source === 'gps' || run.source === 'network')
-      ) {
-        const from = this.pose(old, now)
-        const target = locateService(run, now)
-        if (from && target?.path) {
-          const hit = target.path.project(from.coord)
-          const travel = target.offset - hit.offset
-          if (hit.distance < 20 && Math.abs(travel) > 1 && travel > -45 && travel < 300) {
-            return {
-              run,
-              previous: {
-                start: now,
-                from: hit.offset,
-                duration: clamp(Math.abs(travel) / 22, 0.45, 2.2),
-              },
-            }
-          }
+      if (!reduced && old && old.run.source === run.source) {
+        if (
+          run.time === old.run.time &&
+          run.coord[0] === old.run.coord[0] &&
+          run.coord[1] === old.run.coord[1] &&
+          run.trace?.origin === old.run.trace?.origin
+        )
+          return { run, previous: old.previous }
+        if (run.time > old.run.time && run.time - old.run.time < 46) {
+          const earlier = this.pose(old, now - 0.1)
+          const from = this.pose(old, now)
+          const speed = earlier && from ? (from.offset - earlier.offset) * 10 : 0
+          const previous = beginCorrection(old.run, run, from, locateService(run, now), speed, now)
+          return { run, previous }
         }
       }
       return { run }

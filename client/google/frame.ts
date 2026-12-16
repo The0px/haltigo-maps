@@ -45,7 +45,7 @@ function options(v: Camera): google.maps.CameraOptions {
   return { center: center(v.center), heading: v.bearing, tilt: v.pitch, zoom: v.zoom + 1 }
 }
 async function mapFrame(start: Camera, report: Report) {
-  const { Map, RenderingType, OverlayView } = (await google.maps.importLibrary(
+  const { Map, RenderingType, OverlayView, TrafficLayer } = (await google.maps.importLibrary(
     'maps',
   )) as google.maps.MapsLibrary
   const map = new Map(root, {
@@ -68,6 +68,7 @@ async function mapFrame(start: Camera, report: Report) {
   let animation: number | undefined
   let measuring: number | undefined
   let measured: Lens | undefined
+  let traffic: google.maps.TrafficLayer | undefined
   const direct = window.frameElement
   let attached = false
   const current = (): Camera => {
@@ -130,6 +131,16 @@ async function mapFrame(start: Camera, report: Report) {
   map.addListener('dragstart', () => {
     if (performance.now() - lastZoom > 240) userMove('drag')
   })
+  // A new one-finger drag can immediately follow a pinch or a wheel zoom.
+  // Reserve the grace interval for the tail of the same gesture only.
+  root.addEventListener(
+    'pointerdown',
+    (ev) => {
+      if (ev.isPrimary) lastZoom = -Infinity
+    },
+    { passive: true, capture: true },
+  )
+  map.addListener('dblclick', zoom)
   root.addEventListener('wheel', zoom, { passive: true, capture: true })
   const pinch = (ev: TouchEvent) => {
     if (ev.touches.length > 1) zoom()
@@ -197,6 +208,10 @@ async function mapFrame(start: Camera, report: Report) {
         const next = target(measured, { center: data.center, offset: data.offset }, zeroEdges)
         map.moveCamera({ center: center(next.center) })
       }
+    }
+    if (data.type === 'traffic') {
+      if (data.active) traffic ??= new TrafficLayer()
+      traffic?.setMap(data.active ? map : null)
     }
     if (data.type === 'guidance')
       map.setOptions({

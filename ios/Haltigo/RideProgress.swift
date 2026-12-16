@@ -112,7 +112,7 @@ extension Trip {
         } else {
             guard let display, let stop = display.stopDescription(at: now) else { return nil }
             awaitingDeparture = display.waiting == true || display.pending == true
-            confirmed = display.observed
+            confirmed = display.observed && display.motion?.estimated(at: now) == false
             label = stop
             stopped = display.stopped == true
             source = display.quality(at: now)

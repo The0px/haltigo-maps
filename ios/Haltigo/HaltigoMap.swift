@@ -51,6 +51,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
     private var following = false
     private var drawing = false
     private var rotation = BearingMotion()
+    private var pan = FollowMotion()
     private var nextUpdate = 0.0
     private var lastPan = 0.0
     private var lastZoomLevel = -1
@@ -120,6 +121,15 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         if insetsChanged { map.padding = padding }
         let pitch = store.preferences.pitch || traveling
         let underground = store.underground
+        let traffic = store.visible && store.page == .vehicle && store.trip?.line.mode == .bus &&
+            !underground && store.roadTraffic
+        if map.isTrafficEnabled != traffic { map.isTrafficEnabled = traffic }
+        // Pinches and rotations should keep their centre during follow.
+        // A separate pan still releases the camera immediately.
+        let freeZoom = store.focus != .vehicle
+        if map.settings.allowScrollGesturesDuringRotateOrZoom != freeZoom {
+            map.settings.allowScrollGesturesDuringRotateOrZoom = freeZoom
+        }
         let buildings = pitch && !underground
         if map.isBuildingsEnabled != buildings { map.isBuildingsEnabled = buildings }
         if shownPitch != pitch {
@@ -132,12 +142,17 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         }
         if live != store.fleetVersion {
             live = store.fleetVersion
-            if focused, let trip = store.trip, let vehicle = trip.display?.motion {
-                vehicles = [VehicleTrack(vehicle, family: trip.display?.family)]
+            let now = Date.now.timeIntervalSince1970
+            var previous: [RunID: VehicleTrack] = [:]
+            if shouldTick {
+                for track in vehicles { previous[track.item.run] = track }
+            }
+            if focused, let trip = store.trip, let vehicle = trip.display?.motion, vehicle.run == trip.run {
+                vehicles = [VehicleTrack(vehicle, family: trip.display?.family, previous: previous[vehicle.run], now: now)]
             } else if focused || store.page == .walking {
                 vehicles = []
             } else {
-                vehicles = store.area.vehicles.map { VehicleTrack($0) }
+                vehicles = store.area.vehicles.map { VehicleTrack($0, previous: previous[$0.run], now: now) }
             }
         }
         if route != store.routeVersion || mapVersion != store.mapVersion {
@@ -154,6 +169,9 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
                     let heading = store.headingUp ? store.gps.direction(store.now) ?? map.camera.bearing : 0
                     setView(GMSCameraPosition(target: point.coordinate, zoom: zoom, bearing: heading,
                                                viewingAngle: traveling ? 65 : pitch ? 45 : 0))
+                case let .recenter(point):
+                    let view = map.camera
+                    setView(GMSCameraPosition(target: point.coordinate, zoom: view.zoom, bearing: view.bearing, viewingAngle: view.viewingAngle))
                 case let .fit(points):
                     if let first = points.first {
                         var bounds = GMSCoordinateBounds(coordinate: first.coordinate, coordinate: first.coordinate)
@@ -176,6 +194,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
     }
     private func setView(_ position: GMSCameraPosition) {
         rotation.reset()
+        pan.reset()
         focusEnd = CACurrentMediaTime() + 0.65
         if UIAccessibility.isReduceMotionEnabled { map.camera = position }
         else { map.animate(to: position) }
@@ -391,16 +410,17 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
     }
 
     private func follow(target: Geo?, heading: Double?, time: Double) {
-        guard !interaction, !following, let target, time >= focusEnd else { rotation.reset(); return }
+        guard !interaction, !following, let target, time >= focusEnd else {
+            rotation.reset()
+            if target == nil || interaction { pan.reset() }
+            return
+        }
         let current = map.camera
         let prior = Geo(current.target)
-        let distance = prior.distance(target)
+        let point = pan.sample(current: prior, target: target, time: time, animate: timer != nil)
+        let distance = prior.distance(point)
         let angle = rotation.sample(current: current.bearing, goal: heading, time: time, animate: timer != nil)
         guard distance > 0.06 || abs(turn(current.bearing, angle)) > 0.045 else { return }
-        // The blue dot has already been interpolated. Only ease larger
-        // corrections, such as a recovery after the phone lost its fix.
-        let dt = min(0.048, max(0, time - lastPan))
-        let point = timer == nil || distance < 25 ? target : prior.mix(target, 1 - exp(-dt / 0.085))
         lastPan = time
         following = true
         map.camera = GMSCameraPosition(target: point.coordinate, zoom: current.zoom, bearing: angle, viewingAngle: current.viewingAngle)
@@ -424,6 +444,10 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         let riderPoint = updateLocation(now: now, clock: time)
         var moving = rider.moving(time)
         orientCompass()
+        var focusedPose = focused ? vehicles.first?.position(now) : nil
+        if focused, let ride = store.ride, ride.run == store.trip?.run, let progress = store.progress, progress.source != .stale {
+            focusedPose = VehiclePosition(coord: ride.course.point(progress.offset), track: ride.course, offset: progress.offset)
+        }
         if store.focus == .rider || store.focus == .pedestrian {
             target = store.focus == .pedestrian && store.position == nil ? nil : riderPoint
             if store.headingUp { heading = store.gps.direction(Int(now)) }
@@ -432,7 +456,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             }
         }
         if focused && store.focus == .vehicle {
-            target = store.ride != nil ? store.trackedPosition?.coord : (vehicles.first?.position(now)?.coord ?? store.trackedPosition?.coord)
+            target = focusedPose?.coord
         }
         if !gesture { follow(target: target, heading: heading, time: time) }
         // Read a fresh projection *after* applying this frame's camera.
@@ -446,11 +470,8 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             } : nil
         var spots: [(footprint: VehicleFootprint, vehicles: [Vehicle], point: Geo, lift: Double)] = []
         for train in vehicles {
-            guard var pose = train.position(now) else { continue }
+            guard let pose = focused ? focusedPose : train.position(now) else { continue }
             let item = train.item
-            if focused && item.run == store.ride?.run, let ride = store.ride, let progress = store.progress, progress.source != .stale {
-                pose = VehiclePosition(coord: ride.course.point(progress.offset), track: ride.course, offset: progress.offset)
-            }
             let screen = projection.point(for: pose.coord.coordinate)
             if !bounds.contains(screen) && !focused { continue }
             if !moving, let future = train.position(now + 0.3) { moving = future.coord != pose.coord }
@@ -508,14 +529,15 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         }
         for id in markers.keys where !liveIDs.contains(id) { markers.removeValue(forKey: id)?.map = nil }
         fleet?.display(items, lens: lens)
-        let tracking = store.headingUp || traveling || (moving && (focused || rider.moving(time)))
+        let tracking = pan.moving || store.headingUp || traveling || (moving && (focused || rider.moving(time)))
         nextUpdate = tracking || time - lastPan < 0.18 ? 0 : time + (moving ? 0.032 : 0.45)
     }
 
     func mapView(_ mapView: GMSMapView, willMove gesture: Bool) {
-        if gesture {
+        if gesture && !interaction {
             rotation.reset()
-            store.stopLocating()
+            pan.reset()
+            store.mapGesture()
             interaction = true
             previousTarget = mapView.camera.target
             gestureZoom = mapView.camera.zoom
@@ -535,8 +557,12 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         interaction = false
         if hadGesture {
             let metresPerPoint = 156543.03 * cos(position.target.latitude * .pi / 180) / pow(2, Double(position.zoom))
-            let tolerance = abs(gestureZoom - position.zoom) < 0.08 ? 2 : max(3, 5 * metresPerPoint)
-            if let previousTarget, Geo(previousTarget).distance(Geo(position.target)) > tolerance {
+            let delta = gestureZoom - position.zoom
+            let distance = previousTarget.map { Geo($0).distance(Geo(position.target)) } ?? 0
+            let dragged = store.focus == .vehicle
+                ? FollowMotion.draggedAway(metres: distance, zoomDelta: delta)
+                : distance > (abs(delta) < 0.08 ? 2 : max(3, 5 * metresPerPoint))
+            if dragged {
                 if store.focus == .rider { store.compass = false }
                 store.focus = .free
             }

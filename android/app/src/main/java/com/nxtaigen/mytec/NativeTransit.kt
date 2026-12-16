@@ -127,6 +127,16 @@ internal data class MapFilter(
         listOfNotNull(operator?.let { agencyName(it) }, mode?.let { modeTitle(it) }, line?.name)
             .joinToString(" · ")
 
+    // Only the timetable must match the board. A footpath can connect
+    // addresses and stops served by other lines.
+    fun forSearch(selection: Pick): MapFilter =
+        when (selection) {
+            Pick.TIMETABLE -> this
+            Pick.LINE -> copy(line = null)
+            Pick.FROM,
+            Pick.TO -> MapFilter()
+        }
+
     fun supports(line: Line) =
         (operator == null || operator == line.operator) &&
             (mode == null || mode == line.mode) &&
@@ -220,6 +230,20 @@ internal data class PublicService(
     }
 }
 
+internal data class RoadEstimate(
+    val time: Long,
+    val delay: Long,
+    val slow: Boolean,
+    val departureDelay: Long? = null,
+) {
+    fun label(): String? {
+        if (delay < 60) return if (slow) tr("Circulation ralentie") else null
+        val minutes = (delay + 30) / 60
+        return if (slow) tr("Trafic · retard estimé de {0} min", minutes)
+        else tr("Retard estimé · +{0} min", minutes)
+    }
+}
+
 internal data class ServiceTime(
     val arrival: Long,
     val departure: Long,
@@ -230,6 +254,7 @@ internal data class ServiceTime(
     val estimated: Boolean,
     val board: Boolean,
     val alight: Boolean,
+    val road: RoadEstimate? = null,
 ) {
     constructor(
         v: JSONObject,
@@ -243,7 +268,32 @@ internal data class ServiceTime(
         v.optBoolean("estimated"),
         v.optBoolean("board"),
         v.optBoolean("alight"),
+        v.optJSONObject("road")?.let {
+            RoadEstimate(
+                it.optLong("time"),
+                it.optLong("delay"),
+                it.optBoolean("slow"),
+                if (it.isNull("departureDelay")) null else it.optLong("departureDelay"),
+            )
+        },
     )
+
+    // Apply recent estimates only to the live display. Do not shift connection checks or alarms.
+    fun traffic(at: Long, departing: Boolean = true): RoadEstimate? {
+        val hint = road?.takeIf { status == "planned" && at - it.time in 0L..35L } ?: return null
+        val seconds = if (departing) hint.departureDelay ?: hint.delay else hint.delay
+        if (!hint.slow && seconds < 60L) return null
+        return if (seconds == hint.delay) hint else hint.copy(delay = seconds)
+    }
+
+    fun forecastDelay(at: Long, departing: Boolean = true): Long =
+        traffic(at, departing)?.delay?.takeIf { it >= 60L } ?: 0L
+
+    fun passage(at: Long, departing: Boolean): Long? {
+        if (cancelled) return null
+        val time = (if (departing) departure else arrival) + forecastDelay(at, departing)
+        return time.takeIf { it / 60 >= at / 60 }
+    }
 
     val cancelled
         get() = status == "skipped" || status == "cancelled"
@@ -394,7 +444,13 @@ internal data class LineRoute(val line: Line, val variants: List<Branch>, val al
     )
 }
 
-internal data class StopSign(val name: String, val caption: String, val at: Long)
+internal data class StopSign(
+    val name: String,
+    val caption: String,
+    val at: Long,
+    val displayedAt: Long?,
+    val approximate: Boolean,
+)
 
 internal data class MapRun(
     val service: PublicService,
@@ -433,6 +489,8 @@ internal data class MapRun(
             call.stop.pin,
             caption,
             if (departure) call.time.departure else call.time.arrival,
+            call.time.passage(time, departure),
+            call.time.estimated || call.time.forecastDelay(time, departure) > 0,
         )
     }
 

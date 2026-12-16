@@ -31,6 +31,9 @@ import { clock, nowSeconds, localTime, plusDay } from '../shared/time'
 import { setLanguage } from '../shared/i18n'
 import {
   stopTile,
+  nextPassageTime,
+  currentDeparture,
+  forecastDelay,
   applyProgress,
   displayedCoord,
   movingService,
@@ -152,6 +155,173 @@ afterAll(() => {
 })
 
 describe('Horaires belges', () => {
+  test('trafic · deux bus observés dans le même sens, sans fausse heure officielle ni position inventée', async () => {
+    const data = archive('tec')
+    const start = at('08:00')
+    const dest = join(root, 'windows-road.sqlite')
+    data.stops =
+      'stop_id,stop_name,stop_lon,stop_lat,parent_station,platform_code\nA,Point A,4.44,50.41,,\nB,Point B,4.447,50.41,,\nC,Point C,4.450,50.41,,'
+    data.trips = data.trips.split('\n')[0]
+    data.stop_times = data.stop_times.split('\n')[0] + ',arrival_time'
+    for (const [id, m] of [
+      ['one', 0],
+      ['two', 1],
+      ['target', 4],
+      ['other', 4],
+      ['pause', 4],
+      ['reverse', 4],
+    ] as const) {
+      data.trips += '\nbus,work,' + id + ',,,'
+      const points = id === 'reverse' ? ['B', 'A', 'C'] : ['A', 'B', 'C']
+      for (let i = 0; i < points.length; i++) {
+        const arrival = m + i + (id === 'pause' && i === 2 ? 2 : 0)
+        const departure = arrival + (id === 'pause' && i === 1 ? 2 : 0)
+        data.stop_times += `\n${id},${i + 1},${points[i]},08:0${departure}:00,08:0${arrival}:00`
+      }
+    }
+    await buildFeed('tec', stream(data), now, dest)
+    const db = new Schedule('tec', dest)
+    try {
+      let current = start
+      const live = new RealtimeFeed(db, undefined, () => current)
+      function bus(ref: string, fraction = 0, unit = ref) {
+        const backwards = ref === 'reverse'
+        return {
+          id: ref,
+          vehicle: {
+            trip: { tripId: ref, startDate: '20261214' },
+            vehicle: { id: unit },
+            stopId: backwards ? 'A' : 'B',
+            currentStopSequence: 2,
+            position: {
+              longitude: 4.44 + (backwards ? 1 - fraction : fraction) * 0.007,
+              latitude: 50.41,
+            },
+            timestamp: current,
+          },
+        }
+      }
+      const run = db.find('target', day)!
+      const read = () => callTime(run, 1, true)
+      // A reported slowdown can inform the passenger without inventing
+      // minutes of delay. Neither the feed timestamp nor a mismatched
+      // platform may stand in for a valid observation of this run.
+      const bulletin = (code: number, measured = true, stopId = 'B') => {
+        const item = bus('target', 0.15)
+        const vehicle = {
+          ...item.vehicle,
+          stopId,
+          timestamp: measured ? current : undefined,
+          congestionLevel: code,
+        }
+        live.gtfs('positions', { header: { timestamp: current }, entity: [{ id: item.id, vehicle }] })
+        return read().road
+      }
+      current = start - 50
+      expect(bulletin(3, false)).toBeUndefined()
+      current += 10
+      expect(bulletin(3, true, 'X')).toBeUndefined()
+      current += 10
+      expect(bulletin(1)).toBeUndefined()
+      current += 10
+      const slow = bus('target', 0.18)
+      live.gtfs('positions', {
+        header: { timestamp: current },
+        entity: [{ ...slow, vehicle: { ...slow.vehicle, congestionLevel: 3 } }],
+      })
+      expect(read().road).toEqual({ time: current, delay: 0, slow: true })
+      expect(callTime(run, 1).road).toBeUndefined()
+      for (let second = 0; second <= 210; second += 15) {
+        current = start + second
+        const entity = []
+        if (second <= 135) entity.push(bus('one', second / 135))
+        if (second >= 60) entity.push(bus('two', (second - 60) / 150))
+        if (second === 150) entity.push(bus('target'))
+        live.gtfs('positions', { header: { timestamp: current }, entity })
+        if (second === 150) expect(read().road).toBeUndefined()
+      }
+      current = start + 240
+      live.gtfs('positions', {
+        header: { timestamp: current },
+        entity: [bus('target'), bus('pause'), bus('other', 0, 'two'), bus('reverse')],
+      })
+      expect(read()).toMatchObject({
+        road: { time: current, delay: 75, slow: true },
+        status: 'planned',
+        departure: start + 300,
+      })
+      expect(callTime(run, 1).road).toBeUndefined()
+      const pause = db.find('pause', day)!
+      const visit = callTime(pause, 1, true)
+      expect(visit.road).toEqual({ time: current, delay: 75, departureDelay: 0, slow: true })
+      expect(nextPassageTime(visit, current, false)).toBe(start + 375)
+      expect(nextPassageTime(visit, current, true)).toBe(start + 420)
+      expect(callTime(pause, 2, true).road).toBeUndefined()
+      for (const id of ['other', 'reverse'])
+        expect(callTime(db.find(id, day)!, 1, true).road).toBeUndefined()
+      const trip = viewTrip(run, 'fr', current)
+      expect(tripProgress(trip).calls[1].road).toEqual(read().road)
+      expect(trip.vehicle).not.toHaveProperty('unit')
+      expect(trip.vehicle?.time).toBe(current)
+      live.gtfs('updates', {
+        header: { timestamp: current },
+        entity: [
+          {
+            id: 'target',
+            tripUpdate: {
+              trip: { tripId: 'target', startDate: '20261214' },
+              stopTimeUpdate: [{ stopId: 'B', stopSequence: 2, departure: { delay: 20 } }],
+            },
+          },
+        ],
+      })
+      expect(read().status).toBe('updated')
+      expect(read().road).toBeUndefined()
+      expect(callTime(run, 2, true).road).toBeUndefined()
+      current += 1
+      live.gtfs('updates', { header: { timestamp: current }, entity: [] })
+      expect(read().road?.time).toBe(current - 1)
+      current += 35
+      expect(read().road).toBeUndefined()
+      // A late bus is still on its way to B. The live board can show it
+      // after its planned time, old clients and scheduled boards cannot.
+      current = start + 426
+      live.gtfs('positions', {
+        header: { timestamp: current },
+        entity: [bus('target', 0.4), bus('pause', 0.4)],
+      })
+      const network = new Belgium([db])
+      const stop = 'tec:B'
+      const board = (traffic?: boolean, at = current) =>
+        timetable(network, network.stop(stop)!, { stop, at, traffic }, 'fr')
+      const row = board(true).departures.find((d) => d.departure === start + 300)
+      expect(row).toBeDefined()
+      expect(row?.status).toBe('planned')
+      // 60% of the segment remains, including 60% of the observed 75s slowdown.
+      expect(row?.road?.delay).toBe(207)
+      // A 2-minute scheduled pause absorbs only part of the predicted delay.
+      const departing = board(true).departures.find((d) => d.ref === 'pause')!
+      expect(forecastDelay(departing, current, true)).toBe(207)
+      expect(forecastDelay(departing, current)).toBe(87)
+      expect(nextPassageTime(departing, current, true)).toBe(current + 81)
+      expect(nextPassageTime(departing, current, false)).toBe(current + 81)
+      expect(forecastDelay(row!, current)).toBe(207)
+      expect(nextPassageTime(row!, current, true)).toBe(current + 81)
+      expect(currentDeparture(row!, current)).toBeTrue()
+      expect(currentDeparture(row!, current + 36)).toBeFalse()
+      expect(forecastDelay(row!, current - 1)).toBe(0)
+      expect(forecastDelay({ ...row!, status: 'updated' }, current)).toBe(0)
+      expect(nextPassageTime({ ...row!, status: 'skipped' }, current, false)).toBeUndefined()
+      expect(board().departures.some((d) => d.departure === start + 300)).toBeFalse()
+      expect(board(false).departures.some((d) => d.departure === start + 300)).toBeFalse()
+      expect(board(true, start).departures.some((d) => d.road != null)).toBeFalse()
+      current += 900
+      live.gtfs('positions', { header: { timestamp: current }, entity: [bus('target')] })
+      expect(read().road?.slow).not.toBeTrue()
+    } finally {
+      db.close()
+    }
+  })
   test('STIB v3 · 14 jours, identifiants renouvelés, déviation et quai provisoire', async () => {
     const dest = join(root, 'stib-changes.sqlite')
     const data = archive('stib')

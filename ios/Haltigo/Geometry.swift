@@ -109,6 +109,7 @@ struct Motion: Decodable {
     let points: [Double]
     let motion: [Double]
     let coast: Coast?
+    var origin: Double? = nil
 
     struct Coast: Decodable {
         let speed, limit: Double
@@ -166,19 +167,57 @@ struct VehicleTrack {
     let item: Vehicle
     let course: Course?
     let family: String?
-    init(_ item: Vehicle, family: String? = nil) {
+    private struct Correction {
+        let start, from, duration, speed: Double
+    }
+    private var correction: Correction?
+
+    init(_ item: Vehicle, family: String? = nil, previous: VehicleTrack? = nil, now: Double = 0) {
         self.item = item
         self.family = family ?? item.family
         if let trace = item.trace { course = trace.course(at: item.coord) }
         else if let samples = item.samples { course = Course([item.coord] + samples) }
         else { course = nil }
+        guard let old = previous, old.item.run == item.run, old.item.source == item.source,
+              item.time >= old.item.time, item.time - old.item.time < 46, let course else { return }
+        if item.time == old.item.time {
+            if item.coord == old.item.coord, item.trace?.origin == old.item.trace?.origin {
+                correction = old.correction
+            }
+            return
+        }
+        guard let from = old.position(now), let target = rawPosition(now), target.track != nil else { return }
+        // Keep the correct side of overlapping streets as the trace window moves.
+        let start: Double
+        if let prior = old.item.trace?.origin, let origin = item.trace?.origin, from.track != nil {
+            start = prior + from.offset - origin
+        } else if let hit = course.closest(from.coord) {
+            start = hit.offset
+        } else { return }
+        let delta = target.offset - start
+        guard (0...course.length).contains(start), course.point(start).distance(from.coord) <= 3,
+              abs(delta) >= 0.6, (-45...310).contains(delta) else { return }
+        let rate = item.line.mode == .train ? 52.0 : item.line.mode == .bus ? 19.0 : 25.0
+        let duration = min(5.2, max(0.6, 0.35 + abs(delta) / rate))
+        let speed = (from.offset - (old.position(now - 0.1)?.offset ?? from.offset)) * 10
+        correction = Correction(start: now, from: start, duration: duration, speed: max(0, min(delta / duration * 2, speed)))
     }
+
+    // Only the marker and camera see this visual transition. Guidance and
+    // notifications continue to use the original timestamped observation.
     func position(_ now: Double) -> VehiclePosition? {
+        let target = rawPosition(now)
+        guard let shift = correction, let pose = target, let path = pose.track,
+              now < shift.start + shift.duration else { return target }
+        let t = max(0, (now - shift.start) / shift.duration)
+        let s = shift.from + (pose.offset - shift.from) * t * t * (3 - 2 * t)
+            + shift.speed * shift.duration * t * (1 - t) * (1 - t)
+        return VehiclePosition(coord: path.point(s), track: path, offset: s, turns: pose.turns)
+    }
+
+    private func rawPosition(_ now: Double) -> VehiclePosition? {
         let age = now - Double(item.time)
-        if let end = item.until, now > Double(end) { return nil }
-        if item.source == "gps" || item.source == "network" {
-            if age < -15 || age >= (item.source == "gps" ? 36 : 90) { return nil }
-        } else if age > 45 { return nil }
+        guard item.fresh(at: now) else { return nil }
         let measured = VehiclePosition(coord: item.coord, track: nil, offset: 0, measuredHeading: item.bearing)
         guard let course else { return measured }
         let s: Double
@@ -198,6 +237,46 @@ struct VehicleTrack {
             s = course.metres[i] + (course.metres[i + 1] - course.metres[i]) * t
         } else { s = 0 }
         return VehiclePosition(coord: course.point(s), track: course, offset: s, turns: item.turns)
+    }
+}
+
+// Track the last submitted centre independently of the SDK's delayed
+// camera callbacks. Only interrupted observations need a second transition.
+struct FollowMotion {
+    // A double tap zooms toward the tapped point, even when scrolling during
+    // a pinch is disabled. Release only for a separate, deliberate drag.
+    static func draggedAway(metres: Double, zoomDelta: Float) -> Bool {
+        metres > 2 && abs(zoomDelta) < 0.04
+    }
+
+    private var point: Geo?
+    private var lastTarget: Geo?
+    private var from: Geo?
+    private var started = 0.0, duration = 0.0
+    var moving: Bool { from != nil }
+    mutating func reset() { self = FollowMotion() }
+
+    mutating func sample(current: Geo, target: Geo, time: Double, animate: Bool) -> Geo {
+        let start = point ?? current
+        let threshold = lastTarget == nil ? 0.3 : 9.0
+        let jump = (lastTarget ?? current).distance(target)
+        lastTarget = target
+        if !animate { from = nil }
+        // Moving the target during recovery must not restart the transition.
+        else if jump > threshold && from == nil {
+            from = start
+            started = time
+            duration = min(1.4, max(0.38, 0.32 + start.distance(target) * 0.004))
+        }
+        guard let anchor = from, time - started < duration else {
+            from = nil
+            point = target
+            return target
+        }
+        let t = max(0, (time - started) / duration)
+        let next = anchor.mix(target, t * t * (3 - 2 * t))
+        point = next
+        return next
     }
 }
 

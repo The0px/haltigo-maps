@@ -68,7 +68,16 @@ export interface SearchResult {
   lines: LineInfo[]
 }
 export type Status = 'planned' | 'updated' | 'cancelled' | 'skipped'
+// Supplemental bus outlook. Never use as an actual departure or a GPS fix.
+export type RoadEstimate = {
+  time: number
+  delay: number
+  // Only differs at a timed stop where a scheduled pause can absorb a delay.
+  departureDelay?: number
+  slow: boolean
+}
 export interface ServiceTime {
+  road?: RoadEstimate
   arrival: number
   departure: number
   scheduledArrival: number
@@ -80,6 +89,35 @@ export interface ServiceTime {
   board: boolean
   alight: boolean
 }
+export function recentRoadEstimate(call: ServiceTime, now: number, arrival = false) {
+  const hint = call.road
+  if (call.status !== 'planned' || !hint || hint.time > now || now - hint.time >= gpsLifetime) return
+  if (!arrival && hint.departureDelay != null) {
+    if (hint.slow || hint.departureDelay >= 60) return { ...hint, delay: hint.departureDelay }
+    return
+  }
+  if (hint.slow || hint.delay >= 60) return hint
+}
+
+export function forecastDelay(call: ServiceTime, now: number, arrival = false) {
+  const hint = recentRoadEstimate(call, now, arrival)
+  return hint && hint.delay >= 60 ? hint.delay : 0
+}
+
+// The live card can show an estimate. The published timetable, alarms and
+// connection checks always keep their own unmodified times.
+export function nextPassageTime(call: ServiceTime, now: number, departing: boolean) {
+  if (call.status === 'cancelled' || call.status === 'skipped') return
+  const time = (departing ? call.departure : call.arrival) + forecastDelay(call, now, !departing)
+  return Math.floor(time / 60) >= Math.floor(now / 60) ? time : undefined
+}
+
+// If a late bus has lost its last usable fix, don't let an expired
+// estimate turn back into a departure several minutes in the past.
+export function currentDeparture(call: ServiceTime, now: number) {
+  return !call.road || nextPassageTime(call, now, true) != null
+}
+
 export type Call = ServiceTime & { stop: TransitStop }
 export interface RunInfo {
   ref: string
@@ -216,7 +254,9 @@ export interface MovingService extends RunInfo {
   samples?: Coord[]
   // Relative microdegrees on a short stretch of the actual route, plus
   // (seconds, metres) knots. Never transmit a city's full set of shapes.
-  trace?: { points: number[]; motion: number[]; coast?: Coast }
+  // Absolute start in metres disambiguates two overlapping parts of a loop
+  // when the clipped window moves between reports.
+  trace?: { points: number[]; motion: number[]; coast?: Coast; origin?: number }
   until?: number
 }
 export type AreaTrack = { path: Coord[]; color: string; offset?: number; kind?: 'rail' | 'lane' }
@@ -242,7 +282,7 @@ export interface TransitRequests {
     TransitFilter & { query: string; near?: Coord; stopsOnly?: boolean; preferredLine?: string },
     SearchResult,
   ]
-  board: [TransitFilter & { stop: string; line?: string; at: number }, BoardResult]
+  board: [TransitFilter & { stop: string; line?: string; at: number; traffic?: boolean }, BoardResult]
   line: [{ line: string; at: number }, LineResult]
   trip: [{ operator: Operator; ref: string; day: string; native?: boolean }, TripResult]
   progress: [{ operator: Operator; ref: string; day: string; native?: boolean }, TripProgress]
@@ -574,7 +614,7 @@ export function movingService(
     }
     for (let i = 1; i < knots.length; i += 2) knots[i] = Math.round((knots[i] - start) * 10) / 10
     if (points.length >= 4 && points.length <= 1024)
-      item.trace = { points, motion: knots, coast: pos.coast }
+      item.trace = { points, motion: knots, coast: pos.coast, origin: Math.round(start * 10) / 10 }
   }
   return item
 }

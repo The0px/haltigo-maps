@@ -87,10 +87,13 @@ struct BoardPanel: View {
                 VStack(alignment: .leading, spacing: 6) { departuresTitle; boardTime }
             }
             if store.storedBoard { Text(lang.text("Horaires prévus uniquement")).font(.footnote).foregroundStyle(.secondary) }
-            ForEach(board.departures) { item in
+            let departures = board.departures.filter {
+                $0.road == nil || $0.projected($0.departure, at: store.now) != nil
+            }
+            ForEach(departures) { item in
                 Button { store.openTrip(item.run, start: item.index) } label: {
                     let badge = LineBadge(line: item.line, badge: item.badge)
-                    let time = Text(clock(item.departure)).monospacedDigit().font(.headline)
+                    let time = Text(item.displayTime(item.departure, at: store.now)).monospacedDigit().font(.headline)
                         .strikethrough(item.cancelled).fixedSize()
                     let info = VStack(alignment: .leading, spacing: 4) {
                         Text(item.destination).font(.subheadline.bold()).multilineTextAlignment(.leading).lineLimit(2)
@@ -110,7 +113,7 @@ struct BoardPanel: View {
                     .accessibilityIdentifier("departure." + item.line.operator)
                     .disabled(store.storedBoard || item.cancelled)
             }
-            if board.departures.isEmpty && !store.busy {
+            if departures.isEmpty && !store.busy {
                 Text(lang.text("Aucun départ pour cette sélection.")).foregroundStyle(.secondary)
                 Button(lang.text("Réessayer"), systemImage: "arrow.clockwise") { store.refreshBoard(force: true) }
                     .buttonStyle(.glass).controlSize(.large)
@@ -127,15 +130,17 @@ struct BoardPanel: View {
 struct TimeInfo<T: Timed>: View {
     @Environment(Dashboard.self) private var store
     let time: T
+    var departing = true
     var body: some View {
         let lang = store.language
         let platform = time.platform.map { lang.text("Voie {0}", $0) }
+        let outlook = time.traffic(at: store.now, departing: departing)
         let notice = time.delay > 0 && !time.cancelled
             ? (time.estimated == true ? lang.text("Heure estimée") + " · " : "") + "+\(time.delay) min"
             : lang.text(time.quality)
-        Text([platform, notice].compactMap { $0 }.joined(separator: " · "))
+        Text([platform, outlook?.label(lang) ?? notice].compactMap { $0 }.joined(separator: " · "))
             .font(.caption.weight(.medium))
-            .foregroundStyle(time.cancelled || time.delay > 0 ? Color.red : time.status == "updated" ? Color.onTime : Color.secondary)
+            .foregroundStyle(time.cancelled || time.delay > 0 || outlook != nil ? Color.red : time.status == "updated" ? Color.onTime : Color.secondary)
     }
 }
 
@@ -244,33 +249,95 @@ private struct RideStops: View {
     var body: some View {
         let color = Color(uiColor: UIColor(transit: leg.line.color))
         VStack(alignment: .leading, spacing: 0) {
-            stop(leg.from, color: color, arrival: false)
-            stop(leg.to, color: color, arrival: true)
+            CallRow(call: leg.from, color: color, first: true, last: false)
+            CallRow(call: leg.to, color: color, first: false, last: true)
         }
     }
+}
 
-    private func stop(_ call: Visit, color: Color, arrival: Bool) -> some View {
-        HStack(alignment: .center, spacing: 9) {
-            Circle()
-                .fill(.background)
-                .overlay(Circle().strokeBorder(color, lineWidth: 3))
-                .frame(width: 13, height: 13)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(call.stop.name).font(.subheadline.weight(.semibold))
-                if call.platform != nil || call.delay > 0 || call.cancelled || call.status == "updated" {
-                    TimeInfo(time: call)
+private struct CallRow: View {
+    @Environment(Dashboard.self) private var store
+    @Environment(\.dynamicTypeSize) private var type
+    let call: Visit
+    let color: Color
+    let first, last: Bool
+    var current = false
+    var past = false
+    var opens = false
+
+    var body: some View {
+        let radius: CGFloat = opens ? 11 : 6.5
+        let track = past ? Color.secondary.opacity(0.45) : color
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 10))
+        HStack(spacing: 9) {
+            ZStack {
+                if current { Circle().fill(Color.sunflower) }
+                Circle().fill(current ? Color.sunflower : Color(uiColor: .systemBackground))
+                    .overlay(Circle().strokeBorder(current ? Color.nightInk : track, lineWidth: 3))
+                    .frame(width: 13, height: 13)
+            }.frame(width: 2 * radius, height: 2 * radius)
+            layout {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(call.stop.label(store.language)).font(.subheadline.weight(past ? .medium : .semibold))
+                        .strikethrough(call.cancelled)
+                    if call.platform != nil || call.delay > 0 || call.cancelled || call.status == "updated" ||
+                        current || call.traffic(at: store.now, departing: !last) != nil {
+                        TimeInfo(time: call, departing: !last)
+                    }
                 }
-            }
-            Spacer(minLength: 3)
-            Text(clock(arrival ? call.arrival : call.departure))
-                .monospacedDigit().bold().fixedSize()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(call.displayTime(last ? call.arrival : call.departure, at: store.now))
+                    .monospacedDigit().font(.subheadline.bold()).fixedSize()
+            }.foregroundStyle(current ? Color.accentColor : past ? .secondary : .primary)
+            if opens { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
         }
+        .multilineTextAlignment(.leading)
+        .frame(minHeight: opens ? 44 : 0)
         .padding(.vertical, 7)
         .background(alignment: .leading) {
             GeometryReader { geo in
-                Rectangle().fill(color).frame(width: 3, height: geo.size.height / 2)
-                    .offset(x: 5, y: arrival ? 0 : geo.size.height / 2)
+                let h = geo.size.height / 2
+                if !first {
+                    Rectangle().fill(current ? Color.secondary.opacity(0.45) : track)
+                        .frame(width: 3, height: h).offset(x: radius - 1.5)
+                }
+                if !last {
+                    Rectangle().fill(track).frame(width: 3, height: h).offset(x: radius - 1.5, y: h)
+                }
             }.allowsHitTesting(false)
+        }.contentShape(.rect)
+    }
+}
+
+private struct TripTimeline: View {
+    @Environment(Dashboard.self) private var store
+    @State private var first: Int
+    let trip: Trip
+
+    init(trip: Trip) {
+        self.trip = trip
+        let index = trip.display?.index ?? 0
+        let start = trip.display?.done == true || !trip.calls.indices.contains(index) ? 0 : max(0, index - 1)
+        _first = State(initialValue: start)
+    }
+
+    var body: some View {
+        let index = trip.display?.index ?? -1
+        let color = Color(uiColor: UIColor(transit: trip.line.color))
+        let start = first < trip.calls.count ? first : 0
+        LazyVStack(alignment: .leading, spacing: 0) {
+            if start > 0 {
+                Button(store.language.text("Arrêts précédents"), systemImage: "chevron.up") { first = 0 }
+                    .buttonStyle(.glass).controlSize(.large).frame(maxWidth: .infinity).padding(.bottom, 8)
+            }
+            ForEach(start..<trip.calls.count, id: \.self) { i in
+                let call = trip.calls[i]
+                Button { store.openBoard(call.stop) } label: {
+                    CallRow(call: call, color: color, first: i == start, last: i == trip.calls.count - 1,
+                            current: i == index, past: i < index, opens: true)
+                }.buttonStyle(.plain)
+            }
         }
     }
 }
@@ -329,62 +396,161 @@ struct ItineraryPanel: View {
         }
     }
 }
+private struct NextPassage: View {
+    @Environment(Dashboard.self) private var store
+    @Environment(\.dynamicTypeSize) private var type
+    let trip: Trip
+
+    var body: some View {
+        let lang = store.language
+        let now = store.now
+        let display = trip.display
+        let motion = display?.motion
+        let measured = display?.observed == true && motion?.fresh(at: Double(now)) == true && display?.current(at: now) == true
+        let live = measured && motion?.estimated(at: now) == false
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        VStack(alignment: .leading, spacing: 6) {
+            layout {
+                HStack(spacing: 7) {
+                    Circle().fill(live ? Color.mint : Color.sunflower).frame(width: 9, height: 9)
+                    Text(lang.text(display?.quality(at: now) ?? "D’après les horaires")).font(.subheadline.bold())
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                if measured, let motion {
+                    Text(lang.text("Signal il y a {0} s", String(max(0, now - motion.time))))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.82))
+                }
+            }
+            if let index = display?.index, trip.calls.indices.contains(index),
+               let place = display?.stopDescription(at: now), let sign = trip.stopSign(at: now) {
+                let call = trip.calls[index]
+                let hint = call.traffic(at: now, departing: sign.at == call.departure)
+                let time = call.projected(sign.at, at: now)
+                Text(lang.text(place)).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.83))
+                layout {
+                    Text(sign.stop.label(lang)).font(.headline)
+                        .lineLimit(type.isAccessibilitySize ? nil : 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let time {
+                        let prefix = call.estimated == true || (hint?.delay ?? 0) >= 60 ? "≈ " : ""
+                        Text(prefix + clock(time))
+                            .font(.title2.bold().monospacedDigit()).foregroundStyle(Color.sunflower)
+                            .contentTransition(.numericText()).fixedSize()
+                    }
+                }
+                if let notice = notice(call, time: time, hint: hint, lang: lang) {
+                    Text(notice).font(.footnote.weight(.semibold)).foregroundStyle(Color.sunflower)
+                }
+            } else if display?.done == true {
+                Text(trip.destination).font(.headline)
+            } else {
+                Text(lang.text("Retrouve les horaires ci-dessous. Le suivi reprendra au prochain signal."))
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.9))
+            }
+        }
+        .foregroundStyle(.white).padding(.horizontal, 17).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+        .background(Color.nightInk, in: .rect(cornerRadius: 24))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func notice(_ call: Visit, time: Seconds?, hint: RoadEstimate?, lang: Language) -> String? {
+        if call.cancelled { return lang.text(call.quality) }
+        if time == nil { return lang.text("Horaire à confirmer") }
+        if let hint { return hint.label(lang) }
+        return call.delay > 0 ? lang.text("Retard de {0} min", String(call.delay)) : nil
+    }
+}
+
+private struct TripActions: View {
+    @Environment(Dashboard.self) private var store
+    @Environment(\.dynamicTypeSize) private var type
+    let trip: Trip
+    let sidebar: Bool
+    let compact: Bool
+
+    var body: some View {
+        @Bindable var store = store
+        let lang = store.language
+        let locked = store.focus == .vehicle
+        let available = trip.display?.motion?.fresh(at: Double(store.now)) == true
+        let showDetails = compact && (locked || !available)
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        GlassEffectContainer(spacing: 7) {
+            VStack(spacing: 9) {
+                layout {
+                    Button {
+                        store.move(.fit(trip.path))
+                        store.level = .small
+                    } label: {
+                        Text(lang.text("Tout le trajet")).frame(maxWidth: .infinity, minHeight: 32)
+                    }.buttonStyle(.glass).accessibilityIdentifier("vehicle.overview")
+                    if showDetails || (trip.display?.done != true && !(sidebar && locked)) {
+                        Button {
+                            if showDetails { store.level = .middle } else { store.followVehicle() }
+                        } label: {
+                            Label(lang.text(showDetails ? "Détails" : locked ? "Plein écran" : "Suivre"),
+                                  systemImage: showDetails ? "chevron.up" : locked ? "arrow.up.left.and.arrow.down.right" : "scope")
+                                .frame(maxWidth: .infinity, minHeight: 32).foregroundStyle(Color.nightInk)
+                        }
+                        .buttonStyle(.glassProminent).tint(.sunflower)
+                        .disabled(!available && !showDetails).accessibilityIdentifier("vehicle.follow")
+                    }
+                }
+                .controlSize(.regular)
+                .font(.subheadline.bold()).multilineTextAlignment(.center)
+                if !compact {
+                    layout {
+                        Button { store.openLine(trip.line) } label: {
+                            Label(lang.text("Ligne") + " " + trip.line.name, systemImage: trip.line.mode.symbol)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        if trip.line.mode == .bus {
+                            Toggle(isOn: $store.roadTraffic) {
+                                Label(lang.text("Trafic"), systemImage: store.roadTraffic ? "checkmark" : "square.3.layers.3d")
+                                    .frame(minHeight: 33)
+                                    .foregroundStyle(store.roadTraffic ? Color.nightInk : .primary)
+                            }
+                            .toggleStyle(.button).buttonStyle(.glass)
+                            .tint(store.roadTraffic ? .sunflower : nil)
+                            .accessibilityLabel(lang.text("Trafic routier")).accessibilityIdentifier("vehicle.traffic")
+                            .disabled(store.underground)
+                        }
+                    }.font(.subheadline.weight(.semibold))
+                }
+            }
+        }
+    }
+}
+
 struct VehiclePanel: View {
+    let sidebar: Bool
     @Environment(Dashboard.self) private var store
     var body: some View {
         @Bindable var store = store
         let lang = store.language
         if let item = store.trip {
             let display = item.display
-            let active = display?.position(at: Double(store.now)) != nil
-            let index = display?.index ?? -1
-            HStack(spacing: 10) {
-                LineBadge(line: item.line, badge: item.badge)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(lang.text(display?.quality(at: store.now) ?? "D’après les horaires")).font(.subheadline.bold())
-                    if item.calls.indices.contains(index), let detail = display?.stopDescription(at: store.now) {
-                        Text(lang.text(detail) + " · " + item.calls[index].stop.label(lang))
-                            .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                }
-            }
-            HStack {
-                Chip(text: lang.text("Tout le trajet"), symbol: "map") { store.move(.fit(item.path)); store.level = .small }
-                if active {
-                    Chip(text: lang.text("Suivre"), symbol: "location.fill", prominent: true) { store.followVehicle() }
-                }
-            }
-            if display?.done != true {
-                VStack(spacing: 0) {
-                    stationPicker(lang.text("Départ"), calls: item.calls, selection: $store.tripStart) {
-                        $0 < store.tripEnd && item.calls[$0].board
-                    }
-                    stationPicker(lang.text("Descendre à"), calls: item.calls, selection: $store.tripEnd) {
-                        $0 > store.tripStart && item.calls[$0].alight
-                    }
-                }
-                if store.canBoard {
-                    ActionButton(title: lang.text("Je suis à bord"), icon: "person.crop.circle.badge.checkmark") { store.boardRide() }
-                }
-            }
-            if item.schematic { Label(lang.text("Tracé indicatif"), systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }
-            Warnings(alerts: item.alerts)
-            ForEach(item.calls.indices, id: \.self) { i in
-                let call = item.calls[i]
-                Button { store.openBoard(call.stop) } label: {
-                    HStack(spacing: 10) {
-                        Text(clock(i == item.calls.count - 1 ? call.arrival : call.departure))
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                        Image(systemName: i == index ? "circle.inset.filled" : "circle")
-                            .foregroundStyle(Color(uiColor: UIColor(transit: item.line.color)))
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(call.stop.name).font(.subheadline.weight(.semibold)).strikethrough(call.cancelled)
-                            TimeInfo(time: call)
+            let compact = !sidebar && store.level == .small
+            NextPassage(trip: item)
+            TripActions(trip: item, sidebar: sidebar, compact: compact)
+            if !compact {
+                if display?.done != true {
+                    VStack(spacing: 0) {
+                        stationPicker(lang.text("Départ"), calls: item.calls, selection: $store.tripStart) {
+                            $0 < store.tripEnd && item.calls[$0].board
                         }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                    }.opacity(i < index ? 0.6 : 1).frame(minHeight: 44).contentShape(.rect)
-                }.buttonStyle(.plain)
+                        stationPicker(lang.text("Descendre à"), calls: item.calls, selection: $store.tripEnd) {
+                            $0 > store.tripStart && item.calls[$0].alight
+                        }
+                    }
+                    if store.canBoard {
+                        ActionButton(title: lang.text("Je suis à bord"), icon: "person.crop.circle.badge.checkmark") { store.boardRide() }
+                    }
+                }
+                if item.schematic { Label(lang.text("Tracé indicatif"), systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }
+                Warnings(alerts: item.alerts)
+                TripTimeline(trip: item).id(item.run)
             }
         }
     }

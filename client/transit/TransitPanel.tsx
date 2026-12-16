@@ -24,6 +24,9 @@ import { distance, inBelgium } from '../../shared/geo'
 import { paceAdjustment } from '../../shared/walking'
 import {
   courseOf,
+  displayedCoord,
+  forecastDelay,
+  nextPassageTime,
   mapVehicle,
   movingService,
   presentationOffset,
@@ -37,7 +40,14 @@ import {
   type DataSource,
 } from '../../shared/transit'
 import type { Preferences } from '../preferences'
-import { areaInterval, connectionKey, journeyChoice, liveWindow, serviceInterval } from './live'
+import {
+  areaInterval,
+  connectionKey,
+  journeyChoice,
+  journeyPhase,
+  liveWindow,
+  serviceInterval,
+} from './live'
 import { MapAction } from '../mobile'
 import { useAndroid } from '../android'
 import { AndroidResume } from '../components/AndroidControls'
@@ -79,7 +89,7 @@ import {
   useTransit,
 } from './common'
 import { savedDepartures } from './favorites'
-import { Departures, JourneyStops, LineSummary, Proposal, type WalkClick } from './Details'
+import { Departures, JourneyStops, useRoadLayer, LineSummary, Proposal, type WalkClick } from './Details'
 import type { TransitDisplay, Segment } from './TransitLayer'
 import { coverageFor, type Area } from './coverage'
 
@@ -356,14 +366,15 @@ export function TransitPanel({
           mode: !page.line && page.stop.modes.includes(filter.mode!) ? filter.mode : undefined,
           line: page.line?.id,
           at: page.at ?? 0,
+          traffic: !page.at,
         }
       : featured
-        ? { stop: featured.id, mode: filter.mode, at: homeTime ?? 0 }
+        ? { stop: featured.id, mode: filter.mode, at: homeTime ?? 0, traffic: !homeTime }
         : null
   const board = useTransit(
     'board',
     boardOptions,
-    visible && boardOptions && liveWindow(boardOptions.at, now) ? 30000 : 0,
+    visible && boardOptions && liveWindow(boardOptions.at, now) ? 10000 : 0,
   )
   const regularBoard = boardOptions && !boardOptions.line && !boardOptions.mode && !boardOptions.at
   const boardStop = selected ?? featured
@@ -477,9 +488,24 @@ export function TransitPanel({
     metres,
     local?.rail,
   )
+  const roadLayer = useRoadLayer(
+    page.type === 'trip' &&
+      trip?.line.mode === 'bus' &&
+      onSection &&
+      !preview &&
+      !tunnel &&
+      !!progress &&
+      !progress.done &&
+      !progress.waiting,
+  )
   const stopIndex = riding ? (onBoard.current ?? onBoard.index) : progress?.index
   const stopName =
-    trip && onSection && stopIndex != null && !progress?.waiting && !progress?.done
+    trip &&
+    onSection &&
+    stopIndex != null &&
+    !progress?.waiting &&
+    !progress?.done &&
+    (riding || !progress?.uncertainNext)
       ? trip.calls[stopIndex]?.stop.name
       : undefined
   const tunnelMap = preferences.tunnelMode && (follow || riding) ? tunnel : undefined
@@ -713,29 +739,18 @@ export function TransitPanel({
     else if (selected) focus({ points: [selected.coord], zoom: 15.7 })
     else focus({ points: [localMap(filter, preferences.homeCity)], zoom: 14.1 })
   }
+  const explored = useRef<'pan' | 'resume' | null>(null)
+  useLayoutEffect(() => {
+    explored.current = null
+  }, [page])
   useEffect(() => {
-    if (!follow && (selected || segments.length)) overview()
+    // Don't undo a manual pan when a slow trip response finally arrives.
+    if (!explored.current && !follow && (selected || segments.length)) overview()
   }, [selected, variant, journeyKey, trip?.ref, trip?.day, section?.from, section?.to])
   const following =
     follow && onSection && progress && !progress.done && trip
       ? trip.line.operator + '/' + trip.day + '/' + trip.ref
       : undefined
-  useEffect(() => {
-    if (following && progress)
-      focus({
-        points: [trip && drawn != null ? courseOf(trip.path).at(drawn) : progress.coord],
-        tracking: true,
-        instant: preview,
-        zoom:
-          trip?.line.mode === 'train' || (trip?.line.mode === 'metro' && trip.line.operator === 'stib')
-            ? phone
-              ? 16.45
-              : 17.2
-            : phone
-              ? 17.1
-              : 17.65,
-      })
-  }, [following, previewAt])
   const actions = useRef({ position, overview, openTrip, openBoard, pick, input })
   actions.current = { position, overview, openTrip, openBoard, pick, input }
   const vehicles = useMemo(() => {
@@ -774,6 +789,34 @@ export function TransitPanel({
     onBoard?.assistedAt,
     (trip || liveLeg) && !preview && Math.floor(now / 5),
   ])
+  const framed = useRef<string | null>(null)
+  useEffect(() => {
+    // Wait for the first usable position. Subsequent reports and signal
+    // recoveries must not reset a zoom chosen while following this run.
+    if (!follow) framed.current = null
+    if (!following) return
+    const key = following + '/' + (previewAt ?? 'live')
+    if (framed.current === key || !vehicles[0]) return
+    const point = displayedCoord(vehicles[0], tripTime)
+    if (!point) return
+    const resume = explored.current === 'resume'
+    explored.current = null
+    framed.current = key
+    focus({
+      points: [point],
+      tracking: true,
+      instant: preview,
+      zoom: resume
+        ? undefined
+        : trip?.line.mode === 'train' || (trip?.line.mode === 'metro' && trip.line.operator === 'stib')
+          ? phone
+            ? 16.45
+            : 17.2
+          : phone
+            ? 17.1
+            : 17.65,
+    })
+  }, [follow, following, previewAt, vehicles])
   useLayoutEffect(() => {
     publish({
       tunnel: tunnelMap,
@@ -798,7 +841,10 @@ export function TransitPanel({
       },
       locate: () => void actions.current.position(actions.current.input),
       reset: () => actions.current.overview(),
-      pan: () => followRun(false),
+      pan: () => {
+        if (following || !explored.current) explored.current = following ? 'resume' : 'pan'
+        followRun(false)
+      },
       choose: (s) => (actions.current.input ? actions.current.pick(s) : actions.current.openBoard(s)),
       select: (v) => actions.current.openTrip(v, true),
     })
@@ -914,6 +960,30 @@ export function TransitPanel({
     reset()
     focus({ points: [localMap({}, preferences.homeCity)], zoom: 14 })
   }
+  const toggleFollow = () => {
+    if (follow) overview()
+    followRun(!follow)
+    if (phone) shrink(true)
+  }
+  const compactVehicle = phone && compact && trip && vehicles[0] && displayedCoord(vehicles[0], tripTime)
+  const missingVehicle = trip?.line.operator === 'tec' && !preview && !riding && !compactVehicle
+  const compactMessage =
+    phone && compact && trip && section && !preview && !riding
+      ? journeyPhase(trip.line, section, progress, now).message
+      : undefined
+  const compactStatus =
+    compactMessage ??
+    (missingVehicle
+      ? tr('Position indisponible')
+      : !stopName && progress?.uncertainNext
+        ? tr('Horaire à confirmer')
+        : undefined)
+  const compactCall =
+    compactVehicle && stopIndex != null && !preview && onSection ? trip?.calls[stopIndex] : undefined
+  const departing =
+    stopIndex !== (trip?.calls.length ?? 0) - 1 &&
+    (riding ? onBoard.current != null : !!(progress?.atStop || progress?.pendingDeparture))
+  const stopTime = compactCall && nextPassageTime(compactCall, now, departing)
   const goToMap = () => {
     if (page.type === 'results') overview()
     shrink(true)
@@ -956,34 +1026,72 @@ export function TransitPanel({
           />
         )}
         {phone && compact ? (
-          <button className="be-compact" onClick={() => shrink(false)}>
-            {trip && stopName ? (
-              <>
-                <LineBadge line={trip.line} />
-                <span className="be-next">
-                  <small>
-                    {preview
-                      ? tr('Aperçu') + ' · '
-                      : !riding &&
-                          progress &&
-                          (progress.source === 'planned' || progress.source === 'updated')
-                        ? tr('Position estimée') + ' · '
-                        : ''}
-                    {tunnel && tr('Dans le tunnel') + ' · '}
-                    {riding && onBoard.current != null
-                      ? tr('Arrêt actuel')
-                      : !riding && progress?.atStop
-                        ? tr('Arrêt estimé')
-                        : tr('Prochain arrêt')}
-                  </small>
-                  <strong>{stopName}</strong>
-                </span>
-              </>
-            ) : (
-              <span>{label}</span>
+          <div className="be-mini">
+            <button className="be-compact" onClick={() => shrink(false)}>
+              {trip && (stopName || compactStatus) ? (
+                <>
+                  <LineBadge line={trip.line} />
+                  <span className="be-next">
+                    {compactStatus ? (
+                      <small>{compactStatus}</small>
+                    ) : (
+                      <small>
+                        {preview
+                          ? tr('Aperçu') + ' · '
+                          : !riding &&
+                              progress &&
+                              (progress.source === 'planned' ||
+                                progress.source === 'updated' ||
+                                progress.coast)
+                            ? tr('Position estimée') + ' · '
+                            : ''}
+                        {tunnel && tr('Dans le tunnel') + ' · '}
+                        {riding && onBoard.current != null
+                          ? tr('Arrêt actuel')
+                          : !riding && progress?.atStop
+                            ? tr(
+                                progress.source === 'gps' || progress.source === 'network'
+                                  ? 'À l’arrêt'
+                                  : 'Arrêt estimé',
+                              )
+                            : tr('Prochain arrêt')}
+                        {compactCall && stopTime != null && (
+                          <span className="be-mini-time">
+                            {' · '}
+                            {compactCall.estimated || forecastDelay(compactCall, now, !departing) > 0
+                              ? '≈ '
+                              : ''}
+                            {clock(stopTime)}
+                          </span>
+                        )}
+                      </small>
+                    )}
+                    <strong>{compactStatus ? label : stopName}</strong>
+                    {!compactStatus && stopName !== trip.destination && (
+                      <span className="be-mini-destination">
+                        {tr('Vers')} {trip.destination}
+                      </span>
+                    )}
+                  </span>
+                </>
+              ) : (
+                <span>{label}</span>
+              )}
+              <ChevronDown size={20} />
+            </button>
+            {roadLayer && <div className="be-views be-mini-traffic">{roadLayer}</div>}
+            {compactVehicle && !follow && !preview && (
+              <button
+                type="button"
+                className="be-resume"
+                onClick={toggleFollow}
+                aria-label={tr('Suivre sur la carte')}
+              >
+                <Crosshair size={19} />
+                <span>{tr('Suivre')}</span>
+              </button>
             )}
-            <ChevronDown size={20} />
-          </button>
+          </div>
         ) : isHome ? (
           <>
             <section className="card top-card">
@@ -1266,6 +1374,7 @@ export function TransitPanel({
                 <Loading state={detail} />
                 {trip && section && (
                   <JourneyStops
+                    roadLayer={roadLayer}
                     underground={!!tunnel}
                     section={section}
                     showInbound={() => {
@@ -1291,11 +1400,7 @@ export function TransitPanel({
                     open={openBoard}
                     following={follow}
                     line={() => go({ type: 'line', line: trip.line, at: section.departure })}
-                    follow={() => {
-                      if (follow) overview()
-                      followRun(!follow)
-                      if (phone) shrink(true)
-                    }}
+                    follow={toggleFollow}
                   />
                 )}
               </>

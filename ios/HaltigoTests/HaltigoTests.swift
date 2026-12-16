@@ -6,6 +6,51 @@ final class HaltigoTests: XCTestCase {
     let b = Geo(4.443, 50.405)
     let c = Geo(4.455, 50.408)
 
+    func testOnlyDraggingReleasesVehicleLock() {
+        XCTAssertFalse(FollowMotion.draggedAway(metres: 52, zoomDelta: 1))
+        XCTAssertFalse(FollowMotion.draggedAway(metres: 18, zoomDelta: -0.5))
+        XCTAssertFalse(FollowMotion.draggedAway(metres: 0.4, zoomDelta: 0))
+        XCTAssertTrue(FollowMotion.draggedAway(metres: 33, zoomDelta: 0.005))
+    }
+
+    func testFollowRejoinsOnceDespiteLaggingCameraAndResetsAfterDrag() {
+        var pan = FollowMotion()
+        XCTAssertEqual(pan.sample(current: a, target: a, time: 0, animate: true), a)
+        let close = a.mix(b, 0.01)
+        XCTAssertEqual(pan.sample(current: c, target: close, time: 0.016, animate: true), close)
+        XCTAssertEqual(pan.sample(current: c, target: b, time: 0.032, animate: true), close)
+        let join = pan.sample(current: a, target: b, time: 0.732, animate: true)
+        XCTAssertTrue(pan.moving)
+        XCTAssertGreaterThan(join.lon, close.lon)
+        XCTAssertLessThan(join.lon, b.lon)
+        XCTAssertEqual(pan.sample(current: a, target: b, time: 1.45, animate: true), b)
+        XCTAssertFalse(pan.moving)
+        pan.reset()
+        XCTAssertEqual(pan.sample(current: c, target: b, time: 1.5, animate: true), c)
+        XCTAssertEqual(pan.sample(current: c, target: b, time: 1.51, animate: false), b)
+        XCTAssertFalse(pan.moving)
+        // The bus has moved only a few metres during a pinch at maximum zoom.
+        pan.reset()
+        XCTAssertEqual(pan.sample(current: a, target: close, time: 2, animate: true), a)
+        XCTAssertTrue(pan.moving)
+        XCTAssertEqual(pan.sample(current: a, target: close, time: 2.45, animate: true), close)
+    }
+
+    func testFollowCatchesUpWhenTheCameraSkipsFrames() {
+        var pan = FollowMotion()
+        _ = pan.sample(current: a, target: a, time: 0, animate: true)
+        _ = pan.sample(current: a, target: b, time: 0.04, animate: true)
+        var last = a
+        for i in 1...5 {
+            let target = b.mix(c, 0.015 * Double(i))
+            let point = pan.sample(current: a, target: target, time: 0.04 + Double(i) * 0.3, animate: true)
+            XCTAssertGreaterThan(point.lon, last.lon)
+            if i == 5 { XCTAssertEqual(point, target) }
+            last = point
+        }
+        XCTAssertFalse(pan.moving)
+    }
+
     func testLocationQualityDoesNotAuthorizeGuidanceFromAnOldOrCoarseDot() {
         func sample(_ accuracy: Double, time: Double = 1000, point: Geo? = nil) -> Reading {
             Reading(point: point ?? a, time: time, accuracy: accuracy, speed: 0, bearing: -1)
@@ -34,16 +79,38 @@ final class HaltigoTests: XCTestCase {
         XCTAssertEqual(LocationStatus.resolve(nil, precise: true, now: 1000, failed: true), .unavailable)
     }
 
-    func testDockPicksHorizontalReleaseAndDiscardsVerticalScroll() {
-        for width in [260.0, 320, 420] {
-            let size = CGSize(width: width, height: 56)
-            for i in 0..<4 {
-                let x = width * (Double(i) + 0.5) / 4
-                XCTAssertEqual(DockSlot.index(at: .init(x: x, y: 29), in: size, translation: .init(width: 120, height: 5)), i)
-            }
-            XCTAssertNil(DockSlot.index(at: .init(x: 130, y: 40), in: size, translation: .init(width: 5, height: 22)))
-            XCTAssertNil(DockSlot.index(at: .init(x: 110, y: -70), in: size, translation: .init(width: 200, height: -80)))
+    func testTabsMatchServicesInEveryLanguage() {
+        let tabs = DockSlot.entries
+        XCTAssertEqual(tabs.map(\.id), [.home, .search, .favorites, .filters])
+        for language in [Language.fr, .nl, .de] {
+            XCTAssertEqual(Set(tabs.map { $0.caption(in: language) }).count, tabs.count)
         }
+    }
+
+    func testRoadDelayExpiresAndDoesNotOverrideAPublishedUpdate() {
+        func visit(_ status: String) -> Call<StopReference> {
+            Call(stop: StopReference(id: "A"), arrival: 1440, departure: 1500,
+                 scheduledArrival: 1440, scheduled: 1500, platform: nil, plannedPlatform: nil,
+                 status: status, estimated: nil, board: true, alight: true,
+                 road: RoadEstimate(time: 1500, delay: 120, slow: true))
+        }
+        XCTAssertEqual(visit("planned").displayTime(1440, at: 1535), "≈ " + clock(1560))
+        XCTAssertEqual(visit("planned").displayTime(1440, at: 1536), clock(1440))
+        XCTAssertEqual(visit("updated").forecastDelay(at: 1535), 0)
+        XCTAssertEqual(visit("planned").projected(1440, at: 1535), 1560)
+        var pause = visit("planned")
+        pause.road?.departureDelay = 60
+        XCTAssertEqual(pause.projected(1440, at: 1535), 1560)
+        XCTAssertEqual(pause.projected(1500, at: 1535), 1560)
+        XCTAssertEqual(pause.traffic(at: 1535)?.delay, 60)
+        pause.road = RoadEstimate(time: 1500, delay: 60, slow: false, departureDelay: 0)
+        XCTAssertNil(pause.traffic(at: 1500))
+        XCTAssertEqual(pause.projected(1500, at: 1500), 1500)
+        XCTAssertNil(visit("planned").projected(1440, at: 1536))
+        XCTAssertNil(visit("planned").traffic(at: 1499))
+        XCTAssertNil(visit("updated").traffic(at: 1501))
+        XCTAssertNil(visit("cancelled").projected(1800, at: 1501))
+        XCTAssertEqual(visit("updated").projected(1800, at: 1501), 1800)
     }
 
     @MainActor

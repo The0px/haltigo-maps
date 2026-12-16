@@ -6,7 +6,7 @@ import type { Coord } from '../../shared/types'
 import { distance, mix, track } from '../../shared/geo'
 import type { Call, VehiclePoint } from '../../shared/transit'
 import type { Pattern, Run } from './network'
-import { confirmedSegment } from '../live'
+import { segmentEnd as matchedSegment } from './roadTraffic'
 
 type Geometry = RouteShape & { offsets: number[] }
 const cache = new Map<Pattern, Geometry>()
@@ -125,13 +125,21 @@ export function reported(
   if (!rt) return
   const gps = rt.vehicle(ref, day)
   if (gps) {
-    const { stopId, sequence, previousStop, stopped, ...point } = gps
-    const segmentEnd = confirmedSegment(
-      sequence,
+    const {
       stopId,
-      p.stops.map((i) => p.agency.book.platforms[i].id),
-      p.sequences,
-    )
+      sequence,
+      previousStop,
+      stopped,
+      coord,
+      time,
+      day,
+      source,
+      bearing,
+      speed,
+      unchangedSince,
+    } = gps
+    const point = { coord, time, day, source, bearing, speed, unchangedSince }
+    const segmentEnd = matchedSegment(p, sequence, stopId)
     const leftPlatform =
       segmentEnd != null &&
       previousStop &&

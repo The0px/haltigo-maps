@@ -3,6 +3,27 @@ import { messages } from '../../shared/messages'
 // The native screens and the background service read the same catalogue.
 // Keep shared labels in the main catalogue.
 const native = {
+  'Des nouvelles de ton bus': ['Zo rijdt je bus', 'Dein Bus im Blick'],
+  'La carte garde ton bus en vue. Fais-la glisser pour explorer les alentours, puis touche « Suivre » pour le retrouver.':
+    [
+      'De kaart volgt je bus. Versleep de kaart om rond te kijken en tik op ‘Volgen’ om je bus terug te vinden.',
+      'Die Karte folgt deinem Bus. Verschiebe sie zum Erkunden und tippe auf „Folgen“, um deinen Bus wiederzufinden.',
+    ],
+  'Avec « Trafic », repère les ralentissements. Si le réseau ne donne pas de retard, une estimation peut s’afficher à partir des passages récents.':
+    [
+      'Met ‘Verkeer’ zie je waar het verkeer vertraagt. Als de vervoerder geen vertraging meldt, kan je een schatting zien op basis van recente doorkomsten.',
+      'Mit „Verkehr“ siehst du, wo es stockt. Meldet der Betreiber keine Verspätung, kann eine Schätzung anhand der letzten Durchfahrten erscheinen.',
+    ],
+  'Choisis l’heure et lance la recherche directement depuis la carte. Une vague t’indique que la recherche est en cours.':
+    [
+      'Kies het tijdstip en zoek je route meteen op de kaart. Een golfje laat zien dat het zoeken bezig is.',
+      'Wähle die Uhrzeit und starte die Suche direkt auf der Karte. Eine Welle zeigt dir, dass die Suche läuft.',
+    ],
+  'Choisis ton heure dès l’accueil et passe aux horaires ou aux favoris en glissant sur la barre du bas.':
+    [
+      'Kies op het beginscherm het tijdstip en veeg over de onderste balk voor de vertrektijden of je favorieten.',
+      'Wähle die Uhrzeit direkt auf dem Startbildschirm und streiche über die untere Leiste, um Abfahrten oder Favoriten zu öffnen.',
+    ],
   'Ton trajet dès l’accueil': ['Je reis vanaf het beginscherm', 'Deine Fahrt direkt auf der Startseite'],
   'La carte suit mieux tes mouvements quand tu tournes le téléphone.': [
     'De kaart volgt je bewegingen beter als je je telefoon draait.',
@@ -317,7 +338,6 @@ const native = {
   ],
   'Suis le trajet': ['Volg je rit', 'Verfolge die Fahrt'],
   Suivant: ['Volgende', 'Weiter'],
-  Suivre: ['Volgen', 'Folgen'],
   Terminer: ['Afronden', 'Beenden'],
   'Tes transports en Belgique': [
     'Je openbaar vervoer in België',
@@ -342,7 +362,6 @@ const native = {
   'Vitesse de marche': ['Wandelsnelheid', 'Gehgeschwindigkeit'],
   'Voir ma correspondance': ['Mijn overstap bekijken', 'Meinen Anschluss ansehen'],
   'Véhicules 3D': ['3D-voertuigen', '3D-Fahrzeuge'],
-  'À l’arrêt': ['Aan de halte', 'An der Haltestelle'],
   'Ouvre Haltigo Maps et autorise la localisation pour démarrer.': [
     'Open Haltigo Maps en geef toegang tot je locatie om te starten.',
     'Öffne Haltigo Maps und erlaube den Standortzugriff zum Starten.',

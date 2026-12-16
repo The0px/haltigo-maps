@@ -8,6 +8,7 @@ enum Selection { case departure, arrival, timetable, line }
 enum Focus { case free, rider, vehicle, pedestrian }
 enum Viewport {
     case point(Geo, Float)
+    case recenter(Geo)
     case fit([Geo])
     case north
 }
@@ -46,7 +47,7 @@ final class Dashboard {
     var hasNews: Bool { welcomed && !active && Handbook.current.edition != readEdition }
     var favorites: [Stop]
     var page: Page = .home
-    var level: Level = .small
+    var level: Level = .middle
     var history = [Page]()
     var selection: Selection = .arrival
     var filter = Filter()
@@ -74,6 +75,7 @@ final class Dashboard {
     var itineraryIndex = 0
     var board: Board?
     var line: LineDetail?
+    var roadTraffic = false
     var trip: Trip?
     var tripStart = 0
     var tripEnd = 1
@@ -246,7 +248,7 @@ final class Dashboard {
         guard welcomed, visible || active else { return }
         if visible && now - lastArea >= 5 { refreshArea() }
         if (page == .vehicle || ride != nil), now - lastTrip >= 5 { refreshTrip() }
-        if visible, page == .board, now - lastBoard >= 15, boardAt == nil { refreshBoard() }
+        if visible, page == .board, now - lastBoard >= 10, boardAt == nil { refreshBoard() }
         if active { navigate() }
     }
     func newFix() {
@@ -293,6 +295,11 @@ final class Dashboard {
         waitingForPosition = true
         if position == nil { gps.request(preciseIfNeeded: true) }
         newFix()
+    }
+    @ObservationIgnored var mapGestures = 0
+    func mapGesture() {
+        mapGestures += 1
+        stopLocating()
     }
     func stopLocating() {
         refineLocationZoom = false
@@ -407,7 +414,7 @@ final class Dashboard {
             fleetVersion += 1
             return
         }
-        show(.home, .small)
+        show(.home, .middle)
         history = []
         tripTask?.cancel()
         tripTask = nil

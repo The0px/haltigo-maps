@@ -28,7 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
-internal val panelGap = Arrangement.spacedBy(9.dp)
+internal val panelSpacing = 9.dp
+internal val panelGap = Arrangement.spacedBy(panelSpacing)
 internal val panelContent = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 22.dp)
 
 @Composable
@@ -135,6 +136,28 @@ internal fun SearchSheet(model: NativeDashboard, inline: Boolean) {
                         model.problem?.let { problem ->
                             item("problem", "status") { Caption(problem) }
                         }
+                    if (field == Pick.TIMETABLE && model.filter != MapFilter()) {
+                        item("filter", "status") {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    model.filter.label(),
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                TextButton(
+                                    onClick = {
+                                        model.chooseFilter(MapFilter())
+                                        model.lookup(input)
+                                    },
+                                ) {
+                                    Text(tr("Tout afficher"))
+                                }
+                            }
+                        }
+                    }
                     if (field == Pick.FROM && input.isBlank())
                         item("gps", "gps") {
                             ListRow(
@@ -238,6 +261,7 @@ internal fun LineRow(
     detail: String = agencyName(line.operator),
     time: Long? = null,
     cancelled: Boolean = false,
+    approximate: Boolean = false,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -278,7 +302,7 @@ internal fun LineRow(
                     if (!stacked) direction(Modifier.weight(1f))
                     if (time != null)
                         Text(
-                            clock(time),
+                            displayTime(time, approximate),
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleMedium,
                         )
@@ -295,10 +319,13 @@ internal fun LineRow(
     }
 }
 
-internal fun ServiceTime.caption() =
+internal fun displayTime(time: Long, approximate: Boolean) =
+    if (approximate) "≈ " + clock(time) else clock(time)
+
+internal fun ServiceTime.caption(at: Long = now(), departing: Boolean = true) =
     listOfNotNull(
             platform.takeIf { it.isNotBlank() }?.let { tr("Voie {0}", it) },
-            quality,
+            traffic(at, departing)?.label() ?: quality,
         )
         .joinToString(" · ")
 
@@ -306,7 +333,10 @@ internal fun ServiceTime.caption() =
 internal fun BoardSheet(model: NativeDashboard) {
     val board = model.board
     val current = model.selectedStop
-    val rows = board?.departures.orEmpty()
+    val rows =
+        board?.departures.orEmpty().filter {
+            it.time.road == null || it.time.passage(model.time, departing = true) != null
+        }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = panelContent,
@@ -349,13 +379,15 @@ internal fun BoardSheet(model: NativeDashboard) {
             }
         items(rows, key = { it.service.id.id + "-" + it.index }, contentType = { "departure" }) {
             row ->
+            val extra = row.time.forecastDelay(model.time)
             LineRow(
                 row.service.line,
                 row.service.destination,
                 row.service.label,
-                row.time.caption(),
-                row.time.departure,
+                row.time.caption(model.time),
+                row.time.departure + extra,
                 row.time.cancelled,
+                approximate = extra > 0,
             ) {
                 if (board?.offline == true) model.activity.toast(tr("Horaires prévus uniquement"))
                 else model.openRun(row.service.id, row.index)

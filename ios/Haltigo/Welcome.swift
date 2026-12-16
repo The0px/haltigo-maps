@@ -51,9 +51,8 @@ struct Welcome: View {
     private var setup: some View {
         let lang = store.language
         return VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 5) {
-                    ForEach(0..<3) { i in Capsule().fill(i <= step ? Color.sunflower : Color.secondary.opacity(0.14)).frame(height: 5) }
-                }.accessibilityHidden(true).padding(.horizontal, 22)
+                ProgressView(value: Double(step + 1), total: 4)
+                    .tint(.sunflower).accessibilityLabel(lang.text("Première ouverture")).padding(.horizontal, 22)
                 if step == 1 {
                     List {
                         Section {
@@ -67,11 +66,21 @@ struct Welcome: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 24) {
                             if step == 0 {
-                                Brand(size: 78).padding(.top, 22)
-                                VStack(alignment: .leading, spacing: 9) {
-                                    Text(lang.text("Haltigo Maps · Bêta")).font(.largeTitle.bold())
-                                    Text(lang.text("Tes transports en Belgique")).font(.title3).foregroundStyle(.secondary)
+                                HStack(spacing: 13) {
+                                    Brand(size: 54)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                            Text("Haltigo Maps").font(.title2.bold())
+                                            Text(lang.text("Bêta"))
+                                                .font(.caption.bold()).foregroundStyle(Color.accentColor)
+                                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                                .background(Color.accentColor.opacity(0.1), in: Capsule())
+                                        }
+                                        Text(lang.text("Tes transports en Belgique")).font(.subheadline).foregroundStyle(.secondary)
+                                    }
                                 }
+                                Image(decorative: "Belgium")
+                                    .resizable().scaledToFit().clipShape(.rect(cornerRadius: 28))
                                 VStack(alignment: .leading, spacing: 9) {
                                     Text(lang.text("Choisis ta langue")).font(.headline)
                                     ForEach(Language.allCases) { choice in
@@ -109,6 +118,7 @@ struct Welcome: View {
                 }
             }
             .navigationTitle(step == 0 ? "" : lang.text(step == 1 ? "Ville de départ" : "Autorisations"))
+            .toolbar(step == 0 ? .hidden : .visible, for: .navigationBar)
             .navigationBarTitleDisplayMode(step == 0 ? .inline : .large)
             .toolbar {
                 if step > 0 {

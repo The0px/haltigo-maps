@@ -1,12 +1,12 @@
 import { followVehicle } from '../map/followVehicle'
-import type { GeoJSONSource, Map as GlMap } from 'maplibre-gl'
+import type { GeoJSONSource, Map as GlMap, MapMouseEvent } from 'maplibre-gl'
 import type { FeatureCollection, LineString } from 'geojson'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { tr } from '../../shared/i18n'
 import { distance } from '../../shared/geo'
 import type { Coord } from '../../shared/types'
-import { cameraTools, guiding } from '../map/standard'
+import { cameraTools, guiding, standardOf } from '../map/standard'
 import { canFrame } from '../map/viewport'
 import { fleetFor, fleetZoom, footprint } from '../../shared/fleet'
 import type { FleetLayer } from '../map/fleetLayer'
@@ -244,6 +244,33 @@ export function TransitLayer({
   }, [visible, map, suspended])
 
   current.current = view
+  useLayoutEffect(() => {
+    const host = ref.current
+    if (!host || !view.following || suspended || !standardOf(map)) return
+    // Google handles gestures in a separate frame. A drag or pinch starting
+    // on a stop must reach it too. Hit-test only a confirmed single tap,
+    // leaving the buttons and their keyboard handlers in the accessible DOM.
+    host.dataset.following = ''
+    const tap = (event: MapMouseEvent) => {
+      if (guiding(map) || host.closest('.picking')) return
+      const point = map.project(event.lngLat)
+      const origin = host.getBoundingClientRect()
+      const x = point.x + origin.left,
+        y = point.y + origin.top
+      for (const button of host.querySelectorAll<HTMLButtonElement>(':scope > button:not([hidden])')) {
+        const rect = button.getBoundingClientRect()
+        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+          button.click()
+          return
+        }
+      }
+    }
+    map.on('click', tap)
+    return () => {
+      delete host.dataset.following
+      map.off('click', tap)
+    }
+  }, [map, view.following, suspended])
   useLayoutEffect(() => {
     if (!view.following || suspended) return
     return followVehicle(

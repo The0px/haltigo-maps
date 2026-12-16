@@ -33,6 +33,7 @@ struct TransitQuery: Encodable, Sendable {
     var near, center: Geo?
     var radius: Int?
     var tracks: Bool?
+    var traffic: Bool?
     var at: Seconds?
     var from, to: Endpoint?
     var speed: Double?

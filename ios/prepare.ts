@@ -29,6 +29,13 @@ const symbol = catalog + '/HaltigoSymbol.imageset'
 await mkdir(symbol, { recursive: true })
 await Bun.write(symbol + '/mark.png', Bun.file('client/public/icon-512.png'))
 await meta(symbol, { images: [{ filename: 'mark.png', idiom: 'universal', scale: '3x' }] })
+const art = catalog + '/Belgium.imageset'
+await mkdir(art, { recursive: true })
+await Bun.write(art + '/Belgium.svg', Bun.file('shared/belgium.svg'))
+await meta(art, {
+  images: [{ filename: 'Belgium.svg', idiom: 'universal' }],
+  properties: { 'preserves-vector-representation': true, 'template-rendering-intent': 'original' },
+})
 await meta(icon, {
   images: [{ filename: 'Haltigo.png', idiom: 'universal', platform: 'ios', size: '1024x1024' }],
 })

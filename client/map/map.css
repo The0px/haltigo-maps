@@ -36,9 +36,13 @@
     bottom: var(--edge, 0px);
   }
   .app:has(.google-base) .data-link {
-    left: auto;
-    right: max(0px, env(safe-area-inset-right));
-    bottom: calc(26px + var(--edge, 0px));
+    /* Keep attribution, location controls and the source sheet independently tappable. */
+    right: auto;
+    left: max(10px, env(safe-area-inset-left));
+    bottom: 34px;
+    min-height: 32px;
+    padding-inline: 10px;
+    border-radius: 16px;
   }
 }
 .tram-canvas {

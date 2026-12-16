@@ -7,6 +7,7 @@ import { isoDay, nowSeconds, today } from '../../shared/time'
 import { distinctVehicles, numberValue, tecSpeed, translated, type Entity, type Payload } from '../live'
 import { tec, retryDelay } from '../bmc'
 import { arr, dep, type Node, type Pattern, type Route, type Run, type Schedule } from './network'
+import { RoadTraffic } from './roadTraffic'
 import { canBoard, canExit, feeds, type Names } from './schema'
 
 export type Channel = 'positions' | 'updates' | 'alerts'
@@ -29,6 +30,9 @@ type Notice = { routes: Set<string>; stops: Set<number>; title: Names; body: Nam
 type Waiting = { destination: string; arrival: number }
 type Position = { toward: string; point: string; distance: number; speed?: number }
 type Report = VehiclePoint & {
+  measured?: boolean
+  congestion?: number
+  unit?: string
   stopId?: string
   sequence?: number
   previousStop?: Coord
@@ -199,6 +203,7 @@ export class RealtimeFeed {
   // only times (no observations, platform changes or service decisions)
   // for a short display estimate. The router still needs a fresh update.
   private railTimes = new Map<string, { until: number; prediction: Prediction }>()
+  readonly roads = new RoadTraffic()
   private vehicles = new Map<string, Report>()
   private uncertain = new Map<string, Report>()
   private notices: Notice[] = []
@@ -319,6 +324,9 @@ export class RealtimeFeed {
           bearing: v.position?.bearing,
           stopId: v.stopId,
           sequence: v.currentStopSequence,
+          measured: !!numberValue(v.timestamp),
+          congestion: v.congestionLevel,
+          unit: v.vehicle?.id,
           source: 'gps',
         }
         const { jump, unchangedSince, previousStop } = movementEvidence(
@@ -350,6 +358,7 @@ export class RealtimeFeed {
       }
       this.uncertain = uncertain
       this.vehicles = positions
+      this.roads.observe(this.agency, positions, this.now())
     } else if (kind === 'updates') {
       this.updates.clear()
       for (const [id, value] of this.railTimes) {
@@ -646,7 +655,16 @@ export function callTime(run: Run, i: number, forDisplay = false): ServiceTime {
       : !change?.estimated && (change?.departure != null || change?.arrival != null || stib != null)
         ? 'updated'
         : 'planned'
+  const rt = p.agency.rt
+  const road =
+    forDisplay && rt && status === 'planned' && p.route.line.mode === 'bus'
+      ? rt.roads.estimate(run, i, rt.now(), (n) => {
+          const call = predicted?.calls[n]
+          return !!call?.skipped || call?.arrival != null || call?.departure != null
+        })
+      : undefined
   return {
+    ...(road ? { road } : {}),
     scheduled,
     scheduledArrival,
     arrival,

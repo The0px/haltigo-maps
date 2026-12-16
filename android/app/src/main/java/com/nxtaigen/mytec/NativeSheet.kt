@@ -16,7 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.*
@@ -41,7 +40,17 @@ internal fun MapScreen(model: NativeDashboard) {
         Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)),
     ) {
         val wide = maxWidth >= 640.dp || (maxHeight < 530.dp && maxWidth >= 590.dp)
-        val column = if (wide) (maxWidth * 0.43f).coerceIn(318.dp, 452.dp) else maxWidth
+        // Give the four filter choices a full row on an unfolded phone, without
+        // crowding the map or changing its width when switching tabs.
+        val planner = (280.dp * density.fontScale + 40.dp).coerceIn(320.dp, 384.dp)
+        val column =
+            if (wide) {
+                (maxWidth * 0.43f).coerceIn(
+                    minOf(planner, maxWidth - 300.dp).coerceAtLeast(318.dp),
+                    452.dp,
+                )
+            } else maxWidth
+        val mapWidth = if (wide) maxWidth - column else maxWidth
         val available = (maxHeight - top - feet).coerceAtLeast(0.dp)
         val expanded = model.sheet == Sheet.FULL || keyboard > 0.dp
         val compact = model.sheet == Sheet.COMPACT && !expanded
@@ -49,18 +58,22 @@ internal fun MapScreen(model: NativeDashboard) {
         val inlineSearch = open == Page.SEARCH && keyboard > 0.dp && available < 250.dp
         val tab = model.mainTab?.takeIf { keyboard == 0.dp && available >= 195.dp }
         val textScale = density.fontScale.coerceIn(1f, 1.6f)
-        val menuHeight = if (tab == null) 0.dp else 82.dp + 10.dp * (textScale - 1f)
+        val menuHeight = if (tab == null) 0.dp else 88.dp + 10.dp * (textScale - 1f)
         val guiding = open == Page.GUIDANCE
         val banner = if (open == Page.HOME || guiding) 70.dp else 0.dp
         val requested =
             if (wide || expanded) available
             else if (compact) {
-                (if (open == Page.HOME) 154.dp else 105.dp) + menuHeight + 66.dp * (textScale - 1f)
+                (if (open == Page.HOME) 148.dp else 105.dp) + menuHeight + 42.dp * (textScale - 1f)
             } else {
                 val partial =
-                    if (open == Page.HOME) 234.dp + menuHeight + 200.dp * (textScale - 1f)
-                    else 350.dp
-                minOf(partial, available * (0.51f + 0.36f * (textScale - 1f)))
+                    when (open) {
+                        Page.HOME -> 296.dp + menuHeight + 98.dp * (textScale - 1f)
+                        Page.VEHICLE -> 346.dp + 185.dp * (textScale - 1f)
+                        else -> 350.dp
+                    }
+                val split = if (open == Page.HOME || open == Page.VEHICLE) 0.57f else 0.51f
+                minOf(partial, available * (split + 0.36f * (textScale - 1f)))
                     .coerceAtLeast(minOf(available, 110.dp + menuHeight))
             }
         val height = minOf(requested, available)
@@ -99,7 +112,8 @@ internal fun MapScreen(model: NativeDashboard) {
                     MapDock(
                         model,
                         Modifier.align(Alignment.BottomEnd).padding(bottom = pad, end = 14.dp),
-                        available + feet - pad - banner > 162.dp,
+                        available + feet - pad - banner > 188.dp,
+                        mapWidth >= 300.dp,
                     )
                 if (model.offline) {
                     Surface(
@@ -139,7 +153,6 @@ internal fun MapScreen(model: NativeDashboard) {
                     SheetHandle(model)
                 if (!inlineSearch)
                     SheetHeader(model, compact && !wide || compactHeader, headerApply)
-                if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 model.problem
                     ?.takeUnless { compact && !wide || inlineSearch }
                     ?.let {
@@ -164,12 +177,12 @@ internal fun MapScreen(model: NativeDashboard) {
                         ),
                 ) {
                     key(open) {
-                        if (wide || !compact || open == Page.HOME) {
+                        if (wide || !compact || open == Page.HOME || depth > height + 1.dp) {
                             when (open) {
                                 Page.HOME -> HomeSheet(model)
                                 Page.SEARCH -> SearchSheet(model, inlineSearch)
                                 Page.BOARD -> BoardSheet(model)
-                                Page.VEHICLE -> VehicleSheet(model)
+                                Page.VEHICLE -> VehicleSheet(model, wide)
                                 Page.LINE -> LineSheet(model)
                                 Page.GUIDANCE -> GuidanceSheet(model)
                                 else ->
@@ -199,6 +212,10 @@ internal fun MapScreen(model: NativeDashboard) {
                                     }
                             }
                         }
+                    }
+                    // Overlay instead of adding/removing a layout row on each keystroke.
+                    if (model.busy) {
+                        BusyWave(Modifier.align(Alignment.TopCenter).padding(horizontal = 24.dp))
                     }
                 }
                 if (open == Page.FILTERS && !headerApply)
@@ -359,83 +376,123 @@ private fun TopBar(model: NativeDashboard, modifier: Modifier) {
 }
 
 @Composable
-private fun MapDock(model: NativeDashboard, modifier: Modifier, tall: Boolean) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (tall) {
-            if (model.follow != Follow.GUIDE)
-                CircleControl {
-                    val along = model.follow == Follow.HEADING
-                    FilledIconToggleButton(
-                        checked = along,
-                        onCheckedChange = { enable ->
-                            model.locate(if (enable) Follow.HEADING else Follow.USER)
-                        },
-                        modifier = Modifier.size(48.dp),
-                        colors =
-                            IconButtonDefaults.filledIconToggleButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                checkedContainerColor = Ocean,
-                                checkedContentColor = Color.White,
-                            ),
-                    ) {
-                        Symbol(
-                            if (along) R.drawable.ht_navigation else R.drawable.ht_compass,
-                            label =
-                                if (along) tr("Orienter au nord")
-                                else tr("Dans le sens de la marche"),
-                        )
-                    }
-                }
-            CircleControl {
-                TextButton(
-                    onClick = { model.setOption("tilt", !model.tilt) },
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Text(
-                        if (model.tilt) "2D" else "3D",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-        if (model.page == Page.GUIDANCE && model.follow != Follow.GUIDE) {
-            CircleControl {
-                SymbolButton(R.drawable.ht_navigation, tr("Recentrer")) { model.showCurrent() }
-            }
-        } else if (
-            model.page == Page.VEHICLE &&
-                model.follow == Follow.NONE &&
-                model.run?.display?.motion != null
-        ) {
-            CircleControl {
-                SymbolButton(R.drawable.ht_navigation, tr("Recentrer")) {
-                    model.followVehicle(compact = true)
-                }
-            }
-        } else {
-            CircleControl {
-                IconButton(onClick = { model.locate() }) {
-                    Symbol(
-                        R.drawable.ht_locate_fixed,
-                        label = tr("Ma position"),
-                        tint =
-                            if (model.follow == Follow.USER || model.follow == Follow.HEADING)
-                                MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
+private fun BusyWave(modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(180)
+        visible = true
     }
+    if (visible) LinearWavyProgressIndicator(modifier.fillMaxWidth())
 }
 
 @Composable
-private fun CircleControl(content: @Composable () -> Unit) {
-    Surface(Modifier.size(48.dp), shape = CircleShape, shadowElevation = 5.dp, content = content)
+private fun MapDock(
+    model: NativeDashboard,
+    modifier: Modifier,
+    tall: Boolean,
+    roomForRow: Boolean,
+) {
+    val palette = MaterialTheme.colorScheme
+    val guidance = model.page == Page.GUIDANCE && model.follow != Follow.GUIDE
+    val vehicle =
+        model.page == Page.VEHICLE &&
+            model.follow == Follow.NONE &&
+            model.sheet == Sheet.COMPACT &&
+            model.run?.display?.motion?.fresh(model.time.toDouble()) == true
+    val centered = model.follow == Follow.HEADING || model.follow == Follow.USER
+    val locate =
+        @Composable { size: Modifier ->
+            FloatingActionButton(
+                onClick = {
+                    when {
+                        guidance -> model.showCurrent()
+                        vehicle -> model.followVehicle(compact = true)
+                        else -> model.locate()
+                    }
+                },
+                modifier = size,
+                shape = CircleShape,
+                containerColor =
+                    if (vehicle || guidance) Sun
+                    else if (centered) palette.primary else palette.onSurface,
+                contentColor =
+                    if (vehicle || guidance) Ink
+                    else if (centered) palette.onPrimary else palette.surface,
+            ) {
+                Symbol(
+                    if (guidance || vehicle) R.drawable.ht_navigation
+                    else R.drawable.ht_locate_fixed,
+                    label =
+                        if (vehicle) tr("Suivre sur la carte")
+                        else if (guidance) tr("Recentrer") else tr("Ma position"),
+                    size = 24,
+                )
+            }
+        }
+    val colors =
+        FloatingToolbarDefaults.standardFloatingToolbarColors(
+            toolbarContainerColor = palette.surfaceContainerLowest,
+            toolbarContentColor = palette.onSurface,
+        )
+    val tools =
+        @Composable {
+            if (model.follow != Follow.GUIDE) {
+                val along = model.follow == Follow.HEADING
+                IconToggleButton(
+                    checked = along,
+                    onCheckedChange = { enable ->
+                        model.locate(if (enable) Follow.HEADING else Follow.USER)
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Symbol(
+                        if (along) R.drawable.ht_navigation else R.drawable.ht_compass,
+                        label =
+                            if (along) tr("Orienter au nord") else tr("Dans le sens de la marche"),
+                        tint = if (along) palette.primary else palette.onSurface,
+                        size = 24,
+                    )
+                }
+                if (tall) HorizontalDivider(Modifier.width(48.dp).padding(horizontal = 7.dp))
+                else VerticalDivider(Modifier.height(48.dp).padding(vertical = 7.dp))
+            }
+            IconButton(
+                onClick = { model.setOption("tilt", !model.tilt) },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Text(
+                    if (model.tilt) "2D" else "3D",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    when {
+        tall ->
+            VerticalFloatingToolbar(
+                expanded = true,
+                modifier = modifier,
+                floatingActionButton = { locate(Modifier.fillMaxSize()) },
+                contentPadding = PaddingValues(4.dp),
+                colors = colors,
+            ) {
+                tools()
+            }
+        roomForRow ->
+            HorizontalFloatingToolbar(
+                expanded = true,
+                modifier = modifier,
+                floatingActionButton = { locate(Modifier.fillMaxSize()) },
+                contentPadding = PaddingValues(4.dp),
+                colors = colors,
+            ) {
+                tools()
+            }
+        else -> locate(modifier.size(52.dp))
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SheetHandle(model: NativeDashboard) {
     val focus = LocalFocusManager.current
@@ -468,11 +525,11 @@ private fun SheetHandle(model: NativeDashboard) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.width(36.dp)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.46f)),
+        BottomSheetDefaults.DragHandle(
+            modifier = Modifier.wrapContentHeight(unbounded = true).clearAndSetSemantics {},
+            width = 38.dp,
+            height = 5.dp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.43f),
         )
     }
 }
@@ -515,47 +572,44 @@ private fun SheetHeader(model: NativeDashboard, compact: Boolean, headerApply: B
         IconButton(onClick = model::back) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour"))
         }
-        Column(
-            Modifier.weight(1f)
-                .then(
-                    if (model.mainTab != null || page == Page.FILTERS) Modifier
-                    else
-                        Modifier.clickable {
-                            model.sheet =
-                                if (model.sheet == Sheet.FULL) Sheet.PARTIAL else Sheet.FULL
-                        },
-                ),
-        ) {
-            Text(
-                title,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = if (compact) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (compact) {
-                val detail =
-                    when (page) {
-                        Page.VEHICLE ->
-                            model.run?.let {
-                                it.service.label +
-                                    " · " +
-                                    (it.display?.label(model.time) ?: tr("Prévu"))
-                            }
-                        Page.GUIDANCE -> model.frame?.detail
-                        else -> null
-                    }
-                if (detail != null)
-                    Text(
-                        detail,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        if (page == Page.VEHICLE && model.run != null) {
+            VehicleHeading(model, model.run!!, compact, Modifier.weight(1f))
+        } else
+            Column(
+                Modifier.weight(1f)
+                    .then(
+                        if (model.mainTab != null || page == Page.FILTERS) Modifier
+                        else
+                            Modifier.clickable {
+                                model.sheet =
+                                    if (model.sheet == Sheet.FULL) Sheet.PARTIAL else Sheet.FULL
+                            },
+                    ),
+            ) {
+                Text(
+                    title,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = if (compact) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (compact) {
+                    val detail =
+                        when (page) {
+                            Page.GUIDANCE -> model.frame?.detail
+                            else -> null
+                        }
+                    if (detail != null)
+                        Text(
+                            detail,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                }
             }
-        }
         if (page == Page.BOARD) {
             if (!model.board?.alerts.isNullOrEmpty()) {
                 BadgedBox(badge = { Badge() }) {
@@ -629,7 +683,7 @@ internal fun HomeSheet(model: NativeDashboard) {
         item("close", "title") { Section(tr("Arrêts à proximité")) }
         if (places.isEmpty())
             item("none", "status") {
-                if (model.loadingArea) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (model.loadingArea) BusyWave()
                 else
                     Caption(
                         if (model.offline) tr("Hors connexion") else tr("Aucun arrêt à proximité"),

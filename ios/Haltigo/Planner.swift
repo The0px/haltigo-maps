@@ -72,15 +72,18 @@ extension Dashboard {
         places = []
         problem = nil
         guard !input.isEmpty else { busy = false; return }
-        var q = TransitQuery("search", language, selection == .line ? filter : Filter())
-        q.line = nil
-        if selection == .arrival || selection == .departure {
+        // A timetable is scoped like its board. Walks may start or end at
+        // a stop that is not served by the selected line.
+        let endpoint = selection == .arrival || selection == .departure
+        var q = TransitQuery("search", language, endpoint ? Filter() : filter)
+        if selection == .line { q.line = nil }
+        if endpoint {
             q.stopsOnly = true
             q.preferredLine = filter.line?.id
         }
         q.query = String(input.prefix(120))
         q.near = center.areaCenter
-        let geocode = input.count >= 3 && (selection == .arrival || selection == .departure)
+        let geocode = input.count >= 3 && endpoint
         busy = true
         searchTask = Task { [weak self, q] in
             do {
@@ -131,6 +134,10 @@ extension Dashboard {
         destination = from
         useLocation = false
     }
+    var offersDirectWalk: Bool {
+        guard let origin = resolvedOrigin, let destination else { return false }
+        return origin.coord.distance(destination.coord) <= 15000
+    }
     var resolvedOrigin: Place? {
         if useLocation { return position.map { Place(name: language.text("Ma position"), coord: $0) } }
         return origin
@@ -154,6 +161,7 @@ extension Dashboard {
         var q = TransitQuery("board", language, filter)
         q.stop = stop.id
         q.at = boardTimestamp
+        q.traffic = boardAt == nil
         boardTask = Task { [weak self] in
             do {
                 let b = try await Network.send(.transit, q, as: Board.self)
@@ -229,6 +237,9 @@ extension Dashboard {
         tripTask?.cancel()
         tripTask = nil
         trip = nil
+        focus = .free
+        stopLocating()
+        let gesture = mapGestures
         show(.vehicle, .middle)
         lastTrip = now
         load { [weak self] in
@@ -241,6 +252,7 @@ extension Dashboard {
             self.tripEnd = leg?.end ?? result.calls.lastIndex(where: { $0.alight && !$0.cancelled }) ?? result.calls.count - 1
             self.routeVersion += 1
             self.fleetVersion += 1
+            guard gesture == self.mapGestures else { return }
             if result.display?.motion != nil { self.followVehicle(compact: false) }
             else if let start, result.calls.indices.contains(start) {
                 self.move(.point(result.calls[start].stop.coord, 17.8))
@@ -250,7 +262,9 @@ extension Dashboard {
     func followVehicle(compact: Bool = true) {
         guard let pose = trackedPosition else { problem = "Position indisponible"; return }
         if compact { level = .small }
-        move(.point(pose.coord, max(16.6, zoom)), following: .vehicle)
+        guard focus != .vehicle else { return }
+        if compact, zoom >= 15.5 { move(.recenter(pose.coord), following: .vehicle) }
+        else { move(.point(pose.coord, max(16.6, zoom)), following: .vehicle) }
     }
 
     func refreshTrip() {

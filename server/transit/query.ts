@@ -64,7 +64,7 @@ export function parseQuery(body: unknown, now: number): TransitQuery {
       ok = id(q.line)
       break
     case 'board':
-      ok = id(q.stop)
+      ok = id(q.stop) && (q.traffic === undefined || typeof q.traffic === 'boolean')
       break
     case 'area':
       ok =

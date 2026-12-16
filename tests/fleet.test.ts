@@ -7,6 +7,7 @@ import {
   displayedCoord,
   traceOf,
   serviceProgress,
+  type MovingService,
   type TripResult,
 } from '../shared/transit'
 import { cabFix, cabPosition, serviceCourse } from '../shared/serviceCourse'
@@ -17,6 +18,7 @@ import { panels } from '../client/map/panels'
 import { gangwayGeometry, curveGangway } from '../client/map/gangway'
 import { maximumBend, proportions, seam } from '../client/map/dimensions'
 import { groupVehicles, type Slot } from '../client/map/spacing'
+import { beginCorrection, correctedOffset } from '../client/map/vehicleCorrection'
 import { FleetModels } from '../client/map/fleetModels'
 
 const families = Object.keys(stock) as Fleet[]
@@ -27,6 +29,55 @@ const path = track([start, corner, end])
 const pose = { path, coord: corner, heading: 45, offset: path.lengths[1] }
 
 describe('Véhicules belges', () => {
+  test('une nouvelle mesure garde la continuité sur la bonne branche du parcours', () => {
+    const trip: MovingService = {
+      ref: 'city',
+      day: '2026-12-15',
+      line: {
+        id: 'tec:C',
+        operator: 'tec',
+        mode: 'bus',
+        name: 'CITY',
+        title: 'Boucle',
+        color: '#ffca00',
+      },
+      destination: 'Parc',
+      index: 0,
+      coord: start,
+      time: 1000,
+      source: 'gps',
+      when: 1030,
+      next: 'Parc',
+    }
+    const next = { ...trip, time: 1015, coord: corner }
+    const from = { ...pose, offset: 60, coord: path.at(60) }
+    const shift = beginCorrection(trip, next, from, pose, 4, 1015)!
+    expect(shift.duration).toBeGreaterThan(4)
+    expect(correctedOffset(shift, pose.offset, 1015)).toBeCloseTo(60)
+    expect(correctedOffset(shift, pose.offset, 1015.016)).toBeLessThan(60.1)
+    expect(correctedOffset(shift, pose.offset, 1021)).toBe(pose.offset)
+    for (const bad of [
+      trip,
+      { ...next, ref: 'other' },
+      { ...next, day: '2026-12-16' },
+      { ...next, time: 1050 },
+      { ...next, source: 'network' } as const,
+    ]) {
+      expect(beginCorrection(trip, bad, from, pose, 4, 1015)).toBeUndefined()
+    }
+    const back = track([start, corner, start])
+    const offset = back.total - 40
+    const loop = { ...pose, path: back, coord: back.at(offset), offset }
+    const origin = { origin: 500, points: [], motion: [] }
+    const older = { ...trip, trace: origin }
+    const later = { ...next, trace: origin }
+    const last = { ...loop, coord: back.at(offset - 60), offset: offset - 60 }
+    const along = beginCorrection(older, later, last, loop, 0, 1015)!
+    expect(along.from).toBeCloseTo(last.offset)
+    expect(
+      beginCorrection(older, { ...later, trace: { ...origin, origin: 545 } }, last, loop, 0, 1015),
+    ).toBeUndefined()
+  })
   test('attribue les onze silhouettes par mode et réseau, y compris les bus de remplacement', () => {
     const examples = [
       ['tec', 'bus', 'A1', 'tecBus'],

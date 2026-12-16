@@ -25,6 +25,20 @@ export const riderGuide = {
   ],
   notes: [
     {
+      id: 'follow-and-traffic',
+      title: 'Des nouvelles de ton bus',
+      android: [
+        'Choisis l’heure et lance la recherche directement depuis la carte. Une vague t’indique que la recherche est en cours.',
+      ],
+      ios: [
+        'Choisis ton heure dès l’accueil et passe aux horaires ou aux favoris en glissant sur la barre du bas.',
+      ],
+      lines: [
+        'La carte garde ton bus en vue. Fais-la glisser pour explorer les alentours, puis touche « Suivre » pour le retrouver.',
+        'Avec « Trafic », repère les ralentissements. Si le réseau ne donne pas de retard, une estimation peut s’afficher à partir des passages récents.',
+      ],
+    },
+    {
       id: 'planner-on-the-map',
       title: 'Ton trajet dès l’accueil',
       android: [

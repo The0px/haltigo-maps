@@ -3,7 +3,13 @@ import { PlanActions, UsePosition } from '../components/PlanActions'
 import { X } from 'lucide-react'
 import { tr } from '../../shared/i18n'
 import { today } from '../../shared/time'
-import type { AreaResult, BoardResult, RunInfo, TransitStop } from '../../shared/transit'
+import {
+  currentDeparture,
+  type AreaResult,
+  type BoardResult,
+  type RunInfo,
+  type TransitStop,
+} from '../../shared/transit'
 import type { Place } from '../../shared/types'
 import { BoardCard } from '../components/Board'
 import { JourneyTime, type TimeChoice } from '../components/JourneyTime'
@@ -115,7 +121,9 @@ export function NearbyBoard({
 }) {
   const departures =
     state.value?.departures
-      .filter((d) => d.board && d.status !== 'cancelled' && d.status !== 'skipped')
+      .filter(
+        (d) => d.board && d.status !== 'cancelled' && d.status !== 'skipped' && currentDeparture(d, now),
+      )
       .slice(0, 3) ?? []
   return (
     <BoardCard

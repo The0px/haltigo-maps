@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.toColorInt
 import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -70,51 +69,83 @@ internal fun WhenRow(model: NativeDashboard, allowArrival: Boolean = true) {
             }
         }
     } else
-        Row(
-            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            for (arrive in listOf(false, true)) {
-                val active = arrive == arrival
-                Surface(
-                    onClick = {
-                        selected = arrive
-                        editing = 1
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                    modifier =
-                        Modifier.weight(1f).fillMaxHeight().semantics { this.selected = active },
-                    border = if (active) BorderStroke(1.dp, Sun) else null,
-                    color =
-                        if (active) MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    Column(
-                        Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-                        verticalArrangement =
-                            Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val width = maxWidth.value / androidx.compose.ui.platform.LocalDensity.current.fontScale
+            val short = width < if (AppLanguages.phrases.language == "fr") 290f else 328f
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement =
+                    Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                for (arrive in listOf(false, true)) {
+                    val active = arrive == arrival
+                    val shape =
+                        if (arrive) RoundedCornerShape(6.dp, 23.dp, 23.dp, 6.dp)
+                        else RoundedCornerShape(23.dp, 6.dp, 6.dp, 23.dp)
+                    ToggleButton(
+                        checked = active,
+                        onCheckedChange = {
+                            selected = arrive
+                            editing = 1
+                        },
+                        shapes =
+                            ToggleButtonShapes(
+                                shape,
+                                RoundedCornerShape(13.dp),
+                                RoundedCornerShape(23.dp),
+                            ),
+                        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 60.dp),
+                        colors =
+                            ToggleButtonDefaults.colors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                checkedContainerColor =
+                                    MaterialTheme.colorScheme.secondaryContainer,
+                                checkedContentColor =
+                                    MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                        contentPadding =
+                            PaddingValues(
+                                horizontal = if (short) 10.dp else 15.dp,
+                                vertical = 8.dp,
+                            ),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement =
+                                Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                         ) {
-                            Symbol(
-                                if (arrive) R.drawable.ht_flag else R.drawable.ht_clock_3,
-                                size = 15,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (width >= 208f)
+                                    Symbol(
+                                        if (arrive) R.drawable.ht_flag else R.drawable.ht_clock_3,
+                                        size = 16,
+                                    )
+                                Text(
+                                    if (!arrive) tr("Départ")
+                                    else if (short) tr("Arrivée") else tr("Arriver avant"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                            val time =
+                                when {
+                                    active && current != null && short ->
+                                        if (day(current) == day(now())) clock(current)
+                                        else travelDay(current) + " · " + clock(current)
+                                    active && current != null -> dateLabel(current)
+                                    active && !arrive -> tr("Maintenant")
+                                    short -> tr("Choisir")
+                                    else -> tr("Choisir l’heure")
+                                }
                             Text(
-                                if (arrive) tr("Arriver avant") else tr("Départ"),
-                                style = MaterialTheme.typography.labelLarge,
+                                time,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
-                        val time =
-                            if (active && current != null) dateLabel(current)
-                            else if (active && !arrive) tr("Maintenant") else tr("Choisir l’heure")
-                        Text(
-                            time,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
                     }
                 }
             }
@@ -230,74 +261,76 @@ private fun RouteFields(model: NativeDashboard) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PlaceButton(
-                        name = if (model.useGPS) tr("Ma position") else start?.name,
-                        start = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = { model.choose(Pick.FROM) },
-                    )
-                    if (!model.useGPS && start == null) {
-                        val narrow =
-                            scale > 1.12f ||
-                                androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize
-                                    .width < 341.dp
-                        Surface(
-                            onClick = model::fromGPS,
-                            modifier = Modifier.heightIn(min = 44.dp),
-                            color = palette.surfaceContainerLowest,
-                            contentColor = palette.primary,
-                            shadowElevation = 1.dp,
-                            shape = RoundedCornerShape(15.dp),
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val narrow =
+                    maxWidth.value / scale <
+                        if (AppLanguages.phrases.language == "fr") 218f else 245f
+                Column(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PlaceButton(
+                            name = if (model.useGPS) tr("Ma position") else start?.name,
+                            start = true,
+                            modifier = Modifier.weight(1f),
+                            onClick = { model.choose(Pick.FROM) },
+                        )
+                        if (!model.useGPS && start == null) {
+                            FilledTonalButton(
+                                onClick = model::fromGPS,
+                                modifier =
+                                    if (narrow) Modifier.size(48.dp)
+                                    else Modifier.heightIn(min = 48.dp),
+                                shapes = ButtonDefaults.shapes(),
+                                colors =
+                                    ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = palette.primaryContainer,
+                                        contentColor = palette.onPrimaryContainer,
+                                    ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             ) {
                                 Symbol(
                                     R.drawable.ht_locate_fixed,
                                     size = 18,
                                     label = if (narrow) tr("Ma position") else null,
                                 )
-                                if (!narrow)
+                                if (!narrow) {
+                                    Spacer(Modifier.width(6.dp))
                                     Text(
                                         tr("Ma position"),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                     )
+                                }
                             }
                         }
                     }
-                }
-                // The connector follows the actual divider, including for multi-line addresses.
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                    HorizontalDivider(
-                        Modifier.padding(start = 32.dp),
-                        color = palette.outlineVariant,
-                    )
-                    androidx.compose.foundation.Canvas(Modifier.width(20.dp).height(1.dp)) {
-                        for (i in 0..3) drawCircle(
-                            color = palette.onSurfaceVariant.copy(alpha = 0.7f),
-                            radius = 1.5.dp.toPx(),
-                            center = center.copy(y = center.y + (i - 1.5f) * 6.dp.toPx()),
+                    // The connector follows the actual divider, including for multi-line addresses.
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                        HorizontalDivider(
+                            Modifier.padding(start = 32.dp),
+                            color = palette.outlineVariant,
                         )
+                        androidx.compose.foundation.Canvas(Modifier.width(20.dp).height(1.dp)) {
+                            for (i in 0..3) drawCircle(
+                                color = palette.onSurfaceVariant.copy(alpha = 0.7f),
+                                radius = 1.5.dp.toPx(),
+                                center = center.copy(y = center.y + (i - 1.5f) * 6.dp.toPx()),
+                            )
+                        }
                     }
+                    PlaceButton(
+                        name = destination?.name,
+                        start = false,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { model.choose(Pick.TO) },
+                    )
                 }
-                PlaceButton(
-                    name = destination?.name,
-                    start = false,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { model.choose(Pick.TO) },
-                )
             }
             FilledIconButton(
                 onClick = model::swap,
                 colors =
                     IconButtonDefaults.filledIconButtonColors(
-                        containerColor = palette.surfaceContainerLowest,
-                        contentColor = palette.onSurface,
+                        containerColor = palette.onSurface,
+                        contentColor = palette.surface,
                     ),
                 shapes = IconButtonDefaults.shapes(),
             ) {
@@ -353,7 +386,6 @@ internal fun PlannerSheet(model: NativeDashboard) {
         RouteFields(model)
         if (model.useGPS && from == null) Caption(tr("Recherche du signal GPS…"))
         WhenRow(model)
-        FiltersSheet(model, inline = true)
         Primary(
             tr("Calculer l’itinéraire"),
             icon = R.drawable.ht_route,
@@ -376,6 +408,7 @@ internal fun PlannerSheet(model: NativeDashboard) {
                 Spacer(Modifier.width(8.dp))
                 Text(tr("Tout à pied"))
             }
+        FiltersSheet(model, inline = true)
     }
 }
 
@@ -574,11 +607,7 @@ internal fun RouteSheet(model: NativeDashboard) {
                     Text(leg.service.destination, Modifier.weight(1f), fontWeight = FontWeight.Bold)
                     Symbol(R.drawable.ht_chevron_right, size = 18)
                 }
-                val ink =
-                    remember(leg.service.line.color) {
-                        runCatching { Color(leg.service.line.color.toColorInt()) }
-                            .getOrDefault(Ocean)
-                    }
+                val ink = serviceColor(leg.service.line.color)
                 Column {
                     CallRow(leg.from, false, false, line = ink)
                     CallRow(leg.to, true, false, line = ink)
@@ -652,72 +681,84 @@ internal fun CallRow(
     call: Call,
     arrival: Boolean,
     current: Boolean,
-    line: Color? = null,
+    line: Color,
+    first: Boolean = !arrival,
+    passed: Boolean = false,
+    liveTime: Long? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val time = call.time
-    val stamp = if (arrival) time.arrival else time.departure
+    val extra = liveTime?.let { time.forecastDelay(it, !arrival) } ?: 0L
+    val stamp = (if (arrival) time.arrival else time.departure) + extra
+    val colors = MaterialTheme.colorScheme
     val tint =
         when {
-            time.cancelled -> MaterialTheme.colorScheme.error
-            current -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurface
+            time.cancelled -> colors.error
+            current -> colors.primary
+            passed -> colors.onSurfaceVariant
+            else -> colors.onSurface
         }
+    val rail = if (passed) colors.outlineVariant else line
+    val active = onClick != null
     Row(
         Modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .then(
-                if (line == null) Modifier
-                else
-                    Modifier.drawBehind {
-                        val x = 6.5.dp.toPx()
-                        drawLine(
-                            line,
-                            Offset(x, center.y),
-                            Offset(x, if (arrival) 0f else size.height),
-                            strokeWidth = 3.dp.toPx(),
-                        )
-                    },
+                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier,
             )
+            .drawBehind {
+                val x = if (active) 11.dp.toPx() else 6.5.dp.toPx()
+                val gap = if (active) (panelSpacing / 2 + 0.5.dp).toPx() else 0f
+                if (!first)
+                    drawLine(
+                        if (current) colors.outlineVariant else rail,
+                        Offset(x, -gap),
+                        Offset(x, center.y),
+                        strokeWidth = 3.dp.toPx(),
+                    )
+                if (!arrival)
+                    drawLine(
+                        rail,
+                        Offset(x, center.y),
+                        Offset(x, size.height + gap),
+                        strokeWidth = 3.dp.toPx(),
+                    )
+                val point = Offset(x, center.y)
+                if (current) drawCircle(Sun, 11.dp.toPx(), point)
+                drawCircle(if (current) Ink else rail, 6.5.dp.toPx(), point)
+                drawCircle(if (current) Sun else colors.surface, 3.5.dp.toPx(), point)
+            }
+            .heightIn(min = if (active) 54.dp else 0.dp)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        @Composable
-        fun Time() =
-            Text(
-                clock(stamp),
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium,
-                color = tint,
-            )
-        if (line == null) Time()
-        Box(
-            Modifier.size(13.dp)
-                .clip(CircleShape)
-                .background(line ?: if (current) Sun else tint)
-                .padding(3.dp)
-                .background(if (current) Ink else MaterialTheme.colorScheme.surface, CircleShape),
-        )
+        Spacer(Modifier.width(if (active) 22.dp else 13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 call.stop.name,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
+                fontWeight = if (passed) FontWeight.Medium else FontWeight.Bold,
                 color = tint,
             )
             if (
-                line == null ||
-                    time.platform.isNotBlank() ||
+                time.platform.isNotBlank() ||
                     time.departure > time.scheduled ||
                     time.estimated ||
                     time.cancelled ||
-                    time.status == "updated"
+                    time.status == "updated" ||
+                    liveTime?.let { time.traffic(it, !arrival) } != null ||
+                    current
             )
-                Caption(time.caption())
+                Caption(time.caption(liveTime ?: now(), !arrival))
         }
-        if (line != null) Time()
-        if (onClick != null) Symbol(R.drawable.ht_chevron_right, size = 17, tint = tint)
+        Text(
+            displayTime(stamp, extra > 0),
+            fontWeight = if (passed) FontWeight.Medium else FontWeight.Bold,
+            style = MaterialTheme.typography.titleSmall,
+            color = tint,
+        )
+        if (active) Symbol(R.drawable.ht_chevron_right, size = 17, tint = tint)
     }
 }
 

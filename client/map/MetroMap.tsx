@@ -276,7 +276,10 @@ export function MetroMap(props: Props) {
         return
       }
     }
-    if (focus && !manualView.current && (moved || resized)) {
+    // A tracking focus is the initial pick. After a panel resize the vehicle
+    // can be several stops away. Preserve zoom and let the live pose drive it.
+    const reuseFocus = resized && !focus?.tracking
+    if (focus && !manualView.current && (moved || reuseFocus)) {
       if (
         focus.tracking &&
         !resized &&

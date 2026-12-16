@@ -513,11 +513,14 @@ internal fun NoticeBox(title: String, detail: String? = null, error: Boolean = f
 }
 
 @Composable
+internal fun serviceColor(hex: String) =
+    remember(hex) {
+        runCatching { Color(hex.toColorInt()) }.getOrDefault(Ocean)
+    }
+
+@Composable
 internal fun ServiceBadge(label: String, hex: String, mode: String? = null) {
-    val color =
-        remember(hex) {
-            runCatching { Color(hex.toColorInt()) }.getOrDefault(Ocean)
-        }
+    val color = serviceColor(hex)
     Surface(
         shape = RoundedCornerShape(11.dp),
         color = color,
@@ -642,13 +645,10 @@ private fun Welcome(model: NativeDashboard) {
                     IconButton(onClick = model::back) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour"))
                     }
-                for (n in 0..3) Box(
-                    Modifier.weight(1f)
-                        .height(6.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (n <= step) Sun else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ),
+                LinearWavyProgressIndicator(
+                    progress = { (step + 1) / 4f },
+                    modifier = Modifier.weight(1f),
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 )
             }
             AnimatedContent(
@@ -663,14 +663,47 @@ private fun Welcome(model: NativeDashboard) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (index == 0) {
-                        Spacer(Modifier.height(8.dp))
-                        Mark(72)
-                        Text(
-                            tr("Haltigo Maps · Bêta"),
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.ExtraBold,
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Mark(54)
+                            Column(Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        "Haltigo Maps",
+                                        Modifier.weight(1f, fill = false),
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        letterSpacing = (-0.7).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        shape = MaterialTheme.shapes.extraLarge,
+                                    ) {
+                                        Text(
+                                            tr("Bêta"),
+                                            Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                                Caption(tr("Tes transports en Belgique"))
+                            }
+                        }
+                        Image(
+                            painterResource(R.drawable.ht_belgium),
+                            null,
+                            Modifier.fillMaxWidth()
+                                .aspectRatio(408f / 156f)
+                                .clip(MaterialTheme.shapes.extraLarge),
                         )
-                        Caption(tr("Tes transports en Belgique"))
                         Section(tr("Choisis ta langue"))
                         LanguageList(model)
                     } else {
@@ -698,7 +731,10 @@ private fun Welcome(model: NativeDashboard) {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Primary(if (step == 2) tr("Découvrir Haltigo") else tr("Continuer")) {
+            Primary(
+                if (step == 2) tr("Découvrir Haltigo") else tr("Continuer"),
+                icon = if (step == 2) R.drawable.ht_map else R.drawable.ht_chevron_right,
+            ) {
                 if (step == 0) AppLanguages.choose(model.activity, model.language)
                 model.intro = step + 1
             }

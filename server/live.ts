@@ -27,6 +27,7 @@ export type Entity = {
     trip?: Descriptor
     vehicle?: { id?: string }
     position?: { latitude: number; longitude: number; bearing?: number; speed?: number }
+    congestionLevel?: number
     currentStatus?: number
     currentStopSequence?: number
     stopId?: string

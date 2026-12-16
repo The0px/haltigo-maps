@@ -52,6 +52,21 @@
 .welcome-dots i[data-active] {
   background: var(--yellow);
 }
+.welcome-scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 22px;
+  margin: -8px 0 23px;
+}
+@media (max-height: 700px) {
+  .welcome-scene {
+    max-height: 105px;
+    object-fit: cover;
+    object-position: center 70%;
+    margin-bottom: 16px;
+  }
+}
 .welcome h1 {
   font-size: clamp(23px, 5.5vw, 28px);
   text-wrap: balance;

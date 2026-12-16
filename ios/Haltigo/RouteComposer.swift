@@ -4,6 +4,7 @@ import SwiftUI
 struct PlannerPanel: View {
     @Environment(Dashboard.self) private var store
     var collapsed = false
+    var showsFilters = true
     var body: some View {
         let lang = store.language
         let from = store.resolvedOrigin
@@ -16,7 +17,6 @@ struct PlannerPanel: View {
                     LocationMessage()
                 }
                 ScheduleButtons()
-                FilterPanel(inline: true)
                 ActionButton(title: lang.text("Calculer l’itinéraire"), icon: "arrow.turn.up.right", enabled: enabled) {
                     if from == nil { store.choose(.departure) }
                     else if to == nil { store.choose(.arrival) }
@@ -25,13 +25,14 @@ struct PlannerPanel: View {
                 .overlay(alignment: .trailing) {
                     if store.busy && store.page == .home { ProgressView().padding(.trailing, 22) }
                 }
-                if let from, let to, from.coord.distance(to.coord) <= 15000 {
+                if let from, let to, store.offersDirectWalk {
                     Button { store.previewWalk(from: from, to: to) } label: {
                         Label(lang.text("Tout à pied"), systemImage: "figure.walk")
                             .font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 28)
                     }
                     .buttonStyle(.glass).controlSize(.large).disabled(!enabled)
                 }
+                if showsFilters { FilterPanel(inline: true) }
             }
         }
         .onAppear { if !collapsed { store.prepareMetroLines() } }
