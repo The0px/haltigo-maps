@@ -442,7 +442,7 @@ export function PreferencesModal({
     .sort((a, b) => a.name.localeCompare(b.name, locale()))
   return (
     <Modal
-      title={tr('Paramètres')}
+      title={tr('Paramètres') + ' · ' + tr('Bêta')}
       className="preferences-modal"
       icon={Settings2}
       control={modal}

@@ -30,7 +30,7 @@ export function Startup({ network, ready, error, retry, skip }: Props) {
       inert={ready}
     >
       <img width={64} height={64} src="/haltigo.svg" alt="" />
-      <h1>Haltigo Maps</h1>
+      <h1>{tr('Haltigo Maps · Bêta')}</h1>
       {error ? (
         <>
           <p role="alert">{error}</p>

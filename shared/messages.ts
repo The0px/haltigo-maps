@@ -1,5 +1,7 @@
 // Belgian French source text paired with Dutch and German. Placeholders can be reordered.
 export const messages = {
+  Bêta: ['Bèta', 'Beta'],
+  'Haltigo Maps · Bêta': ['Haltigo Maps · Bèta', 'Haltigo Maps · Beta'],
   'Signal il y a {0} s': ['Signaal {0} s geleden', 'Signal vor {0} Sek.'],
   'Recherche du signal GPS…': ['GPS-signaal zoeken…', 'GPS-Signal wird gesucht…'],
   'Suivre sur la carte': ['Volgen op de kaart', 'Auf der Karte folgen'],

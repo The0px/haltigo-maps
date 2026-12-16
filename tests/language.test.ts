@@ -56,7 +56,7 @@ describe('Haltigo Maps en Belgique', () => {
         Object.defineProperty(globalThis, name, { value, configurable: true })
       dispose = startLanguage()
       expect(doc.documentElement.lang).toBe('nl-BE')
-      expect(doc.title).toContain('Haltigo Maps')
+      expect(doc.title).toContain('Haltigo Maps · Bèta')
       chooseLanguage('de')
       surroundings.navigator.languages = ['fr']
       browser.dispatchEvent(new Event('languagechange'))
@@ -64,6 +64,7 @@ describe('Haltigo Maps en Belgique', () => {
       dispose()
       dispose = startLanguage()
       expect(doc.documentElement.lang).toBe('de-BE')
+      expect(doc.title).toContain('Haltigo Maps · Beta')
       chooseLanguage('auto')
       expect(language()).toBe('fr')
       dispose()

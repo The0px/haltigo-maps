@@ -234,7 +234,7 @@ export function Welcome({ finish }: { finish: (city: HomeCity, notifications: bo
         <header>
           <span>
             <img src="/haltigo.svg" alt="" width="34" height="34" />
-            Haltigo Maps
+            {tr('Haltigo Maps · Bêta')}
           </span>
           <div
             className="welcome-dots"

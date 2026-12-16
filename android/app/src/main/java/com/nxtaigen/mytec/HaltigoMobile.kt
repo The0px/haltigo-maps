@@ -666,7 +666,7 @@ private fun Welcome(model: NativeDashboard) {
                         Spacer(Modifier.height(8.dp))
                         Mark(72)
                         Text(
-                            "Haltigo Maps",
+                            tr("Haltigo Maps · Bêta"),
                             style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.ExtraBold,
                         )

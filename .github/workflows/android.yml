@@ -169,7 +169,7 @@ jobs:
           unzip -p "$apk" assets/release-notes.md > notes.md
           test -s notes.md && test "$(wc -c < notes.md)" -lt 16384 || exit 1
           gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --latest --title "Haltigo Maps Android $VERSION" --notes-file notes.md
+            --target "$GITHUB_SHA" --prerelease --title "Haltigo Maps Android $VERSION · Bêta" --notes-file notes.md
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
 
   announce:

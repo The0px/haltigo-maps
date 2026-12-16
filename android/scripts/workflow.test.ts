@@ -47,5 +47,7 @@ test('only the isolated signer has access to the release environment', () => {
   const commands = release.steps.map((s) => s.run ?? '').join('\n')
   expect(commands).toContain('android.permission.REQUEST_INSTALL_PACKAGES')
   expect(commands).toContain('sha256sum "$apk" > "$apk.sha256"')
+  expect(commands).toContain('--prerelease --title "Haltigo Maps Android $VERSION · Bêta"')
+  expect(commands).not.toContain('--latest')
   expect(commands).toContain('gh release create "$tag" "$apk" "$apk.sha256"')
 })

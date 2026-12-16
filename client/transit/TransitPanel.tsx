@@ -842,7 +842,7 @@ export function TransitPanel({
                       : input === 'to'
                         ? tr('Destination')
                         : tr('Lignes et arrêts')
-                    : 'Haltigo Maps'
+                    : tr('Haltigo Maps · Bêta')
   const lineResults = lookup.value?.lines ?? []
   const stopResults = lookup.value?.stops ?? emptyStops
   const available = area.value?.stops.slice(0, 7) ?? emptyStops

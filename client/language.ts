@@ -30,7 +30,8 @@ function apply(next: LanguageSetting, system: Language) {
   setLanguage(next === 'auto' ? device : next)
   document.documentElement.lang = locale()
   document.title =
-    'Haltigo Maps · ' +
+    tr('Haltigo Maps · Bêta') +
+    ' · ' +
     (location.pathname === '/plans.html' ? tr('Accès à la station') : tr('Transports en Belgique'))
   const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
   if (import.meta.env?.PROD && manifest && manifest.getAttribute('href') !== manifestPath(language()))

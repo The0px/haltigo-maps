@@ -42,10 +42,12 @@ function offlineShell(): import('vite').Plugin {
       const manifests = languages.map((code) => {
         const path = manifestPath(code)
         if (code !== 'fr') {
-          const description = translator(code)(manifest.description)
+          const translate = translator(code)
+          const name = translate(manifest.name)
+          const description = translate(manifest.description)
           writeFileSync(
             resolve(dir, path.slice(1)),
-            JSON.stringify({ ...manifest, lang: code + '-BE', description }),
+            JSON.stringify({ ...manifest, name, lang: code + '-BE', description }),
           )
         }
         return path

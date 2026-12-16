@@ -396,7 +396,7 @@ private fun UpdatePanel(model: NativeDashboard) {
                 if (info.version.isNotBlank()) "downloadUpdate" to tr("Télécharger la mise à jour")
                 else "check" to tr("Vérifier les mises à jour")
         }
-    Section("Haltigo Maps · " + BuildConfig.VERSION_NAME)
+    Section(tr("Haltigo Maps · Bêta") + " · " + BuildConfig.VERSION_NAME)
     val checking = info.phase == "CHECKING" || info.phase == "VERIFYING"
     val activeDownload = info.phase == "DOWNLOADING"
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
