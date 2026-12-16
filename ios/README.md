@@ -1,4 +1,4 @@
-# Haltigo Maps for iPhone and iPad
+# Haltigo Maps for iPhone and iPad · Private TestFlight beta
 
 Haltigo uses SwiftUI and Liquid Glass on iOS 26 and later. The standard Google Maps SDK displays the base map. `HaltigoMap.swift` controls the camera, route geometry and labels. `Fleet.swift` uses Metal to draw the same articulated vehicles as Android. There is no embedded website. The main bundle identifier is `app.haltigo.maps`. Its Live Activity extension is `app.haltigo.maps.JourneyLive`.
 

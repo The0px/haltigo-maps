@@ -1,4 +1,4 @@
-# Haltigo Maps Android
+# Haltigo Maps Android · Public beta
 
 The launcher is a native Kotlin app for Android 9 and later targeting Android 16. The home map, stops and lines, journey planning, date and time, directions, live vehicle, notifications, settings and updates use Jetpack Compose and Material 3 Expressive. The transport data comes from Haltigo's HTTPS server. No user account is needed.
 
@@ -8,7 +8,7 @@ The optional **Paramètres → Visite 3D** opens the non-exported `ImmersiveActi
 
 ## Updating from MyTEC
 
-Open the signed [Haltigo Maps release](https://github.com/The0px/haltigo-maps/releases/latest) once on top of the installed app. Keep the application ID `com.nxtaigen.mytec`, signing certificate and monotonic version codes. The 0.1.7 downloader rejects the extra redirect GitHub adds after a repository rename. Version 0.2.0 and later use the new release path. The legacy immersive view can transfer allowlisted local WebView preferences across origins. Native preferences and favorites have separate device storage. Do not promise that preferences from the previous web interface carry over.
+Open the signed [Haltigo Maps beta](https://github.com/The0px/haltigo-maps/releases) once on top of the installed app. Keep the application ID `com.nxtaigen.mytec`, signing certificate and monotonic version codes. The 0.1.7 downloader rejects the extra redirect GitHub adds after a repository rename. Version 0.2.0 and later use the new release path. The legacy immersive view can transfer allowlisted local WebView preferences across origins. Native preferences and favorites have separate device storage. Do not promise that preferences from the previous web interface carry over.
 
 ## National transport
 
@@ -59,7 +59,7 @@ Debug builds have a separate application ID. With no signing key the release tas
 - `PhoneSensors` uses fused location, GPS and network fallback, activity recognition, step events and an accelerometer. There is no general Bluetooth scan or assumed beacon database. Missing signals reduce confidence. The matching train can help after boarding. Motion can refine a predicted stop within a short time window. A schedule or vibration alone cannot trigger automatic boarding. Estimates remain labelled, and the rider can correct the station.
 - On Android 16 the ongoing navigation notification requests promotion and uses system progress styling. Samsung and other manufacturers decide which surfaces show it. Android notification settings and the per-channel choices still apply.
 - Keep TEC credentials, GitHub tokens, private keys and GPS traces out of the APK. The application stores local preferences, recent places, favourites and public timetable data. The planner exchanges search and route endpoints with the public service. Sensor readings stay on the device. Background guidance uses a private, in-process Android session.
-- At launch, at most once every six hours, Haltigo Maps checks `GET /api/android` for the latest version number. For a manual check, open **Paramètres** and scroll past the transfer margin to the installed version. Starting with 0.2.0, selecting **Télécharger la mise à jour** streams the APK from the official public release into this app’s private cache. No GitHub account or browser is needed for updates. First-time users and older installations need to open a [release APK](https://github.com/The0px/haltigo-maps/releases/latest) once. Keep the existing installation to preserve preferences.
+- At launch, at most once every six hours, Haltigo Maps checks `GET /api/android` for the latest version number. For a manual check, open **Paramètres** and scroll past the transfer margin to the installed version. Starting with 0.2.0, selecting **Télécharger la mise à jour** streams the APK from the official public release into this app’s private cache. No GitHub account or browser is needed for updates. First-time users and older installations need to open a [release APK](https://github.com/The0px/haltigo-maps/releases) once. Keep the existing installation to preserve preferences.
 
 ## In-app updates
 
@@ -67,9 +67,9 @@ Debug builds have a separate application ID. With no signing key the release tas
 - The APK must match its SHA-256 file, the installed package and signing certificate, and the precise higher version announced by the server. Incomplete files stay outside the provider directory. Haltigo Maps rechecks cached APKs on launch and before installation.
 - Installation waits until tracking ends. On first use, **Autoriser l’installation** opens [Android’s per-source setting](https://developer.android.com/reference/android/provider/Settings#ACTION_MANAGE_UNKNOWN_APP_SOURCES). Returning to Haltigo Maps refreshes the permission. **Installer la mise à jour** shares one read-only content URI with the system installer. Android asks for confirmation. No shared storage permission is needed.
 
-## Public GitHub releases
+## Public Android betas on GitHub
 
-[Android APK](https://github.com/The0px/haltigo-maps/actions/workflows/android.yml) runs on pushes to main except documentation-only changes. Manual dispatch accepts an optional higher version. Runs are serialized. The first release is 0.1.0, then the patch increments. The numeric Android code encodes major, minor and patch in groups of three decimal places. For example, 0.1.0 is 1000 and 0.1.1 is 1001. `version.json` is the minimum for a fresh checkout. CI writes the resolved version only in its workspace. Published GitHub releases provide the version history. Only the original repository ID and its main branch can run the signing workflow.
+[Android APK](https://github.com/The0px/haltigo-maps/actions/workflows/android.yml) runs on pushes to main except documentation-only changes. Manual dispatch accepts an optional higher version. Runs are serialized. The first release is 0.1.0, then the patch increments. The numeric Android code encodes major, minor and patch in groups of three decimal places. For example, 0.1.0 is 1000 and 0.1.1 is 1001. `version.json` is the minimum for a fresh checkout. CI writes the resolved version only in its workspace. Published betas and earlier releases share one version sequence. The workflow marks new builds as GitHub pre-releases. Use the Releases page to find the newest beta because GitHub’s Latest link skips pre-releases. Only the original repository ID and its main branch can run the signing workflow.
 
 The read-only build job receives the repository secret `GOOGLE_MAPS_ANDROID_KEY`, runs the web checks, local JVM tests and Android lint. It packages an unsigned APK and compares the embedded JSON to the generated files. The release job uses a separate runner without checking out source or running Gradle. It checks the artifact digest, signs it with Android Build Tools, deletes the temporary keystore, verifies alignment and certificate, and publishes the APK and checksum under `android-vX.Y.Z`. A successful rerun of an already published revision skips publication unless a different higher version was explicitly requested.
 

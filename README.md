@@ -1,14 +1,18 @@
-# Haltigo Maps
+# Haltigo Maps · Bêta
+
+> **Bêta publique sur le web et Android · Bêta privée sur iOS**
+>
+> Les horaires et le guidage peuvent encore comporter des erreurs. Pour une correspondance importante, vérifie les informations auprès de l’opérateur.
 
 <img src="./client/public/haltigo.svg" alt="Logo de Haltigo Maps" width="80" height="80" />
 
 **Français** · Cherche une gare, un arrêt ou une ligne en Belgique. Prépare ton trajet en train, bus, tram ou métro avec la SNCB, le TEC, la STIB et De Lijn.
 
-**Nederlands** · Zoek een station, halte of lijn in België. Plan je reis met de trein, bus, tram of metro van de NMBS, TEC, MIVB en De Lijn. Kies **Instellingen → Reizen → Taal** om de taal te wijzigen.
+**Nederlands** · Publieke bèta op het web en Android, besloten bèta op iOS. Zoek een station, halte of lijn in België. Plan je reis met de trein, bus, tram of metro van de NMBS, TEC, MIVB en De Lijn. Kies **Instellingen → Reizen → Taal** om de taal te wijzigen.
 
-**Deutsch** · Finde Bahnhöfe, Haltestellen und Linien in Belgien. Plane deine Fahrt mit Zug, Bus, Straßenbahn oder U-Bahn von SNCB, TEC, STIB und De Lijn. Die Sprache wählst du unter **Einstellungen → Reisen → Sprache**.
+**Deutsch** · Öffentliche Beta für Web und Android, geschlossene Beta für iOS. Finde Bahnhöfe, Haltestellen und Linien in Belgien. Plane deine Fahrt mit Zug, Bus, Straßenbahn oder U-Bahn von SNCB, TEC, STIB und De Lijn. Die Sprache wählst du unter **Einstellungen → Reisen → Sprache**.
 
-Sur ton téléphone ou ton Mac, ouvre [Haltigo Maps](https://haltigo.app/) sans compte. Le site et les données de transport sont publics. L’[APK Android](https://github.com/The0px/haltigo-maps/releases/latest) est disponible sans compte et les mises à jour se téléchargent dans Haltigo Maps. La [version pour iPhone et iPad](ios/README.md) est en bêta privée sur TestFlight.
+Sur ton téléphone ou ton Mac, ouvre [Haltigo Maps](https://haltigo.app/) sans compte. Le site et les données de transport sont publics. L’[APK Android](https://github.com/The0px/haltigo-maps/releases) est disponible sans compte et les mises à jour se téléchargent dans Haltigo Maps. La [version pour iPhone et iPad](ios/README.md) est en bêta privée sur TestFlight.
 
 ## Première ouverture
 
@@ -109,7 +113,7 @@ Pour récupérer les fichiers de développement, ouvre [GitHub Actions → iOS b
 
 Si tu as déjà MyTEC, ouvre une première fois l’APK de Haltigo Maps **sans désinstaller MyTEC**. L’ancien lien de téléchargement a changé. La signature et l’identifiant Android permettent d’installer la mise à jour par-dessus l’app existante. Lors du passage de l’ancienne interface web aux écrans natifs, choisis à nouveau ta ville et ajoute tes arrêts favoris. L’application native conserve ses propres réglages pour les mises à jour suivantes.
 
-1. Ouvre la [dernière version Android](https://github.com/The0px/haltigo-maps/releases/latest), télécharge le fichier `Haltigo-Maps-…apk` dans les pièces jointes et ouvre-le. Si Android demande une autorisation d’installation, accorde-la au navigateur utilisé pour ce téléchargement. Tu peux la retirer ensuite.
+1. Ouvre la [dernière bêta Android](https://github.com/The0px/haltigo-maps/releases), télécharge le fichier `Haltigo-Maps-…apk` dans les pièces jointes et ouvre-le. Si Android demande une autorisation d’installation, accorde-la au navigateur utilisé pour ce téléchargement. Tu peux la retirer ensuite.
 2. Ouvre le panneau de la carte pour choisir ta ligne et tes adresses. Par exemple, choisis la ligne **M2** du TEC de **Waterloo** à **Fontaine**. Le direct, le calcul d’itinéraire et la carte en ligne demandent Internet. Les départs enregistrés en favoris restent disponibles hors connexion. **Paramètres → Stations 3D** ouvre les stations de Charleroi.
 3. Choisis **Démarrer** dans l’itinéraire ou **Je suis à bord** dans la fiche d’une course pendant que l’application est visible. Autorise la position précise pendant l’utilisation, la détection d’activité et les notifications. Dans **Paramètres → Mon trajet**, vérifie le guide vocal et les notifications à chaque arrêt. Tu peux ensuite verrouiller l’écran. Évite de lancer simultanément les alertes web du même trajet.
 4. Si Haltigo Maps ne repère pas ta montée, touche **Je suis à bord**. Utilise **Indiquer mon arrêt** pour recaler le suivi ou **Je ne suis pas à bord** en cas de détection erronée. Les estimations en tunnel peuvent dériver. Vérifie les annonces avant de descendre.
