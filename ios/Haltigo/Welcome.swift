@@ -69,7 +69,7 @@ struct Welcome: View {
                             if step == 0 {
                                 Brand(size: 78).padding(.top, 22)
                                 VStack(alignment: .leading, spacing: 9) {
-                                    Text("Haltigo Maps").font(.largeTitle.bold())
+                                    Text(lang.text("Haltigo Maps · Bêta")).font(.largeTitle.bold())
                                     Text(lang.text("Tes transports en Belgique")).font(.title3).foregroundStyle(.secondary)
                                 }
                                 VStack(alignment: .leading, spacing: 9) {

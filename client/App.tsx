@@ -1422,7 +1422,7 @@ function Home({
                   <MapReturn
                     title={
                       homePage
-                        ? 'Haltigo Maps'
+                        ? tr('Haltigo Maps · Bêta')
                         : stationSummary
                           ? station.name
                           : (tripTitle ?? tr('Mon trajet'))

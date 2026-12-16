@@ -1,7 +1,7 @@
 {
   "name": "haltigo-maps",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.0-beta.1",
   "type": "module",
   "scripts": {
     "launcher": "install -m 755 Haltigo-Maps.command.in Haltigo-Maps.command",

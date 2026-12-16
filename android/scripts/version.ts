@@ -8,7 +8,7 @@ export type Release = { tag: string; sha: string; draft?: boolean; preview?: boo
 export function nextRelease(releases: Release[], sha: string, requested = '') {
   const minimum = androidVersion(baseline.version)
   if (minimum.code !== baseline.code) throw Error('Check android/version.json')
-  const android = releases.filter((r) => r.tag.startsWith('android-v') && !r.preview)
+  const android = releases.filter((r) => /^android-v\d+\.\d+\.\d+$/.test(r.tag))
   const existing = android
     .filter((r) => !r.draft)
     .map((r) => ({ ...androidVersion(r.tag.slice(9)), sha: r.sha }))

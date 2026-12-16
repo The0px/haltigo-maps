@@ -8,12 +8,13 @@ test('first build and retry are deterministic', () => {
   expect(nextRelease(previous, 'abc')).toBeUndefined()
   expect(nextRelease(previous, 'def')?.code).toBe(baseline.code + 1)
 })
-test('only final Android releases affect the next version', () => {
+test('published Android betas and stable builds share one version sequence', () => {
   const releases = [
-    { tag: 'android-v1.2.999', sha: 'a' },
+    { tag: 'android-v1.2.998', sha: 'a' },
     { tag: 'website-v10', sha: 'b' },
-    { tag: 'android-v2.0.0', sha: 'c', preview: true },
+    { tag: 'android-v1.2.999', sha: 'c', preview: true },
   ]
+  expect(nextRelease(releases, 'c')).toBeUndefined()
   expect(nextRelease(releases, 'd')).toEqual({ version: '1.3.0', code: 1003000 })
   expect(nextRelease(releases, 'd', '1.4.0')?.code).toBe(1004000)
   expect(() => nextRelease(releases, 'd', '1.2.998')).toThrow()

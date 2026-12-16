@@ -73,6 +73,7 @@ struct SettingsPanel: View {
         let alerts = Binding(get: { store.preferences.alerts }, set: { value in
             if value { store.enableAlerts() } else { store.preferences.alerts = false }
         })
+        Text(lang.text("Haltigo Maps · Bêta")).font(.subheadline.bold()).foregroundStyle(.secondary)
         Picker(lang.text("Langue"), selection: Binding(get: { store.language }, set: { store.selectLanguage($0) })) {
             ForEach(Language.allCases) { choice in Text(choice.name).tag(choice) }
         }.modifier(PreferencePicker(expanded: type.isAccessibilitySize))
