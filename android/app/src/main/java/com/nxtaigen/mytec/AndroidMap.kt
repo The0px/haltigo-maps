@@ -1207,9 +1207,11 @@ private class NativeMapView(private val model: NativeDashboard, private val save
             } ?: return
         val camera = g.cameraPosition
         val from = camera.target.point()
+        val onBoard = follow == Follow.GUIDE && !onFoot && shown?.path != null
         val desired =
             when {
                 follow == Follow.USER -> 0.0
+                onBoard -> pose.heading(span = 22.0)
                 follow == Follow.HEADING ->
                     compassBearing(
                         model.travelCourse,
@@ -1232,6 +1234,7 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                 desired,
                 now,
                 android.animation.ValueAnimator.areAnimatorsEnabled(),
+                onBoard = onBoard,
             )
         val next =
             pan.sample(

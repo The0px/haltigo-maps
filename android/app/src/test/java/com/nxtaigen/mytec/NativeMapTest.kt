@@ -415,6 +415,27 @@ class NativeMapTest {
     }
 
     @Test
+    fun aboardTurnsStayAlignedWhileTheMapIsTwoFramesBehind() {
+        // A position correction takes the vehicle around a sharp bend. Simulate
+        // maps rendering two frames late, including occasional long frames.
+        for (period in listOf(8L, 16L, 33L, 65L, 120L)) {
+            val filter = BearingMotion()
+            var map = 350.0
+            var previous = map
+            for (ms in 0L..4000L step period) {
+                val next = filter.sample(map, 32.0, ms, true, onBoard = true)
+                val step = turnDelta(previous, next)
+                assertTrue(step >= -0.001 && step <= 4.0)
+                assertTrue(abs(turnDelta(map, next)) <= 8.0)
+                map = previous % 360
+                previous = next
+            }
+            assertEquals(0.0, turnDelta(previous, 32.0), 0.15)
+            assertEquals(265.0, filter.sample(map, 265.0, 4200, false, onBoard = true), 0.0)
+        }
+    }
+
+    @Test
     fun onlyARealCourseOverridesTheCompassAndTurnsTakeTheShortWay() {
         val fixed = Fix(a, 5.0, 0.0, 10, 179.0)
         assertNull(travelBearing(null, fixed))

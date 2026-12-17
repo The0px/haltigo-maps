@@ -55,7 +55,13 @@ internal class BearingMotion {
         last = null
     }
 
-    fun sample(current: Double, goal: Double?, ms: Long, animate: Boolean): Double {
+    fun sample(
+        current: Double,
+        goal: Double?,
+        ms: Long,
+        animate: Boolean,
+        onBoard: Boolean = false,
+    ): Double {
         if (goal == null || !goal.isFinite()) {
             reset()
             return current
@@ -66,13 +72,17 @@ internal class BearingMotion {
         val step = if (previous == null) 16.0 else dt.coerceIn(0, 42).toDouble()
         val turn = turnDelta(start, goal)
         val amount = abs(turn)
+        // The map and the 3D vehicles are drawn on separate surfaces. During
+        // a catch-up on a bend, limit camera yaw to four degrees per frame
+        // without changing the speed of the vehicle or the walking compass.
         val tau =
             when {
+                onBoard -> 145.0
                 amount < 2 -> 95.0
                 amount < 15 -> 70.0
                 else -> 58.0
             }
-        val maxStep = 0.52 * step
+        val maxStep = (if (onBoard) 0.095 else 0.52) * step
         val angle =
             when {
                 !animate -> goal
