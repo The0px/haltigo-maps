@@ -3,10 +3,22 @@ import type { RouteShape } from '../../shared/routeShape'
 import { alignBusLanes } from './stationWays'
 import { trainGeometry } from './railway'
 import type { Coord } from '../../shared/types'
-import { distance, mix, track } from '../../shared/geo'
-import type { Call, VehiclePoint } from '../../shared/transit'
-import type { Pattern, Run } from './network'
-import { segmentEnd as matchedSegment } from './roadTraffic'
+import { distance, track } from '../../shared/geo'
+import { courseOf, type Call, type VehiclePoint } from '../../shared/transit'
+import { arr, dep, scheduled, type Pattern, type Run } from './network'
+import { point, pointKey } from './brussels'
+import { confirmedSegment } from '../live'
+
+const platforms = new WeakMap<Pattern, string[]>()
+
+export function matchedSegment(p: Pattern, sequence?: number, stopId?: string) {
+  let ids = platforms.get(p)
+  if (!ids) {
+    ids = p.stops.map((i) => p.agency.book.platforms[i].id)
+    platforms.set(p, ids)
+  }
+  return confirmedSegment(sequence, stopId, ids, p.sequences)
+}
 
 type Geometry = RouteShape & { offsets: number[] }
 const cache = new Map<Pattern, Geometry>()
@@ -114,16 +126,16 @@ function assemble(p: Pattern, platforms = p.stops): Geometry {
   return { path: near, offsets, schematic: false }
 }
 export function reported(
-  p: Pattern,
+  run: Run,
   ref: string,
-  day: string,
   g: Geometry,
   calls: Call[],
   now: number,
 ): VehiclePoint | undefined {
-  const rt = p.agency.rt
+  const p = run.pattern,
+    rt = p.agency.rt
   if (!rt) return
-  const gps = rt.vehicle(ref, day)
+  const gps = rt.vehicle(ref, run.day.date)
   if (gps) {
     const {
       stopId,
@@ -146,32 +158,97 @@ export function reported(
       distance(previousStop, g.path[g.offsets[segmentEnd - 1]]) < (p.route.line.mode === 'bus' ? 16 : 25)
     return {
       ...point,
-      ...(stopped ? { stopped: true } : { segmentEnd }),
+      segmentEnd,
+      ...(stopped ? { stopped: true } : {}),
       ...(leftPlatform ? { leftPlatform: true } : {}),
     }
   }
   if (calls[0].departure > now + 90 || calls.at(-1)!.arrival < now - 60) return
   const time = rt.fresh('positions')
   if (!time || g.schematic || p.agency.id !== 'stib') return
-  // STIB reports a distance from a stop, not a GPS fix or a trip id.
-  // Only associate an unambiguous point and direction near this passage.
-  const i = calls.findLastIndex((c) => c.arrival <= time)
-  if (i < 0 || i >= calls.length - 1 || Math.abs(calls[i].departure - time) > 350) return
-  const position = rt.relative(p, i)
-  if (!position || position.distance < 0) return
-  let remaining = position.distance
-  for (let j = g.offsets[i]; j < g.offsets[i + 1]; j++) {
-    const a = g.path[j],
-      b = g.path[j + 1],
-      len = distance(a, b)
-    if (remaining <= len)
-      return {
-        time,
-        source: 'network',
-        coord: mix(a, b, remaining / (len || 1)),
-        speed: position.speed,
-        segmentEnd: i + 1,
-      }
-    remaining -= len
+  if (time > now + 15 || now - time >= 90) return
+  const path = courseOf(g.path)
+  let best: Link | undefined
+  for (let i = 0; i < calls.length - 1; i++) {
+    if (calls[i].departure > time + 120 || calls[i + 1].arrival < time - 120) continue
+    const position = rt.relative(p, i)
+    if (!position || position.distance < 0) continue
+    const match = networkMatch(position, p, i, time, rt.fresh('updates'))
+    if (
+      !match ||
+      match.pattern !== p ||
+      match.row !== run.row ||
+      match.day !== run.day.date ||
+      match.index !== i ||
+      (best && best.error <= match.error)
+    )
+      continue
+    best = match
   }
+  if (!best) return
+  const offset = path.lengths[g.offsets[best.index]] + best.distance
+  return {
+    time,
+    source: 'network',
+    coord: path.at(offset),
+    speed: rt.motion.speed(run, best.index, offset, best.distance),
+    segmentEnd: best.index + 1,
+  }
+}
+
+type Relative = { distance: number; toward: string }
+type Link = {
+  pattern: Pattern
+  index: number
+  row: number
+  day: string
+  error: number
+  distance: number
+}
+const links = new WeakMap<Relative, { issued?: number; match?: Link }>()
+
+// A STIB position gives metres from a platform and a direction, without a
+// trip ID. Rank all plausible passages, including adjacent stops when the
+// clock is off. One point cannot be displayed on two different runs.
+function networkMatch(position: Relative, p: Pattern, i: number, time: number, issued?: number) {
+  const cached = links.get(position)
+  if (cached && cached.issued === issued) return cached.match
+  const key = pointKey(p, i)
+  const days = p.agency.window(time - 900, time + 360)
+  let best: Link | undefined,
+    runnerUp = Infinity
+  for (const { pattern: q, index } of p.nodes[i].services) {
+    if (
+      q.route.line.name !== p.route.line.name ||
+      index + 1 >= q.nodes.length ||
+      pointKey(q, index) !== key ||
+      point(q.agency.book.platforms[q.stops.at(-1)!].id) !== position.toward
+    )
+      continue
+    const geo = pathFor(q)
+    if (geo.schematic) continue
+    const path = courseOf(geo.path)
+    const length = path.lengths[geo.offsets[index + 1]] - path.lengths[geo.offsets[index]]
+    if (!length || position.distance > length) continue
+    const data = q.data
+    for (const day of days)
+      for (let row = 0; row < data.length; row += q.width) {
+        const run = { pattern: q, day, row }
+        if (dep(run, index) > time + 360 || arr(run, index + 1) < time - 360 || !scheduled(q, day, row))
+          continue
+        const forecast = q.agency.rt?.displayTimes(day.date, q, row)
+        if (forecast?.cancelled) continue
+        const from = forecast?.calls[index]?.departure ?? dep(run, index)
+        const to = forecast?.calls[index + 1]?.arrival ?? arr(run, index + 1)
+        const error = Math.abs(time - from - (to - from) * (position.distance / length))
+        if (to < from || error > 120) continue
+        if (!best || error < best.error) {
+          runnerUp = best?.error ?? Infinity
+          best = { pattern: q, index, row, day: day.date, error, distance: position.distance }
+        } else runnerUp = Math.min(runnerUp, error)
+      }
+  }
+  const match = best && runnerUp - best.error >= 15 ? best : undefined
+  links.set(position, { issued, match })
+  return match
 }

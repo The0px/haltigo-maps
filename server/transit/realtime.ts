@@ -4,22 +4,25 @@ import { movementEvidence, validObservation } from '../../shared/vehicleMotion'
 import { distance, normalize } from '../../shared/geo'
 import type { Coord } from '../../shared/types'
 import { isoDay, nowSeconds, today } from '../../shared/time'
-import { distinctVehicles, numberValue, tecSpeed, translated, type Entity, type Payload } from '../live'
+import {
+  distinctVehicles,
+  numberValue,
+  tecEventTime,
+  tecSpeed,
+  translated,
+  type Entity,
+  type Payload,
+} from '../live'
 import { tec, retryDelay } from '../bmc'
 import { arr, dep, type Node, type Pattern, type Route, type Run, type Schedule } from './network'
-import { RoadTraffic } from './roadTraffic'
+import { BrusselsMotion, BrusselsTimes, point, pointKey, serviceId, type PassingTime } from './brussels'
+import { displayPassages, type Change } from './passageForecast'
+import { PassageTraffic } from './passageTraffic'
 import { canBoard, canExit, feeds, type Names } from './schema'
 
 export type Channel = 'positions' | 'updates' | 'alerts'
-type Change = {
-  arrival?: number
-  departure?: number
-  platform?: string
-  alternative?: number
-  skipped?: boolean
-  estimated?: boolean
-}
 type Prediction = {
+  observed?: number
   date?: string
   cancelled: boolean
   calls: Change[]
@@ -27,8 +30,7 @@ type Prediction = {
 }
 const withdrawn: Prediction = { cancelled: true, calls: [] }
 type Notice = { routes: Set<string>; stops: Set<number>; title: Names; body: Names }
-type Waiting = { destination: string; arrival: number }
-type Position = { toward: string; point: string; distance: number; speed?: number }
+type Position = { toward: string; distance: number }
 type Report = VehiclePoint & {
   measured?: boolean
   congestion?: number
@@ -67,15 +69,6 @@ function text(t: NonNullable<Entity['alert']>['headerText']): Names {
     de: translated(t, 'de'),
   }
 }
-// Permanent bay letters can be missing from the live feed. A temporary
-// Z stop has a different location and cannot inherit the original's times.
-function point(key: string) {
-  return key.replace(/[a-z]$/i, '').padStart(4, '0') + (/z$/i.test(key) ? 'Z' : '')
-}
-function key(p: Pattern, i: number) {
-  return p.route.line.name + '/' + point(p.agency.book.platforms[p.stops[i]].id)
-}
-
 // Missing predictions are not evidence of an on-time train. Bridge a gap
 // between known calls in schedule-time space. A missing last prediction
 // keeps the last known delay as an estimate until the bulletin expires.
@@ -140,7 +133,12 @@ export function updateTimes(
       continue
     }
     const when = (value: typeof u.arrival, scheduled: number) => {
-      const absolute = numberValue(value?.time)
+      const absolute =
+        p.agency.id === 'tec' &&
+        u.stopId === stops[p.stops[i]].id &&
+        (u.stopSequence == null || p.sequences[i] === u.stopSequence)
+          ? tecEventTime(value, scheduled)
+          : numberValue(value?.time)
       return absolute && Math.abs(absolute - scheduled) < 21600
         ? absolute
         : typeof value?.delay === 'number' && Math.abs(value.delay) < 21600
@@ -194,7 +192,13 @@ export function updateTimes(
   }
   const timestamp = numberValue(update.timestamp)
   const issued = timestamp && published && timestamp <= published + 15 ? timestamp : published
-  return { date, cancelled, calls, ...(train && issued ? { rail: { issued, departures } } : {}) }
+  return {
+    date,
+    cancelled,
+    calls,
+    observed: timestamp,
+    ...(train && issued ? { rail: { issued, departures } } : {}),
+  }
 }
 export class RealtimeFeed {
   readonly received: Partial<Record<Channel, number>> = {}
@@ -203,14 +207,18 @@ export class RealtimeFeed {
   // only times (no observations, platform changes or service decisions)
   // for a short display estimate. The router still needs a fresh update.
   private railTimes = new Map<string, { until: number; prediction: Prediction }>()
-  readonly roads = new RoadTraffic()
+  readonly traffic = new PassageTraffic()
   private vehicles = new Map<string, Report>()
   private uncertain = new Map<string, Report>()
   private notices: Notice[] = []
   private cancelled = new Map<string, Map<Pattern, Set<number>>>()
-  private waiting = new Map<string, Waiting[]>()
+  private waiting = new BrusselsTimes()
+  private display = new WeakMap<Prediction, Prediction>()
+  private brusselsDisplay = new Map<string, Prediction>()
+  readonly motion = new BrusselsMotion()
   private positions = new Map<string, Position[]>()
   private pending: Partial<Record<Channel, Promise<void>>> = {}
+  private checked: Partial<Record<Channel, number>> = {}
   private retry: Partial<Record<Channel, number>> = {}
   private etags: Partial<Record<Channel, string>> = {}
   constructor(
@@ -255,15 +263,22 @@ export class RealtimeFeed {
       list.map((kind) => {
         if (this.pending[kind]) return this.pending[kind]
         if (this.now() < (this.retry[kind] ?? 0) || plan.paused) return
+        const following =
+          focused &&
+          plan.updates === 30 &&
+          ((kind === 'updates' && this.agency.id === 'sncb') ||
+            (kind === 'positions' && this.agency.id === 'stib'))
         const gap =
           kind === 'updates' && this.agency.id === 'sncb' && plan.updates > 240
             ? 240
             : kind === 'alerts'
               ? Math.max(plan.alerts, 240)
-              : focused && this.agency.id === 'sncb' && plan.updates === 30
+              : following
                 ? 15
                 : Math.max(plan.updates, 30)
-        this.retry[kind] = this.now() + gap
+        const checked = this.checked[kind]
+        if (checked != null && this.now() - checked < gap) return
+        this.checked[kind] = this.now()
         return (this.pending[kind] = this.load(kind)
           .catch(() => {})
           .finally(() => {
@@ -358,7 +373,7 @@ export class RealtimeFeed {
       }
       this.uncertain = uncertain
       this.vehicles = positions
-      this.roads.observe(this.agency, positions, this.now())
+      this.traffic.observe(this.agency, positions, this.now())
     } else if (kind === 'updates') {
       this.updates.clear()
       for (const [id, value] of this.railTimes) {
@@ -374,7 +389,12 @@ export class RealtimeFeed {
         if (rows.get(id.idx)?.cancelled) continue
         const change = u.trip.startDate ? u : { ...u, trip: { ...u.trip, startDate: date } }
         const prediction = updateTimes(this.agency.patterns[id.p], id.idx, change, t)
-        if (prediction.rail && t - prediction.rail.issued > 300 && !prediction.cancelled) continue
+        if (
+          prediction.observed &&
+          (t - prediction.observed >= 300 || prediction.observed > t + 15) &&
+          !prediction.cancelled
+        )
+          continue
         if (prediction.rail) {
           const key = date + '/' + id.p + '/' + id.idx
           const pattern = this.agency.patterns[id.p]
@@ -467,21 +487,15 @@ export class RealtimeFeed {
       return
     if (kind === 'updates') {
       this.waiting.clear()
+      this.brusselsDisplay.clear()
       for (const r of feed.results) {
-        const stops = parse<{ expectedArrivalTime: string; destination?: Names }>(r.passingtimes)
+        const stops = parse<PassingTime>(r.passingtimes)
         const k = r.lineid + '/' + point(r.pointid)
-        const times = this.waiting.get(k) ?? []
-        for (const s of stops) {
-          const arrival = Math.round(Date.parse(s.expectedArrivalTime) / 1000)
-          if (Number.isFinite(arrival))
-            times.push({ arrival, destination: normalize(s.destination?.fr ?? '') })
-        }
-        this.waiting.set(k, times)
+        for (const s of stops) if (s) this.waiting.add(k, s, time)
       }
     } else if (kind === 'positions') {
-      const previous = this.positions
-      const elapsed = time - (this.received.positions ?? 0)
-      this.positions = new Map()
+      this.motion.advance(time - (this.received.positions ?? 0))
+      this.positions.clear()
       for (const r of feed.results) {
         const points = parse<{ directionId: string; pointId: string; distanceFromPoint: number }>(
           r.vehiclepositions,
@@ -491,17 +505,7 @@ export class RealtimeFeed {
           const k = r.lineid + '/' + point(pos.pointId)
           const entries = this.positions.get(k) ?? []
           const toward = point(pos.directionId)
-          const prior = previous.get(k)?.filter((s) => s.toward === toward)
-          const speed =
-            elapsed >= 2 && elapsed <= 65 && prior?.length === 1
-              ? (pos.distanceFromPoint - prior[0].distance) / elapsed
-              : undefined
-          entries.push({
-            toward,
-            point: point(pos.pointId),
-            distance: pos.distanceFromPoint,
-            speed: speed != null && speed > 0 && speed <= 26 ? speed : undefined,
-          })
+          entries.push({ toward, distance: pos.distanceFromPoint })
           this.positions.set(k, entries)
         }
       }
@@ -567,35 +571,52 @@ export class RealtimeFeed {
     if (!this.fresh('updates')) return
     const entries = this.updates.get(day)?.get(p.id)
     const update = entries?.get(row) ?? (paired !== undefined ? entries?.get(paired) : undefined)
-    if (update?.rail && !update.cancelled && this.now() - update.rail.issued >= 300) return
+    if (update?.observed && !update.cancelled && this.now() - update.observed >= 300) return
     return update
+  }
+  private displayPrediction(run: Run, current: Prediction) {
+    let adjusted = this.display.get(current)
+    if (!adjusted) {
+      adjusted = { ...current, calls: displayPassages(run, current.calls) }
+      this.display.set(current, adjusted)
+    }
+    return adjusted
   }
   displayTimes(day: string, p: Pattern, row: number) {
     const current = this.prediction(day, p, row)
-    if (current || p.agency.id !== 'sncb' || p.route.line.mode !== 'train') return current
+    if (current?.cancelled) return current
+    const service = p.agency.day(day)
+    if (!service) return current
+    const run = { pattern: p, row, day: service }
+    if (current) return this.displayPrediction(run, current)
+    if (p.agency.id === 'stib') {
+      const issued = this.fresh('updates')
+      if (!issued || dep(run, 0) > issued + 3600 || arr(run, p.stops.length - 1) < issued - 3600) return
+      const id = serviceId(run)
+      let result = this.brusselsDisplay.get(id)
+      if (!result) {
+        const calls = p.stops.map((_, i) => {
+          const passage = this.waiting.expected(run, i, issued)
+          return !passage
+            ? {}
+            : { arrival: passage.arrival, departure: passage.arrival, noBoard: passage.noBoard }
+        })
+        result = { date: day, cancelled: false, calls: displayPassages(run, calls) }
+        this.brusselsDisplay.set(id, result)
+      }
+      return result
+    }
+    if (p.agency.id !== 'sncb' || p.route.line.mode !== 'train') return
     const base = day + '/' + p.id + '/'
     const other = p.pair?.get(row)?.other
     const prior =
       this.railTimes.get(base + row) ?? (other != null ? this.railTimes.get(base + other) : undefined)
-    if (prior && prior.until > this.now()) return prior.prediction
+    if (prior && prior.until > this.now()) return this.displayPrediction(run, prior.prediction)
   }
-  expected(p: Pattern, i: number, scheduled: number) {
-    if (!this.fresh('updates') || this.agency.id !== 'stib' || Math.abs(this.now() - scheduled) > 3600)
-      return
-    const list = this.waiting.get(key(p, i))
-    if (!list?.length) return
-    const head = normalize(p.head)
-    let closest: number | undefined
-    for (const s of list) {
-      if (s.destination && s.destination !== head && !p.nodes.at(-1)!.names.includes(s.destination))
-        continue
-      if (
-        Math.abs(s.arrival - scheduled) <
-        Math.min(240, closest ? Math.abs(closest - scheduled) : Infinity)
-      )
-        closest = s.arrival
-    }
-    return closest
+  expected(run: Run, i: number) {
+    if (this.agency.id !== 'stib') return
+    const issued = this.fresh('updates')
+    if (issued) return this.waiting.expected(run, i, issued)
   }
   // An express bus may cross the viewport without serving any of its stops.
   // Find the observation first and resolve only those trips that are nearby.
@@ -625,7 +646,7 @@ export class RealtimeFeed {
   }
   relative(p: Pattern, i: number) {
     if (this.agency.id !== 'stib' || !this.fresh('positions')) return
-    const pos = this.positions.get(key(p, i))
+    const pos = this.positions.get(pointKey(p, i))
     if (!pos?.length) return
     const end = point(this.agency.book.platforms[p.stops.at(-1)!].id)
     const hits = pos.filter((s) => s.toward === end)
@@ -641,9 +662,9 @@ export function callTime(run: Run, i: number, forDisplay = false): ServiceTime {
   const change = predicted?.calls[i]
   const scheduled = dep(run, i),
     scheduledArrival = arr(run, i)
-  const stib = p.agency.rt?.expected(p, i, scheduled)
-  const arrival = change?.arrival ?? stib ?? scheduledArrival
-  const departure = Math.max(arrival, change?.departure ?? stib ?? scheduled)
+  const stib = forDisplay ? undefined : p.agency.rt?.expected(run, i)
+  const arrival = change?.arrival ?? stib?.arrival ?? scheduledArrival
+  const departure = Math.max(arrival, change?.departure ?? stib?.arrival ?? scheduled)
   const plannedPlatform = p.agency.book.platforms[p.stops[i]].label
   const platform = change?.platform || plannedPlatform
   const cancelled = !!predicted?.cancelled,
@@ -657,11 +678,8 @@ export function callTime(run: Run, i: number, forDisplay = false): ServiceTime {
         : 'planned'
   const rt = p.agency.rt
   const road =
-    forDisplay && rt && status === 'planned' && p.route.line.mode === 'bus'
-      ? rt.roads.estimate(run, i, rt.now(), (n) => {
-          const call = predicted?.calls[n]
-          return !!call?.skipped || call?.arrival != null || call?.departure != null
-        })
+    forDisplay && rt && status === 'planned' && !change?.estimated && p.agency.id === 'tec'
+      ? rt.traffic.estimate(run, i, rt.now(), predicted?.calls)
       : undefined
   return {
     ...(road ? { road } : {}),
@@ -673,7 +691,7 @@ export function callTime(run: Run, i: number, forDisplay = false): ServiceTime {
     plannedPlatform: plannedPlatform !== platform ? plannedPlatform : undefined,
     status,
     ...(change?.estimated ? { estimated: true } : {}),
-    board: canBoard(p, i) && !cancelled && !skipped,
+    board: canBoard(p, i) && !cancelled && !skipped && !change?.noBoard && !stib?.noBoard,
     alight: canExit(p, i) && !cancelled && !skipped,
   }
 }

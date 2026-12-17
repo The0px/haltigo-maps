@@ -8,7 +8,7 @@ import type {
   Polling,
   Update,
 } from '../shared/types'
-import { isoDay } from '../shared/time'
+import { isoDay, startOfService } from '../shared/time'
 import { retryDelay, tec } from './bmc'
 
 type Numeric = number | string | { low: number; high: number }
@@ -79,6 +79,24 @@ export function tecSpeed(speed?: number) {
   return typeof speed === 'number' && speed >= 0 && speed <= 100 ? speed / 3.6 : undefined
 }
 
+// In some TEC snapshots a delay in seconds is added to the absolute time
+// as minutes (08:00:08 for a 480 s delay). Require the exact signature
+// against the matching service day and platform. Other absolute times win.
+export function tecEventTime(event: When | undefined, scheduled?: number) {
+  const absolute = numberValue(event?.time)
+  const delay = event?.delay
+  if (
+    absolute &&
+    scheduled != null &&
+    delay &&
+    Math.abs(delay) < 21600 &&
+    delay % 60 === 0 &&
+    (absolute - scheduled) * 60 === delay
+  )
+    return scheduled + delay
+  return absolute
+}
+
 // A vehicle can be assigned its next trip while the last report for its
 // incoming trip is still present in the same snapshot. Only an explicit
 // fleet identifier is evidence of identity. Never merge by route or distance.
@@ -128,12 +146,14 @@ export function confirmedSegment(
 }
 
 export function createDecoder(network: Network) {
-  const trips = new Map(network.trips.map((t) => [t.id, network.patterns[t.pattern]]))
+  const trips = new Map(
+    network.trips.map((t) => [t.id, { trip: t, pattern: network.patterns[t.pattern] }]),
+  )
   const route = (r?: string) => r && (network.routes[r] || network.routes['gr:tec:' + r])
   const getLine = (t?: Descriptor) =>
-    route(t?.routeId) || (t?.tripId ? trips.get(t.tripId)?.line : undefined)
+    route(t?.routeId) || (t?.tripId ? trips.get(t.tripId)?.pattern.line : undefined)
   function segmentEnd(v: NonNullable<Entity['vehicle']>, line: string) {
-    const pattern = v.trip?.tripId ? trips.get(v.trip.tripId) : undefined
+    const pattern = v.trip?.tripId ? trips.get(v.trip.tripId)?.pattern : undefined
     const seq = v.currentStopSequence
     if (
       !pattern ||
@@ -194,19 +214,43 @@ export function createDecoder(network: Network) {
       const key = trip.tripId + '/' + trip.startDate
       const cancelled = trip.scheduleRelationship === 3 || trip.scheduleRelationship === 7
       if (items.get(key)?.cancelled) continue
+      const day = date(trip.startDate)
+      const match = trips.get(trip.tripId)
+      const start =
+        match && day && network.calendar[day]?.includes(match.trip.service)
+          ? startOfService(day)
+          : undefined
       items.set(key, {
         trip: trip.tripId,
-        date: date(trip.startDate),
+        date: day,
         cancelled,
         delay: u.delay,
-        stops: (u.stopTimeUpdate ?? []).map((s) => ({
-          seq: s.stopSequence,
-          stop: s.stopId,
-          state: s.scheduleRelationship,
-          arrival: numberValue(s.arrival?.time),
-          departure: numberValue(s.departure?.time),
-          delay: s.departure?.delay ?? s.arrival?.delay,
-        })),
+        stops: (u.stopTimeUpdate ?? []).map((s) => {
+          let arrival: number | undefined, departure: number | undefined
+          if (match && start != null && s.stopId) {
+            const { pattern, trip: run } = match
+            const i =
+              s.stopSequence == null
+                ? pattern.stops.indexOf(s.stopId)
+                : pattern.sequences.indexOf(s.stopSequence)
+            if (
+              i >= 0 &&
+              pattern.stops[i] === s.stopId &&
+              (s.stopSequence != null || pattern.stops.lastIndexOf(s.stopId) === i)
+            ) {
+              arrival = start + (run.arrivals ?? run.departures)[i]
+              departure = start + run.departures[i]
+            }
+          }
+          return {
+            seq: s.stopSequence,
+            stop: s.stopId,
+            state: s.scheduleRelationship,
+            arrival: tecEventTime(s.arrival, arrival),
+            departure: tecEventTime(s.departure, departure),
+            delay: s.departure?.delay ?? s.arrival?.delay,
+          }
+        }),
       })
     }
     return [...items.values()]

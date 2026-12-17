@@ -48,7 +48,12 @@ struct TransitDock<Content: View>: View {
                 .badge(entry.id == .filters ? filterBadge : nil)
             }
         }
+        .background(Color.panelBase)
         .tabViewStyle(.tabBarOnly)
+        // The dock lives in a narrow sheet or sidebar even on a full-size
+        // iPad. A regular-width tab strip moves Favorites and Filters into
+        // an overflow menu based on the window, not the available pane.
+        .environment(\.horizontalSizeClass, .compact)
         .tabBarMinimizeBehavior(.never)
     }
 }

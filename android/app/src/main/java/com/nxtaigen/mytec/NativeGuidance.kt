@@ -82,7 +82,7 @@ private fun NextPassage(model: NativeDashboard, run: MapRun) {
     val place = current?.stopLabel(stamp)
     val status = current?.label(stamp) ?: tr("D’après les horaires")
     val sign = run.stopSign(stamp)
-    val estimate = stop?.time?.let { it.traffic(stamp, sign?.at == it.departure)?.label() }
+    val estimate = stop?.time?.let { it.traffic(stamp, sign?.departing == true)?.label() }
     val color = MaterialTheme.colorScheme
     val live = motion != null && !motion.estimated(stamp.toDouble())
     Card(
@@ -90,7 +90,7 @@ private fun NextPassage(model: NativeDashboard, run: MapRun) {
         shape = RoundedCornerShape(24.dp),
         colors =
             CardDefaults.cardColors(
-                containerColor = if (isSystemInDarkTheme()) color.surfaceContainerHigh else Ink,
+                containerColor = if (usesNightPalette()) color.surfaceContainerHigh else Ink,
                 contentColor = Color.White,
             ),
     ) {
@@ -146,10 +146,11 @@ private fun NextPassage(model: NativeDashboard, run: MapRun) {
                 }
                 val late =
                     when {
-                        stop.time.cancelled -> stop.time.quality
+                        stop.time.cancelled -> stop.time.quality(sign.departing)
                         sign.displayedAt == null -> tr("Horaire à confirmer")
                         estimate != null -> estimate
-                        stop.time.departure > stop.time.scheduled -> stop.time.quality
+                        stop.time.minutesLate(sign.departing) > 0 ->
+                            stop.time.quality(sign.departing)
                         else -> null
                     }
                 if (late != null)
@@ -343,7 +344,7 @@ internal fun VehicleSheet(model: NativeDashboard, wide: Boolean) {
         }
     }
     if (choose != 0)
-        AlertDialog(
+        PassengerAlert(
             onDismissRequest = { choose = 0 },
             title = { Text(if (choose == 1) tr("Départ") else tr("Descendre à")) },
             text = {
@@ -444,7 +445,7 @@ internal fun GuidanceSheet(model: NativeDashboard) {
         }
     }
     if (stop)
-        AlertDialog(
+        PassengerAlert(
             onDismissRequest = { stop = false },
             title = { Text(tr("Arrêter le suivi ?")) },
             confirmButton = {
@@ -486,7 +487,7 @@ private fun SharingPanel(model: NativeDashboard, compact: Boolean = false) {
                 else tr("Le partage est facultatif. Ton GPS reste privé."),
             )
         if (explanation) {
-            AlertDialog(
+            PassengerAlert(
                 onDismissRequest = { explanation = false },
                 icon = { Symbol(R.drawable.ht_users) },
                 title = { Text(tr("Aide entre voyageurs")) },
@@ -650,6 +651,12 @@ private fun UpdatePanel(model: NativeDashboard) {
 
 @Composable
 internal fun SettingsSheet(model: NativeDashboard) {
+    Section(tr("Apparence"))
+    ChoiceStrip(
+        Appearance.entries.map { it to tr(it.title) },
+        model.appearance,
+        onPick = model::chooseAppearance,
+    )
     var selection by remember { mutableIntStateOf(0) }
     val gap = Arrangement.spacedBy(3.dp)
     Column(verticalArrangement = gap) {
@@ -765,7 +772,7 @@ internal fun SettingsSheet(model: NativeDashboard) {
         onClick = { selection = 4 },
     )
     if (selection != 0)
-        AlertDialog(
+        PassengerAlert(
             onDismissRequest = { selection = 0 },
             title = {
                 Text(

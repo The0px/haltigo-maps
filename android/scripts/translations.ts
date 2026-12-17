@@ -3,6 +3,71 @@ import { messages } from '../../shared/messages'
 // The native screens and the background service read the same catalogue.
 // Keep shared labels in the main catalogue.
 const native = {
+  '{0} h {1}': ['{0} u {1}', '{0}:{1} Std.'],
+  'L’étoile garde cet arrêt dans tes favoris.': [
+    'Met de ster bewaar je deze halte.',
+    'Der Stern speichert die Haltestelle.',
+  ],
+  'Essaie « Arriver avant ». La marche est comprise.': [
+    'Probeer ‘Aankomst vóór’. De wandeltijd telt mee.',
+    'Probiere „Ankunft bis“. Der Fußweg zählt mit.',
+  ],
+  'Touche M2 pour voir cette ligne seule.': [
+    'Tik op M2 om alleen die lijn te zien.',
+    'Tippe auf M2, um nur diese Linie zu sehen.',
+  ],
+  'Monte et suis les arrêts.': ['Stap in en volg de haltes.', 'Einsteigen und Halte verfolgen.'],
+  Apparence: ['Uiterlijk', 'Darstellung'],
+  Thème: ['Thema', 'Design'],
+  Système: ['Systeem', 'System'],
+  Clair: ['Licht', 'Hell'],
+  Sombre: ['Donker', 'Dunkel'],
+  'Étape {0} sur {1}': ['Stap {0} van {1}', 'Schritt {0} von {1}'],
+  'Exemple à Charleroi': ['Voorbeeld in Charleroi', 'Beispiel in Charleroi'],
+  'Ajouté aux favoris': ['Toegevoegd aan favorieten', 'Zu Favoriten hinzugefügt'],
+  'Arrivée à {0}': ['Aankomst om {0}', 'Ankunft um {0}'],
+  'Ligne {0} sélectionnée': ['Lijn {0} geselecteerd', 'Linie {0} ausgewählt'],
+  'Choisis ton heure d’arrivée': ['Kies je aankomsttijd', 'Wähle deine Ankunftszeit'],
+  'Touche un arrêt pour voir les départs. Essaie l’étoile pour le retrouver dans Favoris.': [
+    'Tik op een halte om te zien wat er vertrekt. Probeer het sterretje om de halte bij je favorieten te zetten.',
+    'Tippe auf eine Haltestelle für die Abfahrten. Mit dem Stern findest du sie unter Favoriten wieder.',
+  ],
+  'Renseigne ton départ et ta destination. Touche « Arriver avant » pour fixer l’heure. La marche est comprise.':
+    [
+      'Vul je vertrekpunt en bestemming in. Tik op ‘Aankomst vóór’ om een tijd te kiezen. De wandeltijd telt mee.',
+      'Gib Start und Ziel ein. Tippe auf „Ankunft bis“, um die Uhrzeit zu wählen. Der Fußweg ist eingerechnet.',
+    ],
+  'Dans « Transports », choisis ton réseau et ton mode de transport. Essaie le M2 pour ne voir que cette ligne.':
+    [
+      'Kies je vervoerder en vervoermiddel bij ‘Vervoer’. Probeer M2 om alleen die lijn te zien.',
+      'Wähle unter „Verkehrsmittel“ das Netz und das Verkehrsmittel aus. Tippe auf M2, um nur diese Linie zu sehen.',
+    ],
+  'Touche un véhicule sur la carte. Quand tu montes, touche « Je suis à bord » pour suivre les arrêts. Le signe ≈ indique une estimation.':
+    [
+      'Tik op een voertuig op de kaart. Tik bij het instappen op ‘Ik ben ingestapt’ om de haltes te volgen. ≈ betekent dat het om een schatting gaat.',
+      'Tippe auf ein Fahrzeug auf der Karte. Tippe beim Einsteigen auf „Ich bin eingestiegen“, um den Haltestellen zu folgen. ≈ steht für eine Schätzung.',
+    ],
+  'Ta carte, à ta façon': ['Jouw kaart, jouw stijl', 'Deine Karte, dein Stil'],
+  'Dans les paramètres, choisis le thème clair, le thème sombre ou celui de ton téléphone.': [
+    'Kies in de instellingen het lichte of donkere thema, of volg je telefoon.',
+    'Wähle in den Einstellungen ein helles oder dunkles Design oder übernimm das deines Smartphones.',
+  ],
+  'Essaie un trajet dans le tutoriel, sans modifier tes favoris ni lancer de guidage.': [
+    'Probeer een rit in de uitleg, zonder je favorieten te wijzigen of de begeleiding te starten.',
+    'Probiere im Tutorial eine Fahrt aus, ohne deine Favoriten zu ändern oder die Navigation zu starten.',
+  ],
+  'Les retards tiennent mieux compte des passages récents, même quand il manque une heure de passage.': [
+    'Vertragingen houden beter rekening met recente doorkomsten, ook als er een tijd ontbreekt.',
+    'Verspätungen berücksichtigen die letzten Durchfahrten besser, auch wenn eine Zeit fehlt.',
+  ],
+  'Sur un écran plié, la carte et les commandes se partagent la place disponible.': [
+    'Op een gevouwen scherm verdelen de kaart en de knoppen de beschikbare ruimte.',
+    'Bei gefaltetem Bildschirm teilen sich Karte und Bedienelemente den verfügbaren Platz.',
+  ],
+  'Les horaires et les trajets ont un fond uni pour rester lisibles sur la carte.': [
+    'Vertrektijden en routes hebben een effen achtergrond en blijven leesbaar op de kaart.',
+    'Abfahrten und Routen bleiben dank eines einfarbigen Hintergrunds auf der Karte gut lesbar.',
+  ],
   'Des nouvelles de ton bus': ['Zo rijdt je bus', 'Dein Bus im Blick'],
   'La carte garde ton bus en vue. Fais-la glisser pour explorer les alentours, puis touche « Suivre » pour le retrouver.':
     [

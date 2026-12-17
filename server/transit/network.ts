@@ -5,7 +5,14 @@ import { distance, normalize } from '../../shared/geo'
 import { startOfService, today, plusDay } from '../../shared/time'
 import type { Language } from '../../shared/i18n'
 import type { Coord } from '../../shared/types'
-import type { LineInfo, Operator, RunInfo, TransitFilter, TransitStop } from '../../shared/transit'
+import {
+  pinName,
+  type LineInfo,
+  type Operator,
+  type RunInfo,
+  type TransitFilter,
+  type TransitStop,
+} from '../../shared/transit'
 import {
   feedPath,
   stride,
@@ -68,7 +75,12 @@ export function scheduled(p: Pattern, day: Day, row: number) {
 }
 export function station(node: Node, lang: Language): TransitStop {
   const { name, names, id, operator, coord, modes } = node.stop
-  return { name: names[lang] || name, id, operator, coord, modes }
+  const stop: TransitStop = { name: names[lang] || name, id, operator, coord, modes }
+  // Journeys and selected services draw their own stops, independent of
+  // the area layer. Use the same short pin without losing the full name.
+  const short = pinName(stop)
+  if (short !== stop.name) stop.short = short
+  return stop
 }
 export function platformStop(p: Pattern, i: number, lang: Language, platform = p.stops[i]): TransitStop {
   return { ...station(p.nodes[i], lang), coord: p.agency.book.platforms[platform].coord }

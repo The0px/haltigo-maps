@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Haltigo
 
@@ -6,6 +7,36 @@ final class HaltigoTests: XCTestCase {
     let b = Geo(4.443, 50.405)
     let c = Geo(4.455, 50.408)
 
+    func testLongJourneysUseHoursAndRoundOnlyOnce() {
+        XCTAssertEqual(Language.fr.journeyDuration(45), "1 min")
+        XCTAssertEqual(Language.fr.journeyDuration(3540), "59 min")
+        XCTAssertEqual(Language.fr.journeyDuration(3541), "1 h 00")
+        XCTAssertEqual(Language.fr.journeyDuration(7500), "2 h 05")
+        XCTAssertEqual(Language.nl.journeyDuration(7500), "2 u 05")
+        XCTAssertEqual(Language.de.journeyDuration(7500), "2:05 Std.")
+    }
+
+    func testOverviewAccountsForTheDisplayCutoutExactlyOnce() {
+        let insets = HaltigoMap.overviewInsets(
+            view: CGRect(x: 0, y: 68, width: 382, height: 221),
+            safe: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84)
+        )
+        XCTAssertEqual(insets.left, insets.right)
+        XCTAssertEqual(insets.top, insets.bottom)
+        XCTAssertEqual(466 - insets.left - insets.right, 382 - 2 * 40)
+        XCTAssertEqual(255 - insets.top - insets.bottom, 221 - 2 * 52)
+        let short = HaltigoMap.overviewInsets(view: CGRect(x: 0, y: 0, width: 300, height: 100), safe: .zero)
+        XCTAssertEqual(short.bottom, 25)
+        let phone = CGRect(x: 0, y: 88, width: 375, height: 222)
+        let tools = CGRect(x: 215, y: 248, width: 150, height: 60)
+        let row = HaltigoMap.overviewInsets(view: phone, safe: .zero, tools: tools)
+        XCTAssertLessThanOrEqual(phone.inset(by: row).maxY, tools.minY - 10)
+        XCTAssertEqual(row.left, row.right)
+        let rail = CGRect(x: 310, y: 155, width: 55, height: 150)
+        let column = HaltigoMap.overviewInsets(view: phone, safe: .zero, tools: rail)
+        XCTAssertLessThanOrEqual(phone.inset(by: column).maxX, rail.minX - 10)
+        XCTAssertEqual(column.top, column.bottom)
+    }
     func testOnlyDraggingReleasesVehicleLock() {
         XCTAssertFalse(FollowMotion.draggedAway(metres: 52, zoomDelta: 1))
         XCTAssertFalse(FollowMotion.draggedAway(metres: 18, zoomDelta: -0.5))
@@ -85,6 +116,14 @@ final class HaltigoTests: XCTestCase {
         for language in [Language.fr, .nl, .de] {
             XCTAssertEqual(Set(tabs.map { $0.caption(in: language) }).count, tabs.count)
         }
+    }
+
+    func testArrivalAndDepartureDelaysDuringAScheduledPause() {
+        let call = Call(stop: StopReference(id: "A"), arrival: 1560, departure: 1560,
+                        scheduledArrival: 1440, scheduled: 1560, platform: nil, plannedPlatform: nil,
+                        status: "updated", estimated: nil, board: true, alight: true)
+        XCTAssertEqual(call.minutesLate(departing: false), 2)
+        XCTAssertEqual(call.minutesLate(departing: true), 0)
     }
 
     func testRoadDelayExpiresAndDoesNotOverrideAPublishedUpdate() {
@@ -222,6 +261,21 @@ final class HaltigoTests: XCTestCase {
         XCTAssertNil(updated.sharing)
         updated.markNewsRead()
         XCTAssertFalse(Dashboard(defaults: defaults).hasNews)
+    }
+
+    @MainActor func testAppearanceFollowsSystemUntilExplicitlyOverridden() throws {
+        let suite = "app.haltigo.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("unrecognised", forKey: "appearance")
+        let dashboard = Dashboard(defaults: defaults)
+        XCTAssertNil(dashboard.preferences.appearance.scheme)
+        for option in [AppAppearance.dark, .light, .system] {
+            dashboard.preferences.appearance = option
+            let reopened = Dashboard(defaults: defaults)
+            XCTAssertEqual(reopened.preferences.appearance, option)
+            XCTAssertEqual(reopened.preferences.appearance.scheme, option.scheme)
+        }
     }
 
     @MainActor func testRollingDirectionsQuota() throws {
@@ -485,6 +539,36 @@ final class HaltigoTests: XCTestCase {
         XCTAssertEqual(rider.sample(20), a)
         rider.update(fix, now: 100, clock: 10, animate: false)
         XCTAssertEqual(rider.sample(20), a)
+    }
+
+    func testVehicleLabelsClearMeasuredControlsAndRespectTheViewport() {
+        let viewport = CGRect(x: 330, y: 0, width: 320, height: 360)
+        let tools = CGRect(x: 590, y: 150, width: 54, height: 196)
+        let small = CGSize(width: 32, height: 28)
+        var v = VehicleFootprint(center: CGPoint(x: 570, y: 210), badge: small,
+                                 lift: 0.5, length: 60, width: 9, angle: 12, viewport: viewport, tools: tools)
+        XCTAssertEqual(v.anchorX, 0.5, accuracy: 0.001)
+        let body = v.body
+        v.placeLabel(CGSize(width: 92, height: 28), lift: 0.5, viewport: viewport, tools: tools)
+        XCTAssertLessThanOrEqual(v.label.maxX, tools.minX + 3)
+        XCTAssertEqual(v.body, body)
+        XCTAssertGreaterThan(v.anchorX, 0.5)
+        v.placeLabel(small, lift: 0.5, viewport: viewport, tools: .null)
+        XCTAssertEqual(v.anchorX, 0.5, accuracy: 0.001)
+    }
+
+    func testCaptionCanHideUnderToolsWithoutLosingTheTrainHitArea() {
+        let map = CGRect(x: 0, y: 62, width: 340, height: 380)
+        let bar = CGRect(x: 88, y: 176, width: 240, height: 60)
+        let train = VehicleFootprint(center: CGPoint(x: 160, y: 224),
+            badge: CGSize(width: 56, height: 24), lift: 1.4,
+            length: 220, width: 9, angle: 45, viewport: map, tools: bar)
+        XCTAssertFalse(train.labelFits(in: map, tools: bar, attribution: .null))
+        XCTAssertTrue(train.labelFits(in: map, tools: .null, attribution: .null))
+        XCTAssertFalse(train.labelFits(in: map, tools: .null, attribution: bar))
+        XCTAssertLessThan(train.distanceToBody(from: CGPoint(x: 234, y: 150)), 0.1)
+        XCTAssertGreaterThan(train.distanceToBody(from: CGPoint(x: 234, y: 298)), 22)
+        XCTAssertGreaterThan(train.distanceToBody(from: CGPoint(x: 268, y: 116)), 22)
     }
 
     func testGroupedMarkersTakeBothTheModelAndItsBadgeIntoAccount() {

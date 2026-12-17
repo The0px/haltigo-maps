@@ -52,11 +52,94 @@ final class PassengerTests: XCTestCase {
         XCTAssertTrue(app.buttons[tab].firstMatch.waitForExistence(timeout: 10))
     }
 
+    private func tapExample(_ name: String, result: String? = nil) throws {
+        let control = app.buttons[name].firstMatch
+        XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let y = control.frame.midY
+        control.tap()
+        let after = app.buttons[result ?? name].firstMatch
+        XCTAssertTrue(after.waitForExistence(timeout: 3))
+        XCTAssertEqual(after.frame.midY, y, accuracy: 3, name)
+    }
+
+    func testTutorialControlsAreSafeToTry() throws {
+        app.launchArguments = ["-LocalAPI", "-FreshProfile", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_BE"]
+        app.launch()
+        try tap("Français")
+        try tap("Suivant")
+        capture("Choix de la ville")
+        try tap("Charleroi")
+        try tap("Suivant")
+        try tap("Continuer")
+        try tapExample("example.stop")
+        try tapExample("Favoris")
+        XCTAssertTrue(app.staticTexts["Ajouté aux favoris"].waitForExistence(timeout: 3))
+        capture("Guide – Arrêt")
+        try tap("Suivant")
+        try tapExample("plan.arrive")
+        XCTAssertTrue(app.buttons["plan.arrive"].firstMatch.isSelected)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] '08:15'")).firstMatch.waitForExistence(timeout: 3))
+        capture("Guide – Heure")
+        try tap("Suivant")
+        try tapExample("M2")
+        XCTAssertTrue(app.buttons["M2"].firstMatch.isSelected)
+        capture("Guide – Ligne")
+        try tap("Suivant")
+        try tapExample("Je suis à bord", result: "Recommencer")
+        XCTAssertTrue(app.buttons["Recommencer"].firstMatch.waitForExistence(timeout: 4))
+        capture("Guide – Trajet")
+        try tap("Ouvrir la carte")
+        try tap("Favoris")
+        XCTAssertTrue(app.staticTexts["Ajoute un arrêt à tes favoris avec l’étoile."].waitForExistence(timeout: 5))
+        capture("Favoris vides")
+        let star = app.buttons["Ajouter aux favoris"].firstMatch
+        XCTAssertTrue(star.waitForExistence(timeout: 8))
+        for _ in 0..<2 where !star.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(star.isHittable)
+        let origin = star.frame.midY
+        star.tap()
+        let undo = app.buttons["Retirer des favoris"].firstMatch
+        XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertEqual(undo.frame.midY, origin, accuracy: 1.5)
+        XCTAssertTrue(app.staticTexts["Ajouté aux favoris"].exists)
+        capture("Favori sans décalage")
+        undo.tap()
+        XCTAssertTrue(star.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Ajoute un arrêt à tes favoris avec l’étoile."].exists)
+    }
+
+    func testAppearanceChangesTheSheetAndMap() throws {
+        try openMap()
+        try tap("Paramètres")
+        let dark = app.buttons["Sombre"].firstMatch
+        XCTAssertTrue(dark.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        dark.tap()
+        XCTAssertTrue(dark.wait(for: \.isSelected, toEqual: true, timeout: 4))
+        capture("Thème sombre")
+        try tap("Retour")
+        try tap("Carte")
+        capture("Accueil de nuit")
+        try tap("Transports")
+        try tap("M2")
+        capture("Métro de nuit")
+        try tap("Appliquer")
+        try tap("Paramètres")
+        try tap("Clair")
+        XCTAssertTrue(app.buttons["Clair"].firstMatch.wait(for: \.isSelected, toEqual: true, timeout: 4))
+        capture("Thème clair")
+        try tap("Système")
+        XCTAssertTrue(app.buttons["Système"].firstMatch.isSelected)
+    }
+
     func testFloatingDockAndLineSwitchesStayInPlace() throws {
         try openMap()
         capture("Accueil")
         let mapTab = app.buttons["Carte"].firstMatch
         let filterTab = app.buttons["Transports"].firstMatch
+        for button in [mapTab, app.buttons["Horaires"].firstMatch, app.buttons["Favoris"].firstMatch, filterTab] {
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 4))
+            XCTAssertEqual(button.frame.midY, mapTab.frame.midY, accuracy: 3)
+        }
         mapTab.press(forDuration: 0.13, thenDragTo: filterTab)
         let m2 = app.buttons["M2"].firstMatch
         XCTAssertTrue(m2.wait(for: \.isHittable, toEqual: true, timeout: 6))
@@ -133,6 +216,53 @@ final class PassengerTests: XCTestCase {
     }
 
     #if compiler(>=6.4)
+    func testDuoLearnsInBothPostures() async throws {
+        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Requires a foldable simulator.") }
+        defer {
+            hinge.angle = .pi
+            XCUIDevice.shared.orientation = .portrait
+        }
+        hinge.angle = .pi / 2
+        app.launchArguments = ["-LocalAPI", "-FreshProfile", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_BE"]
+        app.launch()
+        try tap("Français")
+        let next = app.buttons["Suivant"].firstMatch
+        XCTAssertGreaterThan(next.frame.minX, app.frame.midX, "Keep the whole action on the task pane.")
+        capture("Langue – livre")
+        try tap("Suivant")
+        try tap("Charleroi")
+        capture("Ville – livre")
+        try tap("Suivant")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try await Task.sleep(for: .milliseconds(850))
+        XCTAssertGreaterThan(app.buttons["Continuer"].firstMatch.frame.minY, app.frame.midY)
+        capture("Autorisations – chevalet")
+        try tap("Continuer")
+        try tap("Favoris")
+        let added = app.staticTexts["Ajouté aux favoris"].firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout: 5))
+        capture("Favori – chevalet")
+        XCUIDevice.shared.orientation = .portrait
+        try await Task.sleep(for: .milliseconds(850))
+        XCTAssertTrue(added.exists)
+        capture("Favori – livre")
+        try tap("Suivant")
+        try tap("plan.arrive")
+        XCTAssertTrue(app.buttons["plan.arrive"].firstMatch.isSelected)
+        capture("Heure – livre")
+        hinge.angle = .pi
+        try await Task.sleep(for: .milliseconds(850))
+        XCTAssertTrue(app.buttons["plan.arrive"].firstMatch.isSelected, "Keep the example when the hinge opens.")
+        capture("Heure – à plat")
+        try tap("Suivant")
+        try tap("M2")
+        XCTAssertTrue(app.buttons["M2"].firstMatch.isSelected)
+        try tap("Suivant")
+        try tap("Je suis à bord")
+        try tap("Ouvrir la carte")
+        XCTAssertTrue(app.buttons["Horaires"].firstMatch.waitForExistence(timeout: 8))
+    }
+
     func testDuoChangesDisplayWithoutLosingSelection() async throws {
         guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Requires a foldable simulator.") }
         defer { hinge.angle = .pi }
@@ -156,6 +286,21 @@ final class PassengerTests: XCTestCase {
             capture(open ? "Écran intérieur" : "Retour écran extérieur")
             try tap("M4")
             try tap("M2")
+            if open {
+                defer { XCUIDevice.shared.orientation = .portrait }
+                hinge.angle = .pi / 2
+                for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+                    XCUIDevice.shared.orientation = orientation
+                    try await Task.sleep(for: .milliseconds(850))
+                    // No prior swipe should be needed to uncover the shortcuts.
+                    if !m2.isHittable { capture("Accès aux lignes") }
+                    XCTAssertTrue(m2.wait(for: \.isHittable, toEqual: true, timeout: 5))
+                    XCTAssertTrue(m2.isSelected)
+                    capture(orientation == .portrait ? "Duo plié – portrait" : "Duo plié – paysage")
+                    try tap("M4")
+                    try tap("M2")
+                }
+            }
         }
         try tap("Appliquer")
         try tap("Horaires")
@@ -185,7 +330,14 @@ final class PassengerTests: XCTestCase {
             try tap(apply)
             try tap(settings)
             let toggle = app.switches["assistance.enable"].firstMatch
-            for _ in 0..<4 where !toggle.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            capture(locale + " – Apparence")
+            let panel = app.scrollViews.firstMatch
+            for _ in 0..<4 where !toggle.isHittable {
+                let start = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.68))
+                let end = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.42))
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
             XCTAssertTrue(toggle.isHittable)
             capture(locale + " – Préférences")
         }
@@ -305,12 +457,22 @@ final class PassengerTests: XCTestCase {
         XCTAssertTrue(badge.waitForExistence(timeout: 3))
         XCTAssertGreaterThan(badge.frame.width, 28, "Keep room for the line number beside the destination.")
         XCTAssertTrue(badge.label.hasPrefix("Ligne "))
+        let board = app.buttons["vehicle.board"].firstMatch
+        if board.exists {
+            XCTAssertTrue(board.isHittable)
+            XCTAssertLessThanOrEqual(board.frame.maxY, app.frame.maxY - 18)
+        }
         capture("Bus suivi")
         if !traffic.isHittable { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(traffic.isHittable)
         traffic.tap()
-        let map = app.coordinate(withNormalizedOffset: .init(dx: 0.34, dy: 0.27))
-        map.press(forDuration: 0.1, thenDragTo: map.withOffset(.init(dx: 95, dy: 27)))
+        // Stay clear of the Google Maps attribution's hit area on short
+        // phones and of the map controls on the right on larger ones.
+        let top = app.buttons["Paramètres"].firstMatch.frame.maxY
+        let bottom = badge.frame.minY - 30
+        XCTAssertGreaterThan(bottom - top, 44)
+        let map = app.coordinate(withNormalizedOffset: .init(dx: 0.37, dy: (top + bottom) / (2 * app.frame.height)))
+        map.press(forDuration: 0.1, thenDragTo: map.withOffset(.init(dx: 85, dy: 10)))
         XCTAssertTrue(follow.wait(for: \.label, toEqual: "Suivre", timeout: 4))
         try await Task.sleep(for: .seconds(6))
         XCTAssertEqual(follow.label, "Suivre")
@@ -321,6 +483,8 @@ final class PassengerTests: XCTestCase {
         XCTAssertTrue(lock.wait(for: \.isSelected, toEqual: true, timeout: 6))
         try await Task.sleep(for: .seconds(1))
         capture("Carte recentrée")
+        XCTAssertTrue(follow.isHittable)
+        XCTAssertLessThanOrEqual(follow.frame.maxY, app.frame.maxY - 20, "Keep the whole action above the bottom edge.")
         try await Task.sleep(for: .seconds(5))
         XCTAssertTrue(lock.isSelected)
         capture("Actualisation du suivi")
@@ -444,6 +608,19 @@ final class PassengerTests: XCTestCase {
         option.tap()
         let foot = app.buttons["walk.link.1"].firstMatch
         XCTAssertTrue(foot.waitForExistence(timeout: 6))
+        #if targetEnvironment(simulator) && compiler(>=6.4)
+        if let hinge = XCUIDevice.shared.hinge {
+            defer { hinge.angle = .pi }
+            let start = app.buttons["Démarrer"].firstMatch
+            for angle: CGFloat in [0, .pi] {
+                hinge.angle = angle
+                XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 5))
+                try await Task.sleep(for: .milliseconds(1300))
+                XCTAssertTrue(foot.exists)
+                capture(angle == 0 ? "M2 sur écran extérieur" : "M2 sur écran intérieur")
+            }
+        }
+        #endif
         for _ in 0..<3 where !foot.isHittable { app.scrollViews.firstMatch.swipeUp() }
         capture("Sortie à pied")
         try tap("walk.link.1")
@@ -452,11 +629,31 @@ final class PassengerTests: XCTestCase {
         capture("Chemin à pied")
     }
 
-    func testArriveByTrainJourney() throws {
+    func testArriveByTrainJourney() async throws {
         try launch()
-        try station("plan.from", "Charleroi-Central")
-        try station("plan.to", "Bruxelles-Midi")
+        try await checkTrainJourney(from: "Charleroi-Central", to: "Bruxelles-Midi")
+    }
+
+    func testCrossCountryOverviewOnANarrowMap() async throws {
+        try openMap()
+        try await checkTrainJourney(from: "Ostende", to: "Liège-Guillemins")
+    }
+
+    private func checkTrainJourney(from: String, to: String) async throws {
+        try station("plan.from", from)
+        try station("plan.to", to)
         try tap("plan.arrive")
+        // The default deadline can fall after the last train. Choose a future
+        // daytime service using the same wheels a passenger would use.
+        let wheels = app.pickerWheels
+        let date = wheels.element(boundBy: 0)
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+        let initialDay = try XCTUnwrap(date.value as? String)
+        date.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68)).tap()
+        let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", initialDay), object: date)
+        XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 4), .completed)
+        wheels.element(boundBy: 1).adjust(toPickerWheelValue: "12")
+        capture("Heure d’arrivée")
         try tap("Appliquer")
         capture("Arrivee")
         try tap("Calculer l’itinéraire")
@@ -465,6 +662,7 @@ final class PassengerTests: XCTestCase {
         capture("Trajets")
         journey.tap()
         XCTAssertTrue(app.buttons["Démarrer"].firstMatch.waitForExistence(timeout: 5))
-        capture("Correspondance")
+        try await Task.sleep(for: .milliseconds(850))
+        capture("Trajet de \(from) à \(to)")
     }
 }

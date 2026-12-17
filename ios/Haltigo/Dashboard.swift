@@ -15,6 +15,7 @@ enum Viewport {
 enum Level { case small, middle, large }
 
 struct UserPrefs {
+    var appearance: AppAppearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
     var voice: Bool { didSet { defaults.set(voice, forKey: "voice") } }
     var alerts: Bool { didSet { defaults.set(alerts, forKey: "alerts") } }
     var pitch: Bool { didSet { defaults.set(pitch, forKey: "pitch") } }
@@ -24,6 +25,7 @@ struct UserPrefs {
     private let defaults: UserDefaults
     init(_ defaults: UserDefaults) {
         self.defaults = defaults
+        appearance = AppAppearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
         voice = defaults.bool(forKey: "voice")
         alerts = defaults.bool(forKey: "alerts")
         pitch = defaults.object(forKey: "pitch") as? Bool ?? true

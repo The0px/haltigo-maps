@@ -21,6 +21,12 @@ enum Language: String, CaseIterable, Identifiable, Codable {
         return label
     }
 
+    func journeyDuration(_ seconds: Seconds) -> String {
+        let total = max(1, (seconds + 59) / 60)
+        if total < 60 { return "\(total) " + text("min") }
+        return text("{0} h {1}", String(total / 60), String(format: "%02d", total % 60))
+    }
+
     func network(_ id: String) -> String {
         switch id {
         case "sncb": self == .nl ? "NMBS" : "SNCB"
@@ -153,7 +159,9 @@ struct RoadEstimate: Codable {
 protocol Timed {
     var road: RoadEstimate? { get }
     var status: String { get }
+    var arrival: Seconds { get }
     var departure: Seconds { get }
+    var scheduledArrival: Seconds { get }
     var scheduled: Seconds { get }
     var platform: String? { get }
     var estimated: Bool? { get }
@@ -174,7 +182,7 @@ extension Timed {
 
     func displayTime(_ time: Seconds, at now: Seconds) -> String {
         let extra = forecastDelay(at: now, departing: time == departure)
-        return (extra > 0 ? "≈ " : "") + clock(time + extra)
+        return ((extra > 0 || estimated == true) && !cancelled ? "≈ " : "") + clock(time + extra)
     }
 
     func projected(_ time: Seconds, at now: Seconds) -> Seconds? {
@@ -183,7 +191,11 @@ extension Timed {
     }
 
     var cancelled: Bool { status == "cancelled" || status == "skipped" }
-    var delay: Int { Int((Double(departure - scheduled) / 60).rounded()) }
+    // Compare the same two minutes shown on the board. A scheduled pause
+    // can absorb an incoming delay, even when arrival now equals departure.
+    func minutesLate(departing: Bool) -> Int {
+        departing ? departure / 60 - scheduled / 60 : arrival / 60 - scheduledArrival / 60
+    }
     var quality: String {
         if cancelled { return status == "skipped" ? "Arrêt non desservi" : "Supprimé" }
         if status == "updated" { return "En direct" }
@@ -196,6 +208,8 @@ struct Departure: Codable, Identifiable, Service, Timed {
     let ref, day, destination, status: String
     let number, platform: String?
     let index, departure, scheduled: Int
+    var arrival: Seconds { departure }
+    var scheduledArrival: Seconds { scheduled }
     let estimated: Bool?
     var road: RoadEstimate? = nil
     var id: String { "\(run.id)|\(index)" }

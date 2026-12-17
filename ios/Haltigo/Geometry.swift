@@ -354,16 +354,56 @@ struct RiderMotion {
 // Use the on-screen extent of each carriage and badge instead of offsetting
 // the coordinates of two services which happen to be at the same stop.
 struct VehicleFootprint {
-    let label: CGRect
+    private let center: CGPoint
+    private let end: CGPoint
+    private(set) var label: CGRect = .null
+    private(set) var anchorX: CGFloat = 0.5
     let body: CGRect
 
-    init(center: CGPoint, badge: CGSize, lift: Double, length: Double, width: Double, angle: Double) {
-        label = CGRect(x: center.x - badge.width / 2, y: center.y - lift * badge.height,
-                       width: badge.width, height: badge.height).insetBy(dx: -3, dy: -3)
-        let s = abs(sin(angle * radians)), c = abs(cos(angle * radians))
-        let w = length * s + width * c, h = length * c + width * s
+    init(center: CGPoint, badge: CGSize, lift: Double, length: Double, width: Double, angle: Double,
+         tilt: Double = 0, viewport: CGRect = .null, tools: CGRect = .null) {
+        self.center = center
+        let s = sin(angle * radians), c = cos(angle * radians)
+        end = CGPoint(x: length * s / 2, y: -length * c * cos(tilt) / 2)
+        let w = abs(end.x) * 2 + width * abs(c), h = abs(end.y) * 2 + width * abs(s)
         body = length > 0 ? CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h) : .null
+        placeLabel(badge, lift: lift, viewport: viewport, tools: tools)
     }
+
+    /// The badge may slide within its width. Its vehicle and tap target
+    /// stay on the projected coordinate, even under a horizontal toolbar.
+    mutating func placeLabel(_ badge: CGSize, lift: Double, viewport: CGRect, tools: CGRect) {
+        let y = center.y - lift * badge.height
+        var left = viewport.minX + 4, right = viewport.maxX - 4
+        if !tools.isNull, y < tools.maxY, y + badge.height > tools.minY {
+            if tools.midX >= viewport.midX { right = min(right, tools.minX) }
+            else { left = max(left, tools.maxX) }
+        }
+        let natural = center.x - badge.width / 2
+        anchorX = 0.5
+        if badge.width > 0, right - left >= badge.width, viewport.contains(center) {
+            let start = min(right - badge.width, max(left, natural))
+            anchorX = max(0, min(1, (center.x - start) / badge.width))
+        }
+        label = CGRect(x: center.x - anchorX * badge.width, y: y, width: badge.width,
+                       height: badge.height).insetBy(dx: -3, dy: -3)
+    }
+
+    func labelFits(in viewport: CGRect, tools: CGRect, attribution: CGRect) -> Bool {
+        let visible = label.insetBy(dx: 3, dy: 3)
+        return viewport.contains(visible) && !visible.intersects(tools) && !visible.intersects(attribution)
+    }
+
+    /// Distance to the projected centre line, including both ends of a train.
+    /// A large rectangle around a diagonal train would absorb taps on nearby streets.
+    func distanceToBody(from point: CGPoint) -> CGFloat {
+        guard !body.isNull else { return .infinity }
+        let x = point.x - center.x, y = point.y - center.y
+        let span = end.x * end.x + end.y * end.y
+        let t = span > 0 ? min(1, max(-1, (x * end.x + y * end.y) / span)) : 0
+        return hypot(x - t * end.x, y - t * end.y)
+    }
+
     func overlaps(_ other: VehicleFootprint) -> Bool {
         label.intersects(other.label) || body.intersects(other.body) ||
             label.intersects(other.body) || body.intersects(other.label)

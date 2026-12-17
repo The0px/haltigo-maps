@@ -16,6 +16,22 @@ class NativeMapTest {
     private val train = PublicService(key, line, "Charleroi-Central", "4181")
 
     @Test
+    fun longJourneysUseHoursAndRoundOnlyOnce() {
+        assertEquals("1 min", journeyDuration(45))
+        assertEquals("59 min", journeyDuration(3540))
+        assertEquals("1 h 00", journeyDuration(3541))
+        assertEquals("2 h 05", journeyDuration(7500))
+    }
+
+    @Test
+    fun theDisplayedDelayFollowsArrivalOrDepartureDuringAPause() {
+        val pause = ServiceTime(1560, 1560, 1440, 1560, "", "updated", false, true, true)
+        assertEquals(2L, pause.minutesLate(departing = false))
+        assertEquals(0L, pause.minutesLate(departing = true))
+        assertEquals(1L, pause.copy(arrival = 1500, plannedArrival = 1499).minutesLate(false))
+    }
+
+    @Test
     fun liveRowsUseFreshTrafficAndNeverPromiseAPastTime() {
         val scheduled = ServiceTime(1440, 1500, 1440, 1500, "", "planned", false, true, true)
         val delayed = scheduled.copy(road = RoadEstimate(1500, 120, true))
@@ -546,14 +562,45 @@ class NativeMapTest {
         val right = badge(235f)
         val left = badge(160f)
         assertFalse(right.overlaps(left))
-        right.placeLabel(94f, 320, 330)
+        right.placeLabel(94f, 320, androidx.compose.ui.geometry.Rect(250f, 118f, 315f, 312f))
         assertEquals(235f, right.x, 0f)
         assertTrue(right.anchorX > 0.5f)
         assertTrue(right.overlaps(left))
         val edge = badge(8f)
-        edge.placeLabel(80f, 320, 770)
+        edge.placeLabel(80f, 320, null)
         assertTrue(edge.anchorX < 0.5f)
         assertEquals(8f, edge.x, 0f)
+    }
+
+    @Test
+    fun badgesUseTheActualControlsOnCoverAndLandscapeDisplays() {
+        val pin = VehicleFootprint(72f, 120f, 0.0, 0.0, 0.0, 1f, 44f, 0.5f)
+        pin.placeLabel(44f, 320, androidx.compose.ui.geometry.Rect(4f, 12f, 68f, 116f))
+        assertTrue(pin.anchorX < 0.5f)
+        pin.placeLabel(44f, 320, androidx.compose.ui.geometry.Rect(4f, 12f, 68f, 90f))
+        assertEquals(0.5f, pin.anchorX, 0.001f)
+        val largeRow = androidx.compose.ui.geometry.Rect(100f, 105f, 316f, 157f)
+        val covered = VehicleFootprint(225f, 110f, 0.0, 0.0, 0.0, 1f, 44f, 0.5f)
+        covered.placeLabel(44f, 320, largeRow)
+        assertTrue(covered.anchorX in 0f..1f)
+        assertEquals(225f, covered.x, 0f)
+        assertFalse(covered.labelFits(320, 30, 200, largeRow))
+        assertTrue(covered.labelFits(320, 30, 200, null))
+        assertFalse(covered.labelFits(320, 97, 200, null))
+        assertFalse(covered.labelFits(320, 30, 123, null))
+        assertFalse(pin.labelFits(320, 30, 160, null))
+        assertTrue(pin.labelFits(320, 30, 200, null))
+    }
+
+    @Test
+    fun tappingAnEndCarriagePicksTheTrainButAnAdjacentStreetDoesNot() {
+        val area = VehicleFootprint(320f, 448f, 440.0, 45.0, 0.0, 2f, 112f, 1.4f)
+        assertTrue(area.distanceToBody(468, 300) < 0.1)
+        assertTrue(area.distanceToBody(172, 596) < 0.1)
+        assertTrue(area.distanceToBody(468, 596) > 27)
+        assertTrue(area.distanceToBody(536, 232) > 27)
+        val pin = VehicleFootprint(40f, 50f, 0.0, 0.0, 0.0, 2f, 88f, 0.5f)
+        assertEquals(5.0, pin.distanceToBody(46, 58), 0.01)
     }
 
     @Test

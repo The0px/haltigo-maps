@@ -27,7 +27,7 @@ function nativeVehicle(v: MovingService) {
 export function nativeArea(result: AreaResult) {
   return {
     ...result,
-    stops: result.stops.map((stop) => ({ ...stop, short: pinName(stop) })),
+    stops: result.stops.map((stop) => (stop.short ? stop : { ...stop, short: pinName(stop) })),
     vehicles: result.vehicles.map(nativeVehicle),
   }
 }

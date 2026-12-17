@@ -17,7 +17,7 @@ private struct PreferenceGroup<Content: View>: View {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 0) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.82), in: .rect(cornerRadius: 22))
+                .background(Color.panelTile, in: .rect(cornerRadius: 22))
                 .overlay { RoundedRectangle(cornerRadius: 22).stroke(.primary.opacity(0.06)).allowsHitTesting(false) }
         }
         .padding(.top, 4)
@@ -73,7 +73,8 @@ struct SettingsPanel: View {
         let alerts = Binding(get: { store.preferences.alerts }, set: { value in
             if value { store.enableAlerts() } else { store.preferences.alerts = false }
         })
-        Text(lang.text("Haltigo Maps · Bêta")).font(.subheadline.bold()).foregroundStyle(.secondary)
+        AppearancePicker()
+        Label(lang.text("Langue"), systemImage: "globe").font(.headline).accessibilityAddTraits(.isHeader)
         Picker(lang.text("Langue"), selection: Binding(get: { store.language }, set: { store.selectLanguage($0) })) {
             ForEach(Language.allCases) { choice in Text(choice.name).tag(choice) }
         }.modifier(PreferencePicker(expanded: type.isAccessibilitySize))
@@ -103,7 +104,7 @@ struct SettingsPanel: View {
             if store.notificationError {
                 Button(lang.text("Ouvrir les réglages"), systemImage: "gearshape") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }.buttonStyle(.glass).controlSize(.large).padding(.bottom, 8)
+                }.panelButton().padding(.bottom, 8)
             }
             Divider()
             PreferenceToggle(title: lang.text("Guidage vocal"), icon: "waveform",
@@ -114,7 +115,7 @@ struct SettingsPanel: View {
             Button(lang.text("Tester la voix"), systemImage: "speaker.wave.2.fill") {
                 store.guide.speak(lang.text("Prochain arrêt") + ". " + store.city.name(lang), lang)
             }
-            .font(.subheadline.weight(.semibold)).buttonStyle(.glass).controlSize(.large)
+            .font(.subheadline.weight(.semibold)).panelButton()
             .padding(.horizontal, 12).padding(.bottom, 10)
         }
         PreferenceGroup(title: lang.text("Vitesse de marche")) {
@@ -132,13 +133,14 @@ struct SettingsPanel: View {
         if !Handbook.current.steps.isEmpty {
             PreferenceGroup(title: lang.text("Aide et nouveautés")) {
                 Row(icon: "book.fill", title: lang.text("Revoir le tutoriel")) { replaying = true }
-                    .sheet(isPresented: $replaying) {
-                        NavigationStack { TourPages { replaying = false } }
+                    .fullScreenCover(isPresented: $replaying) {
+                        Welcome(replay: { replaying = false })
                     }
                 Divider()
                 NewsButton(compact: false).padding(.horizontal, 14).padding(.vertical, 6)
             }
         }
+        Text(lang.text("Haltigo Maps · Bêta")).font(.subheadline.bold()).foregroundStyle(.secondary)
         DisclosureGroup(lang.text("Sources")) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("SNCB/NMBS · TEC · STIB/MIVB · De Lijn")

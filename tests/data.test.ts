@@ -109,6 +109,36 @@ describe('Flux GTFS-RT', () => {
     expect(read(when + 5, 12)[0].observation).toBeDefined()
     expect(read(when + 7)[0].observation?.unchangedSince).toBe(when + 7)
   })
+  test('M2 · un écart de minutes écrit en secondes est corrigé uniquement à son quai et à sa date', () => {
+    const seq = network.patterns[ride.run.trip.pattern].sequences[stop.index]
+    const event = (seconds: number, delay: number, stopSequence = seq, startDate = trip.startDate) =>
+      decoder.updates({
+        header,
+        entity: [
+          {
+            id: 'm',
+            tripUpdate: {
+              trip: { ...trip, startDate },
+              stopTimeUpdate: [
+                {
+                  stopId: stop.platform,
+                  stopSequence,
+                  arrival: { time: stop.arrival + seconds, delay },
+                  departure: { time: String(stop.departure + seconds), delay },
+                },
+              ],
+            },
+          },
+        ],
+      })[0].stops[0]
+    expect(event(8, 480)).toMatchObject({ arrival: stop.arrival + 480, departure: stop.departure + 480 })
+    expect(event(-2, -120).departure).toBe(stop.departure - 120)
+    expect(event(480, 480).departure).toBe(stop.departure + 480)
+    expect(event(12, 480).departure).toBe(stop.departure + 12)
+    expect(event(8, 480, seq + 1).departure).toBe(stop.departure + 8)
+    expect(event(8, 480, seq, '').departure).toBe(stop.departure + 8)
+    expect(event(400, 24000).departure).toBe(stop.departure + 400)
+  })
   test('une suppression prévaut sur les mises à jour en double', () => {
     const cancelled = { trip: { ...trip, scheduleRelationship: 3 } }
     const updates = decoder.updates({

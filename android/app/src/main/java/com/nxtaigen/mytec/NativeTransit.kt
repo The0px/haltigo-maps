@@ -298,20 +298,22 @@ internal data class ServiceTime(
     val cancelled
         get() = status == "skipped" || status == "cancelled"
 
-    val quality
-        get() =
-            when {
-                status == "skipped" -> tr("Arrêt non desservi")
-                cancelled -> tr("Supprimé")
-                estimated ->
-                    tr("Heure estimée") +
-                        if (departure / 60 > scheduled / 60)
-                            " · +" + (departure / 60 - scheduled / 60) + " min"
-                        else ""
-                departure / 60 > scheduled / 60 -> "+" + (departure / 60 - scheduled / 60) + " min"
-                status == "updated" -> tr("En direct")
-                else -> tr("Prévu")
-            }
+    // Compare the same two minutes the rider sees, even when a scheduled
+    // pause absorbs the incoming delay or the two clocks happen to coincide.
+    fun minutesLate(departing: Boolean) =
+        if (departing) departure / 60 - scheduled / 60 else arrival / 60 - plannedArrival / 60
+
+    fun quality(departing: Boolean): String {
+        if (status == "skipped") return tr("Arrêt non desservi")
+        if (cancelled) return tr("Supprimé")
+        val delay = minutesLate(departing)
+        return when {
+            estimated -> tr("Heure estimée") + if (delay > 0) " · +$delay min" else ""
+            delay > 0 -> "+$delay min"
+            status == "updated" -> tr("En direct")
+            else -> tr("Prévu")
+        }
+    }
 }
 
 internal data class Call(val stop: Place, val time: ServiceTime) {
@@ -396,6 +398,12 @@ internal data class Leg(
     )
 }
 
+internal fun journeyDuration(seconds: Long): String {
+    val total = ((seconds + 59) / 60).coerceAtLeast(1)
+    if (total < 60) return minutes(seconds)
+    return tr("{0} h {1}", total / 60, (total % 60).toString().padStart(2, '0'))
+}
+
 internal data class Journey(
     val departure: Long,
     val arrival: Long,
@@ -450,6 +458,7 @@ internal data class StopSign(
     val at: Long,
     val displayedAt: Long?,
     val approximate: Boolean,
+    val departing: Boolean,
 )
 
 internal data class MapRun(
@@ -491,6 +500,7 @@ internal data class MapRun(
             if (departure) call.time.departure else call.time.arrival,
             call.time.passage(time, departure),
             call.time.estimated || call.time.forecastDelay(time, departure) > 0,
+            departure,
         )
     }
 

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
@@ -14,8 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,9 +62,10 @@ internal fun HelpOverlay(model: NativeDashboard) {
         properties =
             DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        PassengerBars()
         Surface(Modifier.fillMaxSize()) {
             if (page == HelpPage.TOUR) GuideTour(model.guide, close, close, true)
-            else NewsPage(model, close)
+            else ReadingPane { _, _ -> NewsPage(model, close) }
         }
     }
 }
@@ -87,7 +88,7 @@ internal fun NewsRow(model: NativeDashboard, dismissible: Boolean = false) {
 @Composable
 private fun NewsPage(model: NativeDashboard, close: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp),
+        Modifier.fillMaxSize().padding(horizontal = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
@@ -146,8 +147,101 @@ private fun NewsPage(model: NativeDashboard, close: () -> Unit) {
     }
 }
 
-// The examples use the actual icons, actions and colours of the map.
-// They never start a route, request access or change real favourites.
+@Composable
+internal fun GuideProgress(
+    index: Int,
+    count: Int,
+    back: (() -> Unit)?,
+    close: (() -> Unit)? = null,
+    replay: Boolean = false,
+    compactExample: Boolean = false,
+) {
+    val progress by
+        androidx.compose.animation.core.animateFloatAsState(
+            targetValue = (index + 1f) / count,
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+            label = "Progression",
+        )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val labelSpace = maxWidth.value / LocalDensity.current.fontScale
+        val tight = labelSpace < 317
+        val label = tr("Étape {0} sur {1}", index + 1, count)
+        Column {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (back != null)
+                    IconButton(onClick = back) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour"))
+                    }
+                else
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Symbol(
+                            R.drawable.ht_languages,
+                            size = 23,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                Text(
+                    when {
+                        compactExample && labelSpace > 276 ->
+                            "${index+1}/$count · " + tr("Exemple à Charleroi")
+                        tight -> "${index+1} / $count"
+                        else -> label
+                    },
+                    modifier =
+                        Modifier.weight(1f).clearAndSetSemantics { contentDescription = label },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (close != null) {
+                    val skip = tr(if (replay) "Fermer" else "Passer le tutoriel")
+                    if (tight || replay || compactExample)
+                        IconButton(onClick = close) { Icon(Icons.Default.Close, skip) }
+                    else
+                        TextButton(onClick = close, contentPadding = PaddingValues(4.dp)) {
+                            Text(skip)
+                        }
+                }
+            }
+            // Keep the entire track in the same place when the back/skip
+            // actions change, including in long translations.
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LessonPane(
+    page: Int,
+    divided: Boolean,
+    modifier: Modifier,
+    compact: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier) {
+        // Align both headings to a common lesson area. A result can appear
+        // below a control without moving the control under the rider's finger.
+        val inset = if (compact) 6.dp else 14.dp
+        val available = maxHeight - 304.dp * LocalDensity.current.fontScale
+        val top = if (divided) (available / 2).coerceAtLeast(inset) else inset
+        Column(
+            Modifier.fillMaxSize()
+                .verticalScroll(key(page) { rememberScrollState() })
+                .padding(top = top, bottom = inset),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 15.dp),
+            content = content,
+        )
+    }
+}
+
 @Composable
 internal fun GuideTour(
     guide: RiderGuide,
@@ -159,70 +253,71 @@ internal fun GuideTour(
     val last = page == guide.steps.lastIndex
     val previous: () -> Unit = { if (page > 0) page-- else back() }
     BackHandler(onBack = previous)
-    val color = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.widthIn(max = 540.dp)
-                .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = previous) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour"))
-                }
-                Row(
-                    Modifier.weight(1f)
-                        .padding(horizontal = 6.dp)
-                        .progressSemantics((page + 1f) / guide.steps.size),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    for (n in guide.steps.indices) Box(
-                        Modifier.weight(if (page == n) 2f else 1f)
-                            .height(7.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (n <= page) color.primary else color.surfaceContainerHigh,
-                            ),
-                    )
-                }
-                TextButton(onClick = finish) {
-                    Text(if (replay) tr("Fermer") else tr("Passer le tutoriel"))
-                }
+    // Keep an exercise's state when its card moves across a hinge. No exercise
+    // writes to the dashboard, asks for permissions or starts a real journey.
+    val example = remember {
+        movableContentOf { kind: String, compact: Boolean -> PracticeCard(kind, compact) }
+    }
+    ReadingPane(
+        example = {
+            LessonPane(
+                page,
+                divided = true,
+                modifier =
+                    Modifier.widthIn(max = 540.dp).fillMaxHeight().padding(horizontal = 16.dp),
+            ) {
+                example(guide.steps[page].kind, false)
             }
-            AnimatedContent(
-                targetState = page,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                label = "Tutoriel",
-            ) { n ->
-                val step = guide.steps[n]
-                Column(
-                    Modifier.fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
-                ) {
-                    PracticeCard(step.kind)
-                    Text(
-                        tr(step.title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier =
-                            Modifier.semantics {
-                                heading()
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                    )
-                    Text(
-                        tr(step.body),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = color.onSurfaceVariant,
-                    )
-                }
+        },
+    ) { divided, compact ->
+        val brief = compact && !divided
+        Column(
+            Modifier.widthIn(max = 520.dp)
+                .fillMaxSize()
+                .padding(
+                    horizontal = if (compact) 12.dp else 18.dp,
+                    vertical = if (compact) 3.dp else 6.dp,
+                ),
+        ) {
+            GuideProgress(page, guide.steps.size, previous, finish, replay, brief)
+            val step = guide.steps[page]
+            LessonPane(page, divided, Modifier.fillMaxWidth().weight(1f), compact) {
+                Text(
+                    tr(step.title),
+                    style =
+                        if (compact) MaterialTheme.typography.titleMedium
+                        else MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier =
+                        Modifier.semantics {
+                            heading()
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                )
+                if (brief) example(step.kind, true)
+                Text(
+                    tr(
+                        if (brief)
+                            when (step.kind) {
+                                "stop" -> "L’étoile garde cet arrêt dans tes favoris."
+                                "arrive" -> "Essaie « Arriver avant ». La marche est comprise."
+                                "line" -> "Touche M2 pour voir cette ligne seule."
+                                "ride" -> "Monte et suis les arrêts."
+                                else -> step.body
+                            }
+                        else step.body,
+                    ),
+                    style =
+                        if (compact) MaterialTheme.typography.bodyMedium
+                        else MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!divided && !brief) example(step.kind, false)
             }
             Primary(
                 if (!last) tr("Suivant") else if (replay) tr("Compris") else tr("Ouvrir la carte"),
-                modifier = Modifier.padding(vertical = 8.dp),
-                icon = if (last) R.drawable.ht_map else null,
+                modifier = Modifier.padding(vertical = if (compact) 2.dp else 6.dp),
+                icon = if (last) R.drawable.ht_map else R.drawable.ht_chevron_right,
             ) {
                 if (last) finish() else page++
             }
@@ -231,99 +326,185 @@ internal fun GuideTour(
 }
 
 @Composable
-private fun PracticeCard(kind: String) {
-    val stop = kind == "stop"
-    val arrive = kind == "arrive"
-    val filter = kind == "line"
-    val backdrop =
-        when (kind) {
-            "stop" -> Color(0xFF14366B)
-            "arrive" -> Color(0xFF006658)
-            "line" -> Color(0xFF44388A)
-            else -> Ink
-        }
+private fun PracticeCard(kind: String, compact: Boolean) {
+    val palette = MaterialTheme.colorScheme
     Surface(
-        Modifier.fillMaxWidth(),
-        shape =
-            RoundedCornerShape(
-                topStart = 38.dp,
-                topEnd = 38.dp,
-                bottomEnd = 38.dp,
-                bottomStart = 12.dp,
-            ),
-        color = backdrop,
-        contentColor = Color.White,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = palette.primaryContainer,
+        contentColor = palette.onPrimaryContainer,
     ) {
         Column(
-            Modifier.padding(20.dp).heightIn(min = 160.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
+            Modifier.padding(if (compact) 4.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Surface(color = Sun, contentColor = Ink, shape = RoundedCornerShape(17.dp)) {
-                    Symbol(
-                        when (kind) {
-                            "stop" -> R.drawable.ht_map_pin
-                            "arrive" -> R.drawable.ht_route
-                            "line" -> R.drawable.ht_sliders_horizontal
-                            else -> R.drawable.ht_navigation
-                        },
-                        size = 28,
-                        modifier = Modifier.padding(11.dp),
-                    )
-                }
-                Text(
-                    when (kind) {
-                        "stop" -> tr("Arrêts à proximité")
-                        "arrive" -> tr("Où vas-tu ?")
-                        "line" -> tr("Transports")
-                        else -> tr("Je suis à bord")
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Surface(color = Color.White, contentColor = Ink, shape = RoundedCornerShape(22.dp)) {
+            if (!compact)
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    Modifier.padding(start = 5.dp, top = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (arrive) Symbol(R.drawable.ht_clock_3)
-                    else if (filter || !stop) ServiceBadge(if (filter) "M2" else "≈ M2", "#007B56")
-                    else Symbol(R.drawable.ht_train_front_tunnel)
+                    Symbol(R.drawable.ht_map_pin, size = 17)
                     Text(
-                        when (kind) {
-                            "stop" -> "Sambre"
-                            "arrive" -> tr("Arriver avant") + " · 08:30"
-                            "line" -> "TEC"
-                            else -> tr("Position estimée")
-                        },
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
+                        tr("Exemple à Charleroi"),
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                     )
-                    if (stop) {
-                        var saved by rememberSaveable { mutableStateOf(false) }
-                        IconToggleButton(checked = saved, onCheckedChange = { saved = it }) {
-                            if (saved)
-                                Icon(
-                                    Icons.Default.Star,
-                                    tr("Retirer des favoris"),
-                                    tint = Color(0xFF916500),
-                                )
-                            else
-                                Symbol(
-                                    R.drawable.ht_star,
-                                    label = tr("Ajouter aux favoris"),
-                                    tint = Ink,
-                                )
-                        }
-                    } else if (filter) Icon(Icons.Default.CheckCircle, null, tint = Ocean)
+                }
+            Surface(color = palette.surface, shape = RoundedCornerShape(20.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(if (compact) 4.dp else 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
+                ) {
+                    when (kind) {
+                        "stop" -> PracticeStop(compact)
+                        "arrive" -> PracticeTime(compact)
+                        "line" -> PracticeLine(compact)
+                        else -> PracticeRide(compact)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PracticeDeparture(name: String = "M2") {
+    val color = metroTone(name) ?: Ocean
+    val destination =
+        when (name) {
+            "M3" -> "Gosselies"
+            "M4" -> "Soleilmont"
+            else -> "Anderlues"
+        }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ServiceBadge(name, "#%06X".format(color.toArgb() and 0xffffff), "metro")
+        Text(destination, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        Text("08:02", fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun PracticeStop(compact: Boolean) {
+    var saved by rememberSaveable { mutableStateOf(false) }
+    var departures by rememberSaveable { mutableStateOf(false) }
+    if (!compact)
+        Text(
+            tr("Arrêts à proximité"),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+    ListRow(
+        "Waterloo",
+        "TEC · " + tr("Métro"),
+        iconFor("metro"),
+        onClick = { departures = !departures },
+    ) {
+        FavoriteStar(saved) { saved = !saved }
+    }
+    if (saved)
+        Text(
+            tr("Ajouté aux favoris"),
+            color = MaterialTheme.colorScheme.tertiary,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    if (departures) {
+        HorizontalDivider()
+        Text(tr("Prochains départs"), style = MaterialTheme.typography.titleSmall)
+        PracticeDeparture()
+    }
+}
+
+@Composable
+private fun PracticeTime(compact: Boolean) {
+    var reversed by rememberSaveable { mutableStateOf(false) }
+    var arrive by rememberSaveable { mutableStateOf(false) }
+    var minute by rememberSaveable { mutableIntStateOf(15) }
+    val time = "08:" + minute.toString().padStart(2, '0')
+    if (!compact)
+        JourneyFields(
+            if (reversed) "Fontaine" else "Waterloo",
+            if (reversed) "Waterloo" else "Fontaine",
+            null,
+            null,
+            { reversed = !reversed },
+        )
+    ScheduleChoices(arrive, sample = time) { arrive = it }
+    if (arrive) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                tr("Arrivée à {0}", time),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            FilledTonalIconButton(onClick = { minute -= 5 }, enabled = minute > 0) { Text("−5") }
+            FilledTonalIconButton(onClick = { minute += 5 }, enabled = minute < 55) { Text("+5") }
+        }
+    }
+}
+
+@Composable
+private fun PracticeLine(compact: Boolean) {
+    var line by rememberSaveable { mutableStateOf("") }
+    if (!compact)
+        Text(
+            "TEC · " + tr("Métro"),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+    MetroChoices(line) { line = it }
+    if (line.isNotEmpty()) {
+        Text(
+            tr("Ligne {0} sélectionnée", line),
+            color = MaterialTheme.colorScheme.tertiary,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        PracticeDeparture(line)
+    }
+}
+
+@Composable
+private fun PracticeRide(compact: Boolean) {
+    var riding by rememberSaveable { mutableStateOf(false) }
+    if (!compact) PracticeDeparture()
+
+    Surface(
+        Modifier.fillMaxWidth(),
+        color = Ink,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = if (compact) 4.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 5.dp),
+        ) {
+            Text(
+                tr(if (riding) "Prochain arrêt" else "Départ"),
+                style = MaterialTheme.typography.labelMedium,
+            )
+            Row {
+                Text(
+                    if (riding) "Palais" else "Waterloo",
+                    Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(if (riding) "≈ 08:04" else "08:02", color = Sun, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    Primary(
+        tr(if (riding) "Recommencer" else "Je suis à bord"),
+        icon = R.drawable.ht_train_front_tunnel,
+    ) {
+        riding = !riding
     }
 }

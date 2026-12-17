@@ -12,9 +12,12 @@ import android.hardware.SensorManager
 import android.os.SystemClock
 import android.view.Surface
 import android.widget.FrameLayout
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.toColorInt
@@ -34,39 +37,61 @@ private fun tint(color: String) = runCatching {
     .getOrDefault(0xff1962c8.toInt())
 
 @Composable
-internal fun TransportMap(model: NativeDashboard, top: Int, bottom: Int, modifier: Modifier) {
-    val night = isSystemInDarkTheme()
-    AndroidView(
-        factory = { NativeMapView(model) },
-        modifier = modifier,
-        onRelease = NativeMapView::close,
-        update = { it.render(top, bottom, night) },
-    )
+internal fun TransportMap(
+    model: NativeDashboard,
+    top: Int,
+    bottom: Int,
+    modifier: Modifier,
+    tools: () -> Rect?,
+) {
+    val night = usesNightPalette()
+    val camera = remember(model) { MapCamera() }
+    // The Maps renderer retains the density used to convert padding to
+    // pixels. Rebuild only this view if the inner and outer screens differ.
+    // Zoom, theme, sheet changes and ordinary folds reuse the same renderer.
+    key(LocalDensity.current.density) {
+        AndroidView(
+            factory = { NativeMapView(model, camera) },
+            modifier = modifier,
+            onRelease = NativeMapView::close,
+            update = { it.render(top, bottom, night, tools()) },
+        )
+    }
+}
+
+private const val BROWSING_ZOOM = 8.7f
+
+private class MapCamera {
+    var position: CameraPosition? = null
+    var request: ViewTarget? = null
 }
 
 // Created by the Compose factory with its owner. No XML inflation.
 @SuppressLint("ViewConstructor")
-private class NativeMapView(private val model: NativeDashboard) :
+private class NativeMapView(private val model: NativeDashboard, private val saved: MapCamera) :
     FrameLayout(model.activity),
     DefaultLifecycleObserver,
     GoogleMap.OnCameraMoveStartedListener,
     SensorEventListener {
     private val dp = context.resources.displayMetrics.density
+    private var restored = saved.position?.takeIf { saved.request === model.target }
+    private var zoomFloor = min(BROWSING_ZOOM, restored?.zoom ?: BROWSING_ZOOM)
     private val tiles =
         MapView(
             context,
             GoogleMapOptions()
                 .camera(
-                    CameraPosition.Builder()
-                        .target(model.target.point.location())
-                        .zoom(model.target.zoom)
-                        .tilt(if (model.tilt) 46f else 0f)
-                        .build(),
+                    restored
+                        ?: CameraPosition.Builder()
+                            .target(model.target.point.location())
+                            .zoom(model.target.zoom)
+                            .tilt(if (model.tilt) 46f else 0f)
+                            .build(),
                 )
                 .compassEnabled(false)
                 .mapToolbarEnabled(false)
                 .zoomControlsEnabled(false)
-                .minZoomPreference(8.7f)
+                .minZoomPreference(zoomFloor)
                 .maxZoomPreference(21f),
         )
     private val cars = VehicleLayer(context)
@@ -79,7 +104,8 @@ private class NativeMapView(private val model: NativeDashboard) :
     private var animationSequence = 0
     private var touching = false
     private var animating = false
-    private var request: ViewTarget? = null
+    private var request: ViewTarget? = restored?.let { model.target }
+    private var automaticOverview = false
     private var pendingBounds: ViewTarget? = null
     private var startGesture: CameraPosition? = null
     private var top = 0
@@ -117,7 +143,12 @@ private class NativeMapView(private val model: NativeDashboard) :
     private val lines = mutableListOf<Polyline>()
     private val footPins = mutableListOf<Marker>()
 
-    private data class Pin(val marker: Marker, val stop: Place, val named: Boolean)
+    private data class Pin(
+        val marker: Marker,
+        val stop: Place,
+        val named: Boolean,
+        var anchor: Float,
+    )
 
     private class Badge(
         val marker: Marker,
@@ -148,17 +179,19 @@ private class NativeMapView(private val model: NativeDashboard) :
     private var shownLocation: Point? = null
     private var lineKey: List<Any?>? = null
     private var stopKey: List<Any?>? = null
+    private var toolFrame: Rect? = null
+    private var localTools: Rect? = null
+    private val mapOrigin = IntArray(2)
     private var fleet: List<MapVehicle> = emptyList()
     private val hits = ArrayList<Hit>(24)
     private val placed = ArrayList<Group>(60)
     private val keep = HashSet<RunKey>(60)
 
-    private data class Hit(val at: GroundLens.Screen, val services: List<PublicService>)
+    private data class Hit(val area: VehicleFootprint, val services: List<PublicService>)
 
     private class Group(
         val item: MapVehicle,
         val pose: MapPose,
-        val at: GroundLens.Screen,
         val footprint: VehicleFootprint,
         val lift: Float,
         val body: DrawCar?,
@@ -206,7 +239,21 @@ private class NativeMapView(private val model: NativeDashboard) :
                 }
             }
             g.setOnCameraIdleListener {
+                if (destroyed) return@setOnCameraIdleListener
                 val current = g.cameraPosition
+                // Keep only the extra range needed by the last overview.
+                // Raising the floor to the current zoom never moves the map.
+                val floor = min(current.zoom, BROWSING_ZOOM)
+                if (floor > zoomFloor + 0.001f) {
+                    zoomFloor = floor
+                    g.setMinZoomPreference(floor)
+                }
+                // A manual pan survives the screen change. An untouched
+                // itinerary is instead fitted to its new viewport.
+                if (request === model.target) {
+                    saved.request = request.takeUnless { automaticOverview }
+                    saved.position = current
+                }
                 val initial = startGesture
                 startGesture = null
                 if (initial != null) {
@@ -252,8 +299,8 @@ private class NativeMapView(private val model: NativeDashboard) :
             }
             g.setOnMapClickListener { geo ->
                 val p = g.projection.toScreenLocation(geo)
-                val nearest = hits.minByOrNull { (a, _) -> hypot(a.x - p.x, a.y - p.y) }
-                if (nearest != null && hypot(nearest.at.x - p.x, nearest.at.y - p.y) <= 27 * dp)
+                val nearest = hits.minByOrNull { it.area.distanceToBody(p.x, p.y) }
+                if (nearest != null && nearest.area.distanceToBody(p.x, p.y) <= 27)
                     model.chooseVehicle(nearest.services)
                 else model.sheet = Sheet.COMPACT
             }
@@ -331,6 +378,7 @@ private class NativeMapView(private val model: NativeDashboard) :
     override fun onCameraMoveStarted(reason: Int) {
         if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
             pendingBounds = null
+            automaticOverview = false
             rotation.reset()
             pan.reset()
             animationSequence++
@@ -404,22 +452,50 @@ private class NativeMapView(private val model: NativeDashboard) :
         if (surface.isTrafficEnabled != show) surface.isTrafficEnabled = show
     }
 
+    private fun bottomInset(): Int {
+        // The small outer display can have less than 130dp of map visible.
+        // Leave its attribution above the panel even on those screens.
+        val minimum = if (height < 410 * dp) 48 else 130
+        return min(bottom, (height - top - (dp * minimum).toInt()).coerceAtLeast(0))
+    }
+
     private fun padding() {
-        val inset = min(bottom, (height - top - (dp * 130).toInt()).coerceAtLeast(0))
-        map?.setPadding(0, top, 0, inset)
+        map?.setPadding(0, top, 0, bottomInset())
         ground = null
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
         super.onSizeChanged(w, h, oldW, oldH)
-        if (h > 0)
+        if (w > 0 && h > 0)
             post {
+                if (destroyed || width != w || height != h) return@post
                 padding()
-                if (!destroyed) render(top, bottom)
+                // Refit an untouched overview when a fold changes the map's
+                // physical size. A sheet drag, a manual pan or a follow never
+                // replays the original camera request.
+                if (
+                    oldW > 0 &&
+                        oldH > 0 &&
+                        automaticOverview &&
+                        pendingBounds == null &&
+                        !touching &&
+                        model.follow == Follow.NONE &&
+                        model.page in setOf(Page.ROUTE, Page.LINE, Page.VEHICLE, Page.WALK)
+                ) {
+                    request = null
+                }
+                render(top, bottom)
             }
     }
 
-    fun render(above: Int, below: Int, night: Boolean = systemNight) {
+    fun render(above: Int, below: Int, night: Boolean = systemNight, tools: Rect? = toolFrame) {
+        toolFrame = tools
+        // A book layout can start the map halfway across the window. Convert
+        // the measured controls once, outside the vehicle animation loop.
+        localTools = tools?.let {
+            getLocationInWindow(mapOrigin)
+            it.inflate(5 * dp).translate(-mapOrigin[0].toFloat(), -mapOrigin[1].toFloat())
+        }
         systemNight = night
         val destination = model.target
         val buildings = model.buildings
@@ -473,23 +549,41 @@ private class NativeMapView(private val model: NativeDashboard) :
         if (appliedStyle !== palette) {
             if (!g.setMapStyle(palette)) g.setMapStyle(streetStyle)
             appliedStyle = palette
+            stops.values.forEach { it.marker.remove() }
+            stops.clear()
+            stopKey = null
         }
         if (lastBuildings != (buildings && !underground)) {
             g.isBuildingsEnabled = buildings && !underground
             lastBuildings = g.isBuildingsEnabled
         }
-        val pad = min(bottom, (height - top - (dp * 130).toInt()).coerceAtLeast(0))
+        val pad = bottomInset()
         if (insetTop != top || insetBottom != pad) {
             // Remember insets separately from actual view padding. Tiles fill the window.
             insetTop = top
             insetBottom = pad
             padding()
         }
+        // The constructor centres on the full view. Once the new density
+        // and insets have been applied, centre on the visible map exactly once.
+        restored?.let { previous ->
+            restored = null
+            if (request === destination && !touching) {
+                pendingBounds = destination
+                postOnAnimation {
+                    if (destroyed || pendingBounds !== destination || request !== model.target)
+                        return@postOnAnimation
+                    pendingBounds = null
+                    g.moveCamera(CameraUpdateFactory.newCameraPosition(previous))
+                }
+            }
+        }
         if (request !== destination) {
             request = destination
             pendingBounds = null
             val points = destination.bounds
-            if (points.size > 1 && points.any { it != points.first() }) {
+            automaticOverview = points.size > 1 && points.any { it != points.first() }
+            if (automaticOverview) {
                 // A new sheet and its bounds can arrive in the same frame.
                 // Let Maps apply its new padding before computing the fit.
                 pendingBounds = destination
@@ -500,7 +594,11 @@ private class NativeMapView(private val model: NativeDashboard) :
                     val builder = LatLngBounds.builder()
                     points.forEach { builder.include(it.location()) }
                     val space = minOf(width, height - insetTop - insetBottom)
+                    if (space <= 1) return@postOnAnimation
                     val edge = min((dp * 44).roundToInt(), (space / 4).coerceAtLeast(0))
+                    // Fit long train journeys even on a narrow cover display.
+                    zoomFloor = 5f
+                    g.setMinZoomPreference(zoomFloor)
                     animate(CameraUpdateFactory.newLatLngBounds(builder.build(), edge))
                 }
             } else {
@@ -576,27 +674,35 @@ private class NativeMapView(private val model: NativeDashboard) :
                 size > 200
         }
 
+    private fun shortLabel(name: String): String =
+        if (name.length <= 25) name else name.take(24) + "…"
+
     private fun labelWidth(text: String): Int =
         labelSizes.getOrPut(text) {
             max(
                 (28 * dp).roundToInt(),
-                (labelPaint.measureText(text.take(25)) + 18 * dp).roundToInt(),
+                (labelPaint.measureText(shortLabel(text)) + 18 * dp).roundToInt(),
             )
         }
 
-    private fun bitmap(name: String, background: Int, dot: Int = 0): BitmapDescriptor {
-        val key = "$name|$background|$dot"
+    private fun bitmap(
+        name: String,
+        background: Int,
+        dot: Int = 0,
+        rim: Int = Color.WHITE,
+    ): BitmapDescriptor {
+        val key = "$name|$background|$dot|$rim"
         return styles.getOrPut(key) {
             val paint = labelPaint
-            val label = name.take(25)
+            val label = shortLabel(name)
             val h = ((if (dot > 0) dot.toFloat() else 28f) * dp).roundToInt().coerceAtLeast(1)
             val w = if (dot > 0) h else labelWidth(label)
             val image = createBitmap(w, h)
             val canvas = Canvas(image)
-            paint.color = Color.WHITE
+            paint.color = rim
             canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), h / 2f, h / 2f, paint)
-            if (background != Color.WHITE) {
-                val pad = 2 * dp
+            if (background != rim) {
+                val pad = (if (rim == Color.WHITE) 2f else 1f) * dp
                 paint.color = background
                 canvas.drawRoundRect(pad, pad, w - pad, h - pad, h / 2f, h / 2f, paint)
             }
@@ -773,8 +879,14 @@ private class NativeMapView(private val model: NativeDashboard) :
         val calls = model.run?.takeIf { focused }
         val key =
             listOf(
+                localTools,
+                width,
+                height,
+                insetTop,
+                insetBottom,
                 if (calls == null) model.area.stops else null,
                 calls?.path,
+                model.route.takeIf { model.page == Page.ROUTE },
                 model.page,
                 model.selectedStop,
                 model.branch,
@@ -783,7 +895,9 @@ private class NativeMapView(private val model: NativeDashboard) :
         if (!force && stopKey == key) return
         stopKey = key
         val camera = g.cameraPosition
-        if (onFoot || model.page == Page.WALK || camera.zoom < 12f) {
+        val journey = model.page == Page.ROUTE
+        val showEnds = journey || focused || model.page == Page.LINE
+        if (onFoot || model.page == Page.WALK || (camera.zoom < 12f && !showEnds)) {
             stops.values.forEach { it.marker.remove() }
             stops.clear()
             return
@@ -794,6 +908,11 @@ private class NativeMapView(private val model: NativeDashboard) :
         val used = ArrayList<android.graphics.RectF>()
         val safeBottom = (height - insetBottom).toFloat()
         used.add(android.graphics.RectF(0f, safeBottom - 39 * dp, 128 * dp, safeBottom))
+        localTools?.let { bounds ->
+            used.add(android.graphics.RectF(bounds.left, bounds.top, bounds.right, bounds.bottom))
+        }
+        val maxLabels =
+            (width / dp * ((safeBottom - top) / dp) / 17000f).roundToInt().coerceIn(3, 10)
         shownLocation?.let { point ->
             val pos = pt.toScreenLocation(point.location())
             used.add(
@@ -831,6 +950,8 @@ private class NativeMapView(private val model: NativeDashboard) :
         val important = model.selectedStop.takeIf { model.page == Page.BOARD }
         val ranked =
             (listOfNotNull(important) +
+                    (if (showEnds) listOfNotNull(candidates.firstOrNull(), candidates.lastOrNull())
+                    else emptyList()) +
                     candidates.sortedBy { it.point.distance(camera.target.point()) })
                 .distinctBy { it.id }
         var names = 0
@@ -840,35 +961,55 @@ private class NativeMapView(private val model: NativeDashboard) :
             val x = pixel.x.toFloat()
             val y = pixel.y.toFloat()
             if (!visible(x, y)) continue
-            val half = (min(25, stop.pin.length) * 3.9f + 10) * dp
-            val rect = android.graphics.RectF(x - half, y - 34 * dp, x + half, y + 4 * dp)
+            val endpoint =
+                showEnds && (stop == candidates.firstOrNull() || stop == candidates.lastOrNull())
+            val priority = journey || endpoint || important?.id == stop.id
+            if (!priority && camera.zoom < 13.5f) continue
+            val span = labelWidth(stop.pin).toFloat()
+            val margin = 5 * dp
+            val left = (x - span / 2).coerceIn(margin, maxOf(margin, width - span - margin))
+            val rect =
+                android.graphics.RectF(left - 2 * dp, y - 34 * dp, left + span + 2 * dp, y + 4 * dp)
             val named =
-                important?.id == stop.id ||
-                    (camera.zoom >= 13.5f &&
-                        names < 10 &&
-                        used.none { android.graphics.RectF.intersects(it, rect) })
-            if (!named && (camera.zoom < 14 || used.any { it.contains(x, y) })) continue
+                (priority || names < maxLabels) &&
+                    rect.top >= top &&
+                    rect.right < width &&
+                    used.none { android.graphics.RectF.intersects(it, rect) }
+            if (!named && (!priority && camera.zoom < 14 || used.any { it.contains(x, y) }))
+                continue
+            val anchor = if (named) ((x - left) / span).coerceIn(0f, 1f) else .5f
             if (named) {
                 used += rect
                 names++
             } else used.add(android.graphics.RectF(x - 8 * dp, y - 8 * dp, x + 8 * dp, y + 8 * dp))
             visibleIds += stop.id
             val old = stops[stop.id]
-            if (old?.stop == stop && old.named == named) continue
+            if (old?.stop == stop && old.named == named) {
+                if (old.anchor != anchor) {
+                    old.marker.setAnchor(anchor, if (named) 1f else .5f)
+                    old.anchor = anchor
+                }
+                continue
+            }
             old?.marker?.remove()
             val icon =
-                if (named) bitmap(stop.pin, Color.WHITE) else bitmap("", 0xff192231.toInt(), 11)
+                when {
+                    !named -> bitmap("", 0xff192231.toInt(), 11)
+                    systemNight || model.inTunnel ->
+                        bitmap(stop.pin, 0xff303c54.toInt(), rim = 0xff697c9c.toInt())
+                    else -> bitmap(stop.pin, Color.WHITE)
+                }
             val marker =
                 g.addMarker(
                     MarkerOptions()
                         .position(stop.point.location())
                         .title(stop.name)
                         .icon(icon)
-                        .anchor(0.5f, if (named) 1f else 0.5f)
+                        .anchor(anchor, if (named) 1f else 0.5f)
                         .zIndex(if (named) 43f else 41f),
                 ) ?: continue
             marker.tag = stop
-            stops[stop.id] = Pin(marker, stop, named)
+            stops[stop.id] = Pin(marker, stop, named, anchor)
         }
         for (id in stops.keys.filterNot(visibleIds::contains)) stops.remove(id)?.marker?.remove()
     }
@@ -1042,7 +1183,7 @@ private class NativeMapView(private val model: NativeDashboard) :
                 else -> ""
             }
         group.text = prefix + fleetName(group.members)
-        group.footprint.placeLabel(labelWidth(group.text).toFloat(), width, height - insetBottom)
+        group.footprint.placeLabel(labelWidth(group.text).toFloat(), width, localTools)
     }
 
     // Merging two lines changes the width of the chip. Retest its neighbours
@@ -1127,7 +1268,7 @@ private class NativeMapView(private val model: NativeDashboard) :
                         28 * dp,
                         lift,
                     )
-                val candidate = Group(item, pose, at, footprint, lift, body)
+                val candidate = Group(item, pose, footprint, lift, body)
                 groupLabel(candidate, stamp)
                 val entry = placed.firstOrNull { it.footprint.overlaps(footprint) }
                 if (entry != null) {
@@ -1152,7 +1293,14 @@ private class NativeMapView(private val model: NativeDashboard) :
             val title =
                 if (group.members.size == 1) item.service.label + " · " + item.service.destination
                 else tr("{0} véhicules au même endroit", group.members.size)
-            val hit = Hit(group.at, group.members)
+            val hit = Hit(group.footprint, group.members)
+            if (
+                !focused && !group.footprint.labelFits(width, top, height - insetBottom, localTools)
+            ) {
+                if (group.body != null) hits.add(hit)
+                labels.remove(id)?.marker?.remove()
+                continue
+            }
             hits.add(hit)
             val current = labels[id]
             val point = group.pose.point

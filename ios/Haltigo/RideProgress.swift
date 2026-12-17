@@ -89,6 +89,8 @@ struct StopSign {
     let stop: Stop
     let caption: [String]
     let at: Seconds
+    let departing: Bool
+    let displayedTime: String?
 }
 
 extension Trip {
@@ -123,7 +125,10 @@ extension Trip {
         else if departing { caption = confirmed ? ["À l’arrêt", "Départ"] : ["Départ estimé"] }
         else if stopped { caption = [label] }
         else { caption = [label, source] }
-        return StopSign(stop: call.stop, caption: caption, at: departing ? call.departure : call.arrival)
+        let time = departing ? call.departure : call.arrival
+        let valid = call.projected(time, at: now) != nil
+        return StopSign(stop: call.stop, caption: caption, at: time, departing: departing,
+                        displayedTime: valid ? call.displayTime(time, at: now) : nil)
     }
 }
 

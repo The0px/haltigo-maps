@@ -38,6 +38,7 @@ import {
 } from './network'
 import { canBoard } from './schema'
 import { callTime } from './realtime'
+import { validObservation } from '../../shared/vehicleMotion'
 import { corridors } from './corridors'
 import { stationWays } from './stationWays'
 import { geometryFor, pathFor, reported } from './geometry'
@@ -170,6 +171,7 @@ export function timetable(
         const when = dep(run, i)
         if (when < at - 21600 || when > until + 3600) continue
         const time = callTime(run, i, true)
+        if (!time.board && time.status !== 'skipped' && time.status !== 'cancelled') continue
         if (!traffic && time.road) delete time.road
         const expected = time.departure + (traffic ? forecastDelay(time, now) : 0)
         if (expected < at || expected > until) continue
@@ -283,7 +285,7 @@ function tripGeometry(run: Run, lang: Language, now: number, preview = false): T
     ...geometry,
     platformKey: key,
     rail,
-    vehicle: preview ? undefined : reported(p, service.ref, service.day, geometry, calls, now),
+    vehicle: preview ? undefined : reported(run, service.ref, geometry, calls, now),
     alerts: [],
   }
 }
@@ -329,6 +331,8 @@ export function area(
   const keyOf = ({ pattern, day, row }: Run) =>
     pattern.agency.id + '/' + day.date + '/' + pattern.id + '/' + row
   const preview = input.at != null
+  const brussels = !preview && net.agencies.find((a) => a.id === 'stib')?.rt?.fresh('positions')
+  const reporting = brussels && validObservation('network', brussels, now)
   if (!preview)
     for (const agency of net.agencies) {
       if (!agency.rt || (input.operator && input.operator !== agency.id)) continue
@@ -388,6 +392,10 @@ export function area(
     const pos = serviceProgress(trip, now)
     if (!pos || (measured && pos.source !== 'gps') || distance(input.center, pos.coord) > input.radius)
       return
+    // A STIB position has no trip ID. While the feed is current, showing
+    // adjacent timetable slots as well would duplicate the same vehicle.
+    // Riders can still open estimated trips from the board or a preview.
+    if (reporting && trip.line.operator === 'stib' && pos.source !== 'network') return
     const vehicle = movingService(trip, now, pos)
     if (vehicle) vehicles.push(vehicle)
   }

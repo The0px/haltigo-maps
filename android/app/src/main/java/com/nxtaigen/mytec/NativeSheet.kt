@@ -17,8 +17,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
@@ -35,45 +39,87 @@ internal fun MapScreen(model: NativeDashboard) {
     val top = insets.asPaddingValues().calculateTopPadding()
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val feet = maxOf(nav, keyboard)
+    val feet = maxOf(nav, keyboard, insets.asPaddingValues().calculateBottomPadding())
     BoxWithConstraints(
         Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)),
     ) {
-        val wide = maxWidth >= 640.dp || (maxHeight < 530.dp && maxWidth >= 590.dp)
+        val usable = (maxHeight - top - feet).coerceAtLeast(0.dp)
+        val split = passengerSplit(insets.asPaddingValues(), usable)
+        val book = split?.takeIf { it.vertical }
+        val table = split?.takeIf { !it.vertical }
+        val wide =
+            book != null ||
+                (table == null &&
+                    (maxWidth >= 640.dp || (maxHeight < 530.dp && maxWidth >= 590.dp)))
+        val fixed = wide || table != null
+        val upperEditor = table?.useFirst == true
+        val available =
+            when {
+                table == null -> usable
+                upperEditor -> table.first
+                else -> table.second
+            }
+        val mapHeight = table?.first ?: (maxHeight - top - nav).coerceAtLeast(0.dp)
+        val cover = !fixed && available < 470.dp
         // Give the four filter choices a full row on an unfolded phone, without
         // crowding the map or changing its width when switching tabs.
         val planner = (280.dp * density.fontScale + 40.dp).coerceIn(320.dp, 384.dp)
         val column =
-            if (wide) {
-                (maxWidth * 0.43f).coerceIn(
-                    minOf(planner, maxWidth - 300.dp).coerceAtLeast(318.dp),
-                    452.dp,
-                )
-            } else maxWidth
-        val mapWidth = if (wide) maxWidth - column else maxWidth
-        val available = (maxHeight - top - feet).coerceAtLeast(0.dp)
+            book?.first
+                ?: if (wide) {
+                    (maxWidth * 0.43f).coerceIn(
+                        minOf(planner, maxWidth - 300.dp).coerceAtLeast(318.dp),
+                        452.dp,
+                    )
+                } else maxWidth
+        val mapWidth = book?.second ?: if (wide) maxWidth - column else maxWidth
         val expanded = model.sheet == Sheet.FULL || keyboard > 0.dp
         val compact = model.sheet == Sheet.COMPACT && !expanded
         val open = model.page
         val inlineSearch = open == Page.SEARCH && keyboard > 0.dp && available < 250.dp
-        val tab = model.mainTab?.takeIf { keyboard == 0.dp && available >= 195.dp }
+        // The outer display has room for the dock on the map. Give the
+        // destination its scrolling room back once it has its own Back action.
+        val shortPanel = available < 334.dp
+        val tab =
+            model.mainTab?.takeIf {
+                keyboard == 0.dp &&
+                    available >= 184.dp &&
+                    (!shortPanel || open == Page.HOME && !expanded)
+            }
+        val quickHome = cover && !expanded && open == Page.HOME
+        val miniMap = quickHome && available < 374.dp
         val textScale = density.fontScale.coerceIn(1f, 1.6f)
-        val menuHeight = if (tab == null) 0.dp else 88.dp + 10.dp * (textScale - 1f)
+        val menuHeight = if (tab == null) 0.dp else 84.dp + 12.dp * (textScale - 1f)
         val guiding = open == Page.GUIDANCE
-        val banner = if (open == Page.HOME || guiding) 70.dp else 0.dp
+        val banner = if (miniMap) 44.dp else if (open == Page.HOME || guiding) 66.dp else 0.dp
         val requested =
-            if (wide || expanded) available
+            if (fixed) available
+            else if (open == Page.FILTERS) 562.dp + menuHeight + 180.dp * (textScale - 1f)
+            else if (expanded || shortPanel && open != Page.HOME && !compact) available
+            else if (quickHome) 62.dp + menuHeight
             else if (compact) {
-                (if (open == Page.HOME) 148.dp else 105.dp) + menuHeight + 42.dp * (textScale - 1f)
+                val titleHeight =
+                    when (open) {
+                        Page.HOME -> 148.dp
+                        Page.ROUTE,
+                        Page.LINE,
+                        Page.WALK -> if (shortPanel) 60.dp else 86.dp
+                        else -> 105.dp
+                    }
+                titleHeight + menuHeight + 42.dp * (textScale - 1f)
             } else {
                 val partial =
                     when (open) {
-                        Page.HOME -> 296.dp + menuHeight + 98.dp * (textScale - 1f)
+                        Page.HOME ->
+                            276.dp +
+                                menuHeight +
+                                98.dp * (textScale - 1f) +
+                                if (model.offersDirectWalk) 60.dp else 0.dp
                         Page.VEHICLE -> 346.dp + 185.dp * (textScale - 1f)
                         else -> 350.dp
                     }
-                val split = if (open == Page.HOME || open == Page.VEHICLE) 0.57f else 0.51f
-                minOf(partial, available * (split + 0.36f * (textScale - 1f)))
+                val fraction = if (open == Page.HOME || open == Page.VEHICLE) 0.57f else 0.51f
+                minOf(partial, available * (fraction + 0.36f * (textScale - 1f)))
                     .coerceAtLeast(minOf(available, 110.dp + menuHeight))
             }
         val height = minOf(requested, available)
@@ -83,36 +129,91 @@ internal fun MapScreen(model: NativeDashboard) {
                 animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
                 label = "Panneau",
             )
-        val depth = if (wide || keyboard > 0.dp) available else minOf(available, currentHeight)
+        val depth = if (fixed || keyboard > 0.dp) available else minOf(available, currentHeight)
         val compactHeader = available < 250.dp
         // A full-width confirmation row can cover the line picker on a folded
         // display or at a large text size. Keep it reachable in the toolbar.
         val headerApply =
-            open == Page.FILTERS && height - menuHeight < 625.dp + 160.dp * (textScale - 1f)
+            open == Page.FILTERS &&
+                (height - menuHeight < 546.dp + 175.dp * (textScale - 1f) ||
+                    column < 320.dp * textScale)
         // The GL map keeps its size when opening a sheet or the keyboard.
         // Its geographic anchor only moves after the target changes.
         val insetBottom =
-            if (wide) nav
+            if (table != null) 0.dp
+            else if (wide) nav
             else if (expanded) nav + minOf(282.dp, available * 0.42f) else feet + height
-        Box(Modifier.fillMaxSize().padding(start = if (wide) column else 0.dp)) {
+        val pad =
+            if (table != null) 10.dp
+            else if (wide) nav + 20.dp else feet + height + if (cover) 6.dp else 14.dp
+        val room = mapHeight + (if (table == null) nav else 0.dp) - pad - banner
+        val hasTools = (fixed || !expanded) && (miniMap || room >= 56.dp)
+        val verticalTools = room > if (cover) 238.dp else 195.dp
+        // Reserve the toolbar row when fitting a route on a shallow display.
+        // Leave the map's touch area and the sheet's measured height unchanged.
+        val overviewBottom =
+            if (hasTools && !miniMap && !verticalTools && model.target.bounds.size > 1)
+                maxOf(insetBottom, pad + if (mapWidth >= 300.dp) 64.dp else 52.dp)
+            else insetBottom
+        val toolFrame = remember { mutableStateOf<Rect?>(null) }
+        val measuredTools = Modifier.onGloballyPositioned { toolFrame.value = it.boundsInWindow() }
+        Box(
+            Modifier.fillMaxSize()
+                .padding(
+                    start = maxWidth - mapWidth,
+                    bottom = if (table == null) 0.dp else maxHeight - top - mapHeight,
+                ),
+        ) {
             TransportMap(
                 model,
                 with(density) { (top + banner).roundToPx() },
-                with(density) { insetBottom.roundToPx() },
+                with(density) { overviewBottom.roundToPx() },
                 Modifier.fillMaxSize(),
+                tools = { if (hasTools) toolFrame.value else null },
             )
-            if (wide || !expanded) {
+            // Protect the system clock and signal icons from moving map labels.
+            if (top > 0.dp) {
+                val sky = MaterialTheme.colorScheme.surface
+                Spacer(
+                    Modifier.fillMaxWidth()
+                        .height(top + 6.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to sky.copy(alpha = 0.96f),
+                                0.65f to sky.copy(alpha = 0.85f),
+                                1f to sky.copy(alpha = 0f),
+                            ),
+                        ),
+                )
+            }
+            if (fixed || !expanded) {
                 val header =
                     Modifier.align(Alignment.TopCenter)
                         .padding(top = top + 10.dp, start = 12.dp, end = 12.dp)
-                if (open == Page.HOME) TopBar(model, header)
-                else if (guiding) GuidanceSign(model, header)
-                val pad = if (wide) nav + 32.dp else feet + height + 14.dp
-                if (available + feet - pad - banner >= 56.dp)
+                if (miniMap) {
+                    // Leave the middle of an outer display free for the map.
+                    TopBar(
+                        model,
+                        Modifier.align(Alignment.TopEnd).padding(top = top + 6.dp, end = 10.dp),
+                        true,
+                    )
                     MapDock(
                         model,
-                        Modifier.align(Alignment.BottomEnd).padding(bottom = pad, end = 14.dp),
-                        available + feet - pad - banner > 188.dp,
+                        Modifier.align(Alignment.TopStart)
+                            .padding(top = top + 8.dp, start = 10.dp)
+                            .then(measuredTools),
+                        tall = false,
+                        roomForRow = false,
+                    )
+                } else if (open == Page.HOME) TopBar(model, header)
+                else if (guiding) GuidanceSign(model, header)
+                if (!miniMap && hasTools)
+                    MapDock(
+                        model,
+                        Modifier.align(Alignment.BottomEnd)
+                            .padding(bottom = pad, end = 14.dp)
+                            .then(measuredTools),
+                        verticalTools,
                         mapWidth >= 300.dp,
                     )
                 if (model.offline) {
@@ -136,25 +237,35 @@ internal fun MapScreen(model: NativeDashboard) {
                 // The scroll child must be measured only within the visible
                 // viewport. Translating a full-height sheet hides its last rows.
                 Modifier.align(Alignment.BottomStart)
-                    .width(if (inlineSearch) maxWidth else column)
-                    .height(depth + feet + if (wide) top else 0.dp),
+                    .padding(bottom = if (upperEditor) maxHeight - top - available else 0.dp)
+                    .width(if (inlineSearch && book == null) maxWidth else column)
+                    .height(depth + (if (upperEditor) 0.dp else feet) + if (wide) top else 0.dp),
             shape =
-                if (wide) RoundedCornerShape(0.dp)
+                if (fixed) RoundedCornerShape(0.dp)
+                else if (cover) RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
                 else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 7.dp,
         ) {
             Column(
-                Modifier.fillMaxSize().padding(top = if (wide) top else 0.dp, bottom = feet),
+                Modifier.fillMaxSize()
+                    .padding(
+                        top = if (wide) top else 0.dp,
+                        bottom = if (upperEditor) 0.dp else feet,
+                    ),
             ) {
                 if (
-                    !wide && !compactHeader && keyboard == 0.dp && (tab == null || tab == Page.HOME)
+                    !fixed &&
+                        !quickHome &&
+                        !compactHeader &&
+                        (!shortPanel || open == Page.HOME) &&
+                        keyboard == 0.dp &&
+                        (tab == null || tab == Page.HOME)
                 )
                     SheetHandle(model)
-                if (!inlineSearch)
-                    SheetHeader(model, compact && !wide || compactHeader, headerApply)
+                if (!inlineSearch) SheetHeader(model, compact && !fixed, headerApply)
                 model.problem
-                    ?.takeUnless { compact && !wide || inlineSearch }
+                    ?.takeUnless { compact && !fixed || quickHome || inlineSearch }
                     ?.let {
                         Text(
                             it,
@@ -172,17 +283,37 @@ internal fun MapScreen(model: NativeDashboard) {
                     Modifier.fillMaxWidth()
                         .weight(1f)
                         .then(
-                            if (wide || keyboard > 0.dp || tab != null && tab != Page.HOME) Modifier
+                            if (fixed || keyboard > 0.dp || tab != null && tab != Page.HOME)
+                                Modifier
                             else Modifier.nestedScroll(rememberSheetScroll(model)),
                         ),
                 ) {
                     key(open) {
-                        if (wide || !compact || open == Page.HOME || depth > height + 1.dp) {
+                        if (quickHome) {
+                            Primary(
+                                if (model.plan == null) tr("Où vas-tu ?") else tr("Mon trajet"),
+                                Modifier.align(Alignment.Center).padding(horizontal = 16.dp),
+                                icon = R.drawable.ht_route,
+                            ) {
+                                if (model.plan == null) model.sheet = Sheet.FULL
+                                else model.showCurrent()
+                            }
+                        } else if (
+                            fixed || !compact || open == Page.HOME || depth > height + 1.dp
+                        ) {
                             when (open) {
-                                Page.HOME -> HomeSheet(model)
+                                Page.HOME ->
+                                    HomeSheet(
+                                        model,
+                                        short =
+                                            (cover && shortPanel) ||
+                                                (fixed &&
+                                                    available - menuHeight <
+                                                        246.dp + 60.dp * (textScale - 1f)),
+                                    )
                                 Page.SEARCH -> SearchSheet(model, inlineSearch)
                                 Page.BOARD -> BoardSheet(model)
-                                Page.VEHICLE -> VehicleSheet(model, wide)
+                                Page.VEHICLE -> VehicleSheet(model, fixed)
                                 Page.LINE -> LineSheet(model)
                                 Page.GUIDANCE -> GuidanceSheet(model)
                                 else ->
@@ -233,7 +364,7 @@ private fun VehicleChooser(model: NativeDashboard) {
     val items = model.nearbyServices
     if (items.isEmpty()) return
     val close = { model.nearbyServices = emptyList<PublicService>() }
-    AlertDialog(
+    PassengerAlert(
         onDismissRequest = close,
         title = { Text(tr("Quel véhicule veux-tu suivre ?")) },
         text = {
@@ -339,20 +470,26 @@ private fun rememberSheetScroll(model: NativeDashboard): NestedScrollConnection 
 }
 
 @Composable
-private fun TopBar(model: NativeDashboard, modifier: Modifier) {
+private fun TopBar(model: NativeDashboard, modifier: Modifier, compact: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier.widthIn(max = 468.dp).fillMaxWidth(),
+        modifier = if (compact) modifier else modifier.widthIn(max = 468.dp).fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
+        border = if (usesNightPalette()) BorderStroke(1.dp, colors.outlineVariant) else null,
         color = colors.surfaceContainerLowest,
         shadowElevation = 4.dp,
     ) {
         Row(
-            Modifier.padding(start = 11.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
+            Modifier.padding(
+                start = if (compact) 5.dp else 10.dp,
+                end = 5.dp,
+                top = 4.dp,
+                bottom = 4.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Brand(model.city.name, Modifier.weight(1f))
+            if (!compact) Brand(model.city.name, Modifier.weight(1f))
             Box {
                 SymbolButton(R.drawable.ht_bell, tr("Perturbations")) {
                     model.show(Page.ALERTS)
@@ -503,7 +640,7 @@ private fun SheetHandle(model: NativeDashboard) {
     val label = if (full) tr("Réduire") else tr("Agrandir")
     Box(
         Modifier.fillMaxWidth()
-            .height(30.dp)
+            .height(26.dp)
             .draggable(
                 drag,
                 Orientation.Vertical,
@@ -633,14 +770,19 @@ private fun SheetHeader(model: NativeDashboard, compact: Boolean, headerApply: B
 @Composable
 internal fun StarButton(model: NativeDashboard, stop: Place) {
     val active = model.stars.any { it.id == stop.id }
-    IconButton(onClick = { model.star(stop) }) {
+    FavoriteStar(active) { model.star(stop) }
+}
+
+@Composable
+internal fun FavoriteStar(active: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
         if (active) Icon(Icons.Default.Star, tr("Retirer des favoris"), tint = Color(0xFFD59B00))
         else Symbol(R.drawable.ht_star, label = tr("Ajouter aux favoris"))
     }
 }
 
 @Composable
-internal fun HomeSheet(model: NativeDashboard) {
+internal fun HomeSheet(model: NativeDashboard, short: Boolean) {
     val places =
         remember(model.area.stops, model.fix?.point, model.center) {
             val near = model.fix?.point?.takeIf { it.distance(model.center) < 1500 } ?: model.center
@@ -664,7 +806,7 @@ internal fun HomeSheet(model: NativeDashboard) {
             }
         } else
             item("plan", "planner") {
-                PlannerSheet(model)
+                PlannerSheet(model, short)
                 HorizontalDivider(
                     Modifier.padding(top = 20.dp),
                     color = MaterialTheme.colorScheme.outlineVariant,

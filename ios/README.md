@@ -2,6 +2,8 @@
 
 Haltigo uses SwiftUI and Liquid Glass on iOS 26 and later. The standard Google Maps SDK displays the base map. `HaltigoMap.swift` controls the camera, route geometry and labels. `Fleet.swift` uses Metal to draw the same articulated vehicles as Android. There is no embedded website. The main bundle identifier is `app.haltigo.maps`. Its Live Activity extension is `app.haltigo.maps.JourneyLive`.
 
+The map header and controls use grouped glass. Timetables and forms use opaque system surfaces. Check both forced appearances, the system default, Reduce Transparency and larger type. `ReadingPanes` uses the reserved division and its margins on iOS 27.1 or later. In a Duo simulator, turn the screen at 90° and open the hinge fully during a practice exercise and on the M2 itinerary. The chosen time and route should survive. On a mini, check the collapsed and expanded vehicle sheet with a two-line destination.
+
 ## Local setup
 
 Use Bun, the iOS 26 SDK or newer and Xcode with Swift 6. The project was tested with Xcode 27.3. Xcode resolves the pinned [Maps SDK for iOS](https://github.com/googlemaps/ios-maps-sdk) through Swift Package Manager. Keep the resolved package file and the project in version control.

@@ -5,18 +5,22 @@ struct PlannerPanel: View {
     @Environment(Dashboard.self) private var store
     var collapsed = false
     var showsFilters = true
+    var tight = false
     var body: some View {
         let lang = store.language
         let from = store.resolvedOrigin
         let to = store.destination
         let enabled = !store.busy && store.pendingMetro == nil
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: tight ? 6 : 10) {
             RouteFields()
             if !collapsed {
                 if store.useLocation && store.position == nil && store.problem != "Localisation désactivée" {
                     LocationMessage()
                 }
-                ScheduleButtons()
+                ScheduleButtons(arriveBy: store.arriveBy, scheduled: store.scheduled ? store.at : nil) { arrival in
+                    store.pickerArrival = arrival
+                    store.timePicker = true
+                }
                 ActionButton(title: lang.text("Calculer l’itinéraire"), icon: "arrow.turn.up.right", enabled: enabled) {
                     if from == nil { store.choose(.departure) }
                     else if to == nil { store.choose(.arrival) }
@@ -30,9 +34,9 @@ struct PlannerPanel: View {
                         Label(lang.text("Tout à pied"), systemImage: "figure.walk")
                             .font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 28)
                     }
-                    .buttonStyle(.glass).controlSize(.large).disabled(!enabled)
+                    .panelButton().disabled(!enabled)
                 }
-                if showsFilters { FilterPanel(inline: true) }
+                if showsFilters { FilterPanel(inline: true, tight: tight) }
             }
         }
         .onAppear { if !collapsed { store.prepareMetroLines() } }
@@ -43,7 +47,6 @@ struct PlannerPanel: View {
 private struct RouteFields: View {
     @Environment(Dashboard.self) private var store
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.colorScheme) private var scheme
     private var lang: Language { store.language }
 
     var body: some View {
@@ -66,7 +69,8 @@ private struct RouteFields: View {
                             .contentShape(.capsule)
                         }
                         .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .background(Color.panelBase, in: .capsule)
+                        .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
                         .frame(minHeight: 46).layoutPriority(1)
                         .accessibilityLabel(lang.text("Ma position"))
                         .accessibilityIdentifier("plan.location")
@@ -87,12 +91,7 @@ private struct RouteFields: View {
             }.padding(.leading, 9)
         }
         .padding(.leading, 15).padding(.trailing, 9).padding(.vertical, 4)
-        .background(scheme == .dark ? Color.white.opacity(0.09) : Color(uiColor: .secondarySystemGroupedBackground).opacity(0.72),
-                    in: .rect(cornerRadius: 26))
-        .overlay {
-            RoundedRectangle(cornerRadius: 26).strokeBorder(.primary.opacity(0.07), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .background(Color.panelTile, in: .rect(cornerRadius: 21))
     }
 
     private func endpoint(_ field: Selection, title: String?, placeholder: String) -> some View {
@@ -100,19 +99,8 @@ private struct RouteFields: View {
         return Button {
             store.choose(field)
         } label: {
-            HStack(spacing: 11) {
-                Image(systemName: start ? (store.useLocation ? "location.fill" : "circle") : "mappin.circle.fill")
-                    .font(.body.weight(start ? .semibold : .bold))
-                    .foregroundStyle(start ? Color.blue : Color.primary)
-                    .frame(width: 22).accessibilityHidden(true)
-                Text(title ?? lang.text(placeholder))
-                    .font(.body.weight(title == nil ? .medium : .semibold))
-                    .foregroundStyle(title == nil ? Color.primary.opacity(0.65) : Color.primary)
-                    .lineLimit(type.isAccessibilitySize ? 3 : 2)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, minHeight: 49, alignment: .leading)
+            RouteEndpoint(start: start, gps: start && store.useLocation, title: title ?? lang.text(placeholder), placeholder: title == nil)
+            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -121,51 +109,80 @@ private struct RouteFields: View {
     }
 }
 
-private struct ScheduleButtons: View {
+struct RouteEndpoint: View {
+    let start: Bool
+    var gps = false
+    let title: String
+    var placeholder = false
+    @Environment(\.dynamicTypeSize) private var type
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: start ? (gps ? "location.fill" : "circle") : "mappin.circle.fill")
+                .font(.body.weight(start ? .semibold : .bold))
+                .foregroundStyle(start ? Color.blue : Color.primary)
+                .frame(width: 22).accessibilityHidden(true)
+            Text(title).font(.body.weight(placeholder ? .regular : .semibold))
+                .foregroundStyle(placeholder ? Color.primary.opacity(0.76) : Color.primary)
+                .lineLimit(type.isAccessibilitySize ? 3 : 2)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct ScheduleButtons: View {
+    let arriveBy: Bool
+    var scheduled: Date?
+    var sampleTime: String?
+    let pick: (Bool) -> Void
     @Environment(Dashboard.self) private var store
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.colorScheme) private var scheme
+
+    // Keep a single text view when switching modes. SwiftUI can otherwise
+    // fade the previous prompt over the chosen time during the button press.
+    private func value(arrival: Bool) -> Text {
+        if arriveBy == arrival {
+            if let scheduled { return Text(scheduled, format: .dateTime.day().month(.abbreviated).hour().minute()) }
+            if arrival, let sampleTime { return Text(sampleTime) }
+            if !arrival { return Text(store.language.text("Maintenant")) }
+        }
+        return Text(store.language.text("Choisir l’heure"))
+    }
+
     var body: some View {
         let lang = store.language
-        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 9))
-        GlassEffectContainer(spacing: 5) {
-            layout {
-                ForEach([false, true], id: \.self) { arrival in
-                    let selected = store.arriveBy == arrival
-                    Button {
-                        store.pickerArrival = arrival
-                        store.timePicker = true
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 4) {
-                                Text(lang.text(arrival ? "Arriver avant" : "Départ"))
-                                    .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                                Spacer(minLength: 0)
-                                Image(systemName: selected ? "chevron.down" : "clock")
-                                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            }
-                            if selected && store.scheduled {
-                                Text(store.at, format: .dateTime.day().month(.abbreviated).hour().minute())
-                                    .monospacedDigit()
-                            } else { Text(lang.text(!arrival && !store.scheduled ? "Maintenant" : "Choisir l’heure")) }
-                        }
-                        .font(.subheadline.weight(.semibold)).lineLimit(type > .large ? 2 : 1)
-                        .minimumScaleFactor(0.78).multilineTextAlignment(.leading)
-                        .padding(.horizontal, 13).padding(.vertical, 9)
-                        .frame(maxWidth: .infinity, minHeight: 59, alignment: .leading)
-                        .contentShape(.rect(cornerRadius: 20))
+        let layout = type > .xxLarge ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 9))
+        layout {
+            ForEach([false, true], id: \.self) { arrival in
+                let selected = arriveBy == arrival
+                Button { pick(arrival) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 4) {
+                            Text(lang.text(arrival ? "Arriver avant" : "Départ"))
+                            Spacer(minLength: 0)
+                            Image(systemName: selected ? "chevron.down" : "clock")
+                                .font(.caption.weight(.semibold))
+                        }.font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                        value(arrival: arrival).monospacedDigit()
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(selected ? Color.sunflower.opacity(scheme == .dark ? 0.19 : 0.30) : nil).interactive(), in: .rect(cornerRadius: 20))
-                    .overlay {
-                        if selected {
-                            RoundedRectangle(cornerRadius: 20).strokeBorder(Color.sunflower.opacity(0.85))
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .accessibilityIdentifier(arrival ? "plan.arrive" : "plan.depart")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .font(.subheadline.weight(.semibold)).lineLimit(type > .large ? 2 : 1)
+                    .minimumScaleFactor(0.82).multilineTextAlignment(.leading)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
+                .contentTransition(.identity)
+                .transaction { $0.disablesAnimations = true; $0.animation = nil }
+                .background(selected ? Color.selectionTile : .panelTile, in: .rect(cornerRadius: 16))
+                .overlay {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 16).strokeBorder(Color.sunflower)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityIdentifier(arrival ? "plan.arrive" : "plan.depart")
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .environment(\.timeZone, brusselsTime)

@@ -1,5 +1,6 @@
 package com.nxtaigen.mytec
 
+import androidx.compose.ui.geometry.Rect
 import kotlin.math.*
 
 // Use the measured course while moving. Never turn on stationary GPS noise.
@@ -308,10 +309,10 @@ internal class VehicleFootprint(
     lift: Float,
 ) {
     private val theta = Math.toRadians(heading)
-    private val dx = abs(sin(theta)) * length / 2
-    private val dy = abs(cos(theta) * cos(Math.toRadians(tilt))) * length / 2
-    private val hx = dx + max(6.0 * dp, length * 0.075)
-    private val hy = dy + max(7.0 * dp, length * 0.085)
+    private val dx = sin(theta) * length / 2
+    private val dy = -cos(theta) * cos(Math.toRadians(tilt)) * length / 2
+    private val hx = abs(dx) + max(6.0 * dp, length * 0.075)
+    private val hy = abs(dy) + max(7.0 * dp, length * 0.085)
     private val labelY = y + (0.5f - lift) * 28 * dp
 
     private var labelX = x
@@ -320,13 +321,47 @@ internal class VehicleFootprint(
 
     // Only the badge may move away from a control or the edge of the screen.
     // The vehicle, its hit point and its geographic position stay on the route.
-    fun placeLabel(width: Float, viewportWidth: Int, visibleBottom: Int) {
+    fun placeLabel(width: Float, viewportWidth: Int, tools: Rect?) {
         textWidth = width
-        val dock = labelY > visibleBottom - 202 * dp && labelY <= visibleBottom + 6 * dp
-        val left = 4 * dp + width / 2
-        val right = viewportWidth - (if (dock) 70 else 4) * dp - width / 2
+        val half = width / 2
+        var left = 4 * dp
+        var right = viewportWidth - left
+        if (tools != null && labelY + 14 * dp > tools.top && labelY - 14 * dp < tools.bottom) {
+            if (tools.center.x >= viewportWidth / 2f) right = min(right, tools.left)
+            else left = max(left, tools.right)
+        }
+        // Do not drag a marker out from under a wide horizontal control
+        // and make it appear to belong to a different road.
         labelX =
-            if (x in 0f..viewportWidth.toFloat() && right >= left) x.coerceIn(left, right) else x
+            if (x in 0f..viewportWidth.toFloat() && right - left >= width) {
+                x.coerceIn(left + half, right - half).coerceIn(x - half, x + half)
+            } else x
+    }
+
+    // Test the whole vehicle, including the first and last carriages.
+    // Avoid the empty corners of a diagonal model's bounding box.
+    fun distanceToBody(px: Int, py: Int): Double {
+        val u = px - x
+        val v = py - y
+        val span = dx * dx + dy * dy
+        val t = if (span > 0) ((u * dx + v * dy) / span).coerceIn(-1.0, 1.0) else 0.0
+        return hypot(u - t * dx, v - t * dy) / dp
+    }
+
+    // A wide row of controls can leave no safe position for a caption.
+    // The vehicle stays tappable until it leaves the map.
+    fun labelFits(width: Int, top: Int, bottom: Int, tools: Rect?): Boolean {
+        val n = labelY - 14 * dp
+        val s = labelY + 14 * dp
+        val w = labelX - textWidth / 2
+        val e = labelX + textWidth / 2
+        if (n < top || s > bottom || w < 0 || e > width) return false
+        if (n < bottom && s > bottom - 39 * dp && w < 128 * dp) return false
+        return tools == null ||
+            w >= tools.right ||
+            e <= tools.left ||
+            n >= tools.bottom ||
+            s <= tools.top
     }
 
     fun overlaps(other: VehicleFootprint, margin: Float = 0f): Boolean {

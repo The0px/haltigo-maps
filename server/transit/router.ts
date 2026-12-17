@@ -241,7 +241,9 @@ export function connections(
             const changes = p.agency.rt?.prediction(run.day.date, p, run.row)
             if (changes?.cancelled || changes?.calls[i]?.skipped) continue
             const adjusted = back ? changes?.calls[i]?.arrival : changes?.calls[i]?.departure
-            const actual = adjusted ?? p.agency.rt?.expected(p, i, planned) ?? planned
+            const passage = p.agency.rt?.expected(run, i)
+            if (!back && passage?.noBoard) continue
+            const actual = adjusted ?? passage?.arrival ?? planned
             if (
               (actual - boarding.time) * sign < 0 ||
               (actual - when) * sign >= 0 ||
@@ -263,7 +265,9 @@ export function connections(
             const node = p.nodes[j]
             const planned = back ? dep(selected, j) : arr(selected, j)
             const adjusted = back ? changes?.calls[j]?.departure : changes?.calls[j]?.arrival
-            const time = adjusted ?? p.agency.rt?.expected(p, j, planned) ?? planned
+            const passage = p.agency.rt?.expected(selected, j)
+            if (back && passage?.noBoard) continue
+            const time = adjusted ?? passage?.arrival ?? planned
             if ((time - when) * sign <= 0 || (time - limit) * sign > 0) continue
             const old = reached.get(node)
             if (old && (time - old.time) * sign >= 0) continue

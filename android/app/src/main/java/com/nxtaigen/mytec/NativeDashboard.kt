@@ -113,6 +113,18 @@ internal fun mapRadius(zoom: Float) =
 
 // Scoped to the native activity. The navigation service owns every ongoing
 // trip independently, including while the screen is off or this UI is gone.
+internal enum class Appearance(val key: String, val title: String) {
+    SYSTEM("system", "Système"),
+    LIGHT("light", "Clair"),
+    DARK("dark", "Sombre");
+
+    fun dark(systemDark: Boolean) = this == DARK || (this == SYSTEM && systemDark)
+
+    companion object {
+        fun read(key: String?) = entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
 internal class NativeDashboard(val activity: MainActivity) {
     private val prefs = activity.prefs
     private val scope = activity.lifecycleScope
@@ -165,6 +177,14 @@ internal class NativeDashboard(val activity: MainActivity) {
     }
 
     var intro by mutableIntStateOf(0)
+    var appearance by mutableStateOf(Appearance.read(prefs.getString("appearance", null)))
+        private set
+
+    fun chooseAppearance(value: Appearance) {
+        appearance = value
+        prefs.edit { putString("appearance", value.key) }
+    }
+
     var roadTraffic by mutableStateOf(false)
     var buildings by mutableStateOf(prefs.getBoolean("buildings", true))
         private set
@@ -307,6 +327,13 @@ internal class NativeDashboard(val activity: MainActivity) {
 
     val origin
         get() = if (useGPS) fix?.let { Place(tr("Ma position"), it.point) } else from
+
+    val offersDirectWalk: Boolean
+        get() {
+            val start = origin ?: return false
+            val end = to ?: return false
+            return start.point.distance(end.point) <= 15000
+        }
 
     var routes by mutableStateOf(emptyList<Journey>())
         private set

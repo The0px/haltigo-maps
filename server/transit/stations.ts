@@ -5,14 +5,27 @@ import type { Catalogue, StationData } from './schema'
 // intact for realtime and geometry, but use one place for the departure board.
 export function groupBays(t: Catalogue) {
   const aliases = new Map<string, number>()
-  if (t.source.operator !== 'delijn') return aliases
+  const tec = t.source.operator === 'tec'
+  if (!tec && t.source.operator !== 'delijn') return aliases
+  // In Charleroi the two directions of one station can have different
+  // GTFS parents (e.g. Tirou). Require a matching CM platform pair as
+  // well as the same public name. A nearby bus stop alone is not enough.
+  const metro = new Map<number, string>()
+  if (tec) {
+    for (const { id, station } of t.platforms) {
+      if (/^gs:tec:CM[a-z]+[12]$/i.test(id) && t.stops[station].modes.includes('metro'))
+        metro.set(station, id.slice(0, -1))
+    }
+  }
   const groups = new Map<string, number[]>(),
     redirect = new Map<number, number>()
   for (const [i, s] of t.stops.entries()) {
+    if (tec && !metro.has(i)) continue
     const key = normalize(s.name)
     const ids = groups.get(key) ?? []
     const parent = ids.find((j) => {
       const ref = t.stops[j]
+      if (tec) return metro.get(i) === metro.get(j) && distance(s.coord, ref.coord) <= 100
       return (
         (/perron[\da-z]+$/i.test(s.id) || /perron[\da-z]+$/i.test(ref.id)) &&
         distance(s.coord, ref.coord) <= 400
@@ -33,8 +46,10 @@ export function groupBays(t: Catalogue) {
   }
   if (redirect.size) {
     const counts = new Map<number, number>()
+    const merged = new Set(redirect.values())
     for (const p of t.platforms) {
       p.station = redirect.get(p.station) ?? p.station
+      if (tec && !merged.has(p.station)) continue
       const n = (counts.get(p.station) ?? 0) + 1
       counts.set(p.station, n)
       const c = t.stops[p.station].coord

@@ -20,10 +20,57 @@ extension UIColor {
 struct HaltigoMap: UIViewRepresentable {
     let store: Dashboard
     let padding: UIEdgeInsets
+    let viewportSize: CGSize
+    let tools: CGRect
+    // The SDK centres its camera in the safe area but computes the fit scale
+    // using the full bounds minus map.padding. Split the missing strip equally
+    // so an off-centre status region does not shift the target a second time.
+    nonisolated static func overviewInsets(view: CGRect, safe: UIEdgeInsets, tools: CGRect = .null) -> UIEdgeInsets {
+        let x = min(40, view.width / 4), y = min(52, view.height / 4)
+        let dx = (safe.left + safe.right) / 2, dy = (safe.top + safe.bottom) / 2
+        var right = x, bottom = y
+        // On compact screens the controls rotate into a row. Leave the
+        // destination clear of them without shrinking the opposite edge.
+        if view.intersects(tools) {
+            if tools.width > tools.height {
+                bottom = max(y, min(view.height / 3, view.maxY - tools.minY + 10))
+            } else {
+                right = max(x, min(view.width / 3, view.maxX - tools.minX + 10))
+            }
+        }
+        return UIEdgeInsets(top: y + dy, left: x + dx, bottom: bottom + dy, right: right + dx)
+    }
     func makeCoordinator() -> MapCoordinator { MapCoordinator(store) }
     func makeUIView(context: Context) -> UIView { context.coordinator.make(padding) }
-    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.update(padding, dark: context.environment.colorScheme == .dark) }
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.update(padding, dark: context.environment.colorScheme == .dark,
+                                   viewportSize: viewportSize, tools: tools)
+    }
     static func dismantleUIView(_ uiView: UIView, coordinator: MapCoordinator) { coordinator.close() }
+}
+
+// A moving camera can take the next frame before Maps has recognised a
+// drag. Pause automatic camera writes from first contact. The SDK keeps
+// exclusive control of scrolling, pinching, tapping and momentum.
+private final class MapContact: UIGestureRecognizer {
+    private(set) var fingers = 0
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        fingers += touches.count
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        fingers = max(0, fingers - touches.count)
+        if fingers == 0 { state = .failed }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = .failed
+    }
+
+    override func reset() { super.reset(); fingers = 0 }
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 }
 
 @MainActor
@@ -33,6 +80,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
     private weak var fleet: FleetLayer?
     private var vehicles: [VehicleTrack] = []
     private var markers: [String: GMSMarker] = [:]
+    private var bodyTargets: [(area: VehicleFootprint, runs: [Vehicle])] = []
     private var layers: [GMSOverlay] = []
     private var base: [GMSOverlay] = []
     private var stops: [GMSMarker] = []
@@ -47,6 +95,12 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
     private var tunnelStyle: GMSMapStyle?
     private var nightStyle: GMSMapStyle?
     private var renderedStyle: GMSMapStyle?
+    private let browsingZoom: Float = 8.5
+    private var automaticOverview = false
+    private var available = CGSize.zero
+    private var toolFrame = CGRect.zero
+    private var fitTask: Task<Void, Never>?
+    private let contact = MapContact(target: nil, action: nil)
     private var interaction = false
     private var following = false
     private var drawing = false
@@ -73,11 +127,15 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         map.frame = host.bounds
         map.cameraTargetBounds = GMSCoordinateBounds(coordinate: Geo(2.45, 49.45).coordinate,
                                                     coordinate: Geo(6.45, 51.55).coordinate)
-        map.setMinZoom(8.5, maxZoom: 21)
+        map.setMinZoom(browsingZoom, maxZoom: 21)
         map.settings.compassButton = false
         map.settings.myLocationButton = false
         map.isIndoorEnabled = false
         map.padding = padding
+        contact.cancelsTouchesInView = false
+        contact.delaysTouchesBegan = false
+        contact.delaysTouchesEnded = false
+        map.addGestureRecognizer(contact)
         map.delegate = self
         if let file = Bundle.main.url(forResource: "maps", withExtension: "json") {
             streetStyle = try? GMSMapStyle(contentsOfFileURL: file)
@@ -100,13 +158,19 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         return host
     }
     func close() {
+        fitTask?.cancel()
         timer?.invalidate()
         timer = nil
+        map.removeGestureRecognizer(contact)
         map.delegate = nil
         map.clear()
         fleet?.releaseDrawables()
     }
-    func update(_ padding: UIEdgeInsets, dark: Bool) {
+    func update(_ padding: UIEdgeInsets, dark: Bool, viewportSize: CGSize, tools: CGRect) {
+        let toolsMoved = toolFrame != tools
+        toolFrame = tools
+        let resized = available != viewportSize
+        available = viewportSize
         let shouldTick = store.visible && !UIAccessibility.isReduceMotionEnabled
         if shouldTick && timer == nil {
             let display = CADisplayLink(target: self, selector: #selector(tick))
@@ -160,9 +224,11 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             redrawNetwork()
             mapVersion = store.mapVersion
             route = store.routeVersion
-        } else if insetsChanged { redrawStops() }
+        } else if insetsChanged || toolsMoved { redrawStops() }
         if camera != store.cameraVersion {
             camera = store.cameraVersion
+            automaticOverview = false
+            fitTask?.cancel()
             if let viewport = store.viewport {
                 switch viewport {
                 case let .point(point, zoom):
@@ -172,25 +238,46 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
                 case let .recenter(point):
                     let view = map.camera
                     setView(GMSCameraPosition(target: point.coordinate, zoom: view.zoom, bearing: view.bearing, viewingAngle: view.viewingAngle))
-                case let .fit(points):
-                    if let first = points.first {
-                        var bounds = GMSCoordinateBounds(coordinate: first.coordinate, coordinate: first.coordinate)
-                        for p in points.dropFirst() { bounds = bounds.includingCoordinate(p.coordinate) }
-                        map.animate(with: GMSCameraUpdate.fit(bounds, withPadding: 36))
-                    }
+                case .fit:
+                    automaticOverview = true
+                    frameOverview(afterResize: false)
                 case .north:
                     map.animate(toBearing: 0)
                 }
             }
+        } else if resized && automaticOverview && store.focus == .free &&
+                    [.itinerary, .walking, .vehicle, .line].contains(store.page) {
+            frameOverview(afterResize: true)
         }
         let style = (underground ? tunnelStyle : dark ? nightStyle : streetStyle) ?? streetStyle
         if renderedStyle !== style {
             renderedStyle = style
-            map.overrideUserInterfaceStyle = underground ? .dark : .unspecified
+            map.overrideUserInterfaceStyle = underground || dark ? .dark : .light
             map.mapStyle = style
+            redrawStops()
         }
         nextUpdate = 0
         draw(now: Date.now.timeIntervalSince1970, gesture: false)
+    }
+    // Let the map adopt the final device bounds before fitting the overview.
+    // Moving a sheet leaves the device bounds unchanged. A pan or a pinch
+    // hands control to the passenger until another overview is requested.
+    private func frameOverview(afterResize: Bool) {
+        fitTask?.cancel()
+        fitTask = Task { @MainActor [weak self] in
+            if afterResize { try? await Task.sleep(for: .milliseconds(90)) }
+            guard !Task.isCancelled, let self, automaticOverview, !interaction,
+                  case let .fit(points) = store.viewport, let first = points.first else { return }
+            var bounds = GMSCoordinateBounds(coordinate: first.coordinate, coordinate: first.coordinate)
+            for point in points.dropFirst() { bounds = bounds.includingCoordinate(point.coordinate) }
+            let edge = HaltigoMap.overviewInsets(view: labelViewport, safe: map.safeAreaInsets, tools: localTools)
+            // A cross-country train can exceed the normal browsing range
+            // on a narrow phone. Let the SDK find the closest zoom that fits.
+            map.setMinZoom(5, maxZoom: 21)
+            let update = GMSCameraUpdate.fit(bounds, with: edge)
+            if UIAccessibility.isReduceMotionEnabled || afterResize { map.moveCamera(update) }
+            else { map.animate(with: update) }
+        }
     }
     private func setView(_ position: GMSCameraPosition) {
         rotation.reset()
@@ -232,8 +319,8 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         if dot?.map == nil { dot?.map = map; accuracy?.map = map }
         return point
     }
-    private func icon(_ label: String, color: String, dot: CGFloat = 0) -> UIImage {
-        let key = "\(label).\(color).\(dot)" as NSString
+    private func icon(_ label: String, color: String, dot: CGFloat = 0, rim: String? = nil) -> UIImage {
+        let key = "\(label).\(color).\(dot).\(rim ?? "")" as NSString
         if let cached = icons.object(forKey: key) { return cached }
         let tint = UIColor(transit: color)
         let font = UIFont.systemFont(ofSize: 12, weight: .bold)
@@ -244,11 +331,13 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             let frame = CGRect(x: 3, y: 3, width: w, height: h)
             let path = UIBezierPath(roundedRect: frame, cornerRadius: dot > 0 ? h / 2 : 9)
             canvas.cgContext.setShadow(offset: .init(width: 0, height: 1), blur: 3, color: UIColor.black.withAlphaComponent(0.28).cgColor)
-            UIColor.white.setFill()
+            let outline = rim.map { UIColor(transit: $0) } ?? .white
+            outline.setFill()
             path.fill()
             canvas.cgContext.setShadow(offset: .zero, blur: 0, color: nil)
             tint.setFill()
-            UIBezierPath(roundedRect: frame.insetBy(dx: 2, dy: 2), cornerRadius: dot > 0 ? h / 2 : 7).fill()
+            let inset: CGFloat = rim == nil ? 2 : 1
+            UIBezierPath(roundedRect: frame.insetBy(dx: inset, dy: inset), cornerRadius: dot > 0 ? h / 2 : 9 - inset).fill()
             if dot == 0 { (label as NSString).draw(at: CGPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2), withAttributes: options) }
         }
         icons.setObject(image, forKey: key)
@@ -349,16 +438,31 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             lastStops = store.trip?.calls.map(\.stop) ?? []
         } else if store.page == .itinerary {
             lastStops = store.itinerary?.legs.flatMap { [$0.from.stop, $0.to.stop] } ?? []
+        } else if store.page == .line {
+            lastStops = store.line?.variants.first?.stops ?? []
         } else { lastStops = store.area.stops }
-        if let selected = store.board?.stop, !focused { lastStops.insert(selected, at: 0) }
+        if let selected = store.board?.stop, store.page == .board { lastStops.insert(selected, at: 0) }
         redrawStops()
     }
+    private var localTools: CGRect {
+        toolFrame.isEmpty ? .null : map.convert(toolFrame, from: map.window).insetBy(dx: -5, dy: -5)
+    }
+
+    private var labelViewport: CGRect {
+        map.bounds.inset(by: map.padding).inset(by: map.safeAreaInsets)
+    }
+    private func attribution(in view: CGRect) -> CGRect {
+        CGRect(x: view.minX, y: view.maxY - 43, width: 136, height: 43)
+    }
+
     private func redrawStops() {
         stops.forEach { $0.map = nil }
         stops = []
         let zoom = Int(map.camera.zoom)
         lastZoomLevel = zoom
-        guard zoom >= 12, store.page != .walking else { return }
+        let journey = store.page == .itinerary
+        let showEnds = journey || focused || store.page == .line
+        guard zoom >= 12 || showEnds, store.page != .walking else { return }
         var labels = [CGRect]()
         let screen = map.bounds.insetBy(dx: -70, dy: -45)
         let now = Date.now.timeIntervalSince1970
@@ -368,30 +472,48 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             let at = projection.point(for: pose.coord.coordinate)
             if screen.contains(at) { labels.append(CGRect(x: at.x - 35, y: at.y - 70, width: 70, height: 83)) }
         }
-        let view = map.bounds.inset(by: map.padding)
+        let view = labelViewport
         let visible = view.insetBy(dx: 4, dy: 8)
-        labels.append(CGRect(x: view.minX, y: view.maxY - 43, width: 136, height: 43))
+        labels.append(attribution(in: view))
+        if !toolFrame.isEmpty { labels.append(localTools) }
+        let labelLimit = min(7, max(3, Int((view.width * view.height / 17_000).rounded())))
         if let location = store.mapReading {
             let at = projection.point(for: location.point.coordinate)
             labels.append(CGRect(x: at.x - 19, y: at.y - 19, width: 38, height: 38))
         }
         let obstacles = labels.count
         var shown = Set<String>()
-        for stop in lastStops.prefix(160) {
+        let ends = showEnds ? [lastStops.first, lastStops.last].compactMap { $0 } : []
+        for stop in ends + lastStops.prefix(160) {
+            let priority = journey || ends.contains(stop)
+            if !priority && zoom < 12 { continue }
             guard shown.insert(stop.operator + "." + stop.id).inserted else { continue }
             let position = projection.point(for: stop.coord.coordinate)
             if !screen.contains(position) { continue }
-            let name = String((stop.short ?? stop.label(store.language)).prefix(22))
-            let w = min(210, max(64, CGFloat(name.count) * 7.6 + 25))
-            let rect = CGRect(x: position.x - w / 2, y: position.y - 35, width: w, height: 42)
-            let named = zoom >= 15 && labels.count - obstacles < 7 && visible.contains(rect) && !labels.contains(where: { $0.intersects(rect) })
+            let fullName = stop.short ?? stop.label(store.language)
+            let name = fullName.count > 22 ? String(fullName.prefix(21)) + "…" : fullName
+            let candidate: UIImage?
+            if priority || zoom >= 15 {
+                candidate = map.overrideUserInterfaceStyle == .dark
+                    ? icon(name, color: "#303c54", rim: "#697c9c")
+                    : icon(name, color: "#ffffff")
+            } else { candidate = nil }
+            let w = candidate?.size.width ?? 0
+            let x = min(max(visible.minX, position.x - w / 2), visible.maxX - w)
+            let rect = CGRect(x: x, y: position.y - 35, width: w, height: 42)
+            // A marker anchor can move within its image only. A point outside the map
+            // would leave a clipped name at the edge, even if its proposed label fits.
+            let named = candidate != nil && visible.contains(position) &&
+                (priority || labels.count - obstacles < labelLimit) && visible.contains(rect)
+                && !labels.contains(where: { $0.intersects(rect) })
             if named { labels.append(rect) }
             else if labels.prefix(obstacles).contains(where: { $0.contains(position) }) { continue }
             let marker = GMSMarker(position: stop.coord.coordinate)
-            marker.icon = named ? icon(name, color: "#ffffff") : icon("•", color: "#16233d", dot: 11)
-            marker.groundAnchor = CGPoint(x: 0.5, y: named ? 1 : 0.5)
+            marker.icon = named ? candidate : icon("•", color: "#16233d", dot: 11)
+            marker.groundAnchor = CGPoint(x: named ? max(0, min(1, (position.x - x) / w)) : 0.5,
+                                          y: named ? 1 : 0.5)
             marker.zIndex = named ? 42 : 41
-            marker.title = name
+            marker.title = stop.label(store.language)
             marker.userData = stop
             marker.map = map
             stops.append(marker)
@@ -410,7 +532,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
     }
 
     private func follow(target: Geo?, heading: Double?, time: Double) {
-        guard !interaction, !following, let target, time >= focusEnd else {
+        guard contact.fingers == 0, !interaction, !following, let target, time >= focusEnd else {
             rotation.reset()
             if target == nil || interaction { pan.reset() }
             return
@@ -468,7 +590,34 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             ? GroundLens(center: projection.point(for: current.target), size: map.bounds.size) {
                 Geo(projection.coordinate(for: $0))
             } : nil
-        var spots: [(footprint: VehicleFootprint, vehicles: [Vehicle], point: Geo, lift: Double)] = []
+        let viewport = labelViewport
+        let logo = attribution(in: viewport)
+        let controls = localTools
+        var spots: [(footprint: VehicleFootprint, vehicles: [Vehicle], point: Geo, lift: Double,
+                     badge: UIImage, rendering: FleetDraw?)] = []
+        func badge(_ group: [Vehicle]) -> UIImage {
+            let first = group[0]
+            var name = first.line.name
+            if group.count > 1 {
+                let lines = group.reduce(into: [String]()) { labels, next in
+                    if !labels.contains(next.line.name) { labels.append(next.line.name) }
+                }
+                name = lines.count == 2 && lines.joined().count <= 9
+                    ? lines.joined(separator: " · ") : name + " ×\(group.count)"
+            }
+            if group.contains(where: { $0.estimated(at: Int(now)) }) { name = "≈ " + name }
+            else if Int(now) - first.time >= 20 { name = "◷ " + name }
+            return icon(name, color: first.line.color)
+        }
+        func combine(_ members: [Vehicle], into i: Int) {
+            for member in members where !spots[i].vehicles.contains(where: { $0.id == member.id }) {
+                spots[i].vehicles.append(member)
+            }
+            let image = badge(spots[i].vehicles)
+            spots[i].badge = image
+            let lift = spots[i].lift
+            spots[i].footprint.placeLabel(image.size, lift: lift, viewport: viewport, tools: controls)
+        }
         for train in vehicles {
             guard let pose = focused ? focusedPose : train.position(now) else { continue }
             let item = train.item
@@ -489,39 +638,48 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
                     lift = 1.2 + min(1.6, model.height * scale / 24)
                 }
             }
-            let caption = icon(item.line.name, color: item.line.color)
+            let caption = badge([item])
             let footprint = VehicleFootprint(
                 center: screen, badge: caption.size, lift: lift,
                 length: rendering.map { $0.size * $0.model.length } ?? 0,
                 width: rendering.map { max(9, $0.size * 3) } ?? 0,
-                angle: (pose.heading() ?? 0) - current.bearing)
+                angle: (pose.heading() ?? 0) - current.bearing, tilt: lens?.angle ?? 0,
+                viewport: viewport, tools: controls)
             if let i = spots.firstIndex(where: { $0.footprint.overlaps(footprint) }) {
-                if !spots[i].vehicles.contains(where: { $0.id == item.id }) { spots[i].vehicles.append(item) }
+                combine([item], into: i)
                 continue
             }
             if let rendering { items.append(rendering) }
-            spots.append((footprint, [item], pose.coord, lift))
+            spots.append((footprint, [item], pose.coord, lift, caption, rendering))
         }
-        for spot in spots {
-            let item = spot.vehicles[0]
-            let lines = spot.vehicles.reduce(into: [String]()) { labels, next in
-                if !labels.contains(next.line.name) { labels.append(next.line.name) }
+        // A combined label may be wider than its first line. Resolve the
+        // new overlaps before rendering a second model underneath it.
+        if spots.contains(where: { $0.vehicles.count > 1 }) {
+            var index = 1
+            while index < spots.count {
+                if let j = spots[..<index].firstIndex(where: { $0.footprint.overlaps(spots[index].footprint) }) {
+                    combine(spots.remove(at: index).vehicles, into: j)
+                    index = max(1, j)
+                } else { index += 1 }
             }
-            let name = lines.count == 2 && lines.joined().count <= 9
-                ? lines.joined(separator: " · ")
-                : item.line.name + (spot.vehicles.count == 1 ? "" : " ×\(spot.vehicles.count)")
+            items = spots.compactMap(\.rendering)
+        }
+        bodyTargets.removeAll(keepingCapacity: true)
+        for spot in spots {
+            if spot.rendering != nil { bodyTargets.append((spot.footprint, spot.vehicles)) }
+            guard focused || spot.footprint.labelFits(in: viewport, tools: controls, attribution: logo) else { continue }
+            let item = spot.vehicles[0]
             let marker = markers[item.id] ?? GMSMarker()
             if markers[item.id] == nil {
                 marker.zIndex = 100
                 markers[item.id] = marker
             }
-            let badge = icon(name, color: item.line.color)
-            if marker.icon !== badge { marker.icon = badge }
+            if marker.icon !== spot.badge { marker.icon = spot.badge }
             if (marker.userData as? [Vehicle])?.map(\.id) != spot.vehicles.map(\.id) {
                 marker.userData = spot.vehicles
                 marker.title = spot.vehicles.map { "\($0.badge) · \($0.destination)" }.joined(separator: ", ")
             }
-            let anchor = CGPoint(x: 0.5, y: spot.lift)
+            let anchor = CGPoint(x: spot.footprint.anchorX, y: spot.lift)
             if marker.groundAnchor != anchor { marker.groundAnchor = anchor }
             if Geo(marker.position) != spot.point { marker.position = spot.point.coordinate }
             if marker.map == nil { marker.map = map }
@@ -535,6 +693,8 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
 
     func mapView(_ mapView: GMSMapView, willMove gesture: Bool) {
         if gesture && !interaction {
+            automaticOverview = false
+            fitTask?.cancel()
             rotation.reset()
             pan.reset()
             store.mapGesture()
@@ -553,6 +713,12 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         draw(now: Date.now.timeIntervalSince1970, gesture: true)
     }
     func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
+        // Keep only the extra range needed for this overview. Tighten the
+        // limit after zooming in without ever moving the current camera.
+        let floor = min(position.zoom, browsingZoom)
+        if floor > mapView.minZoom + 0.001 {
+            mapView.setMinZoom(floor, maxZoom: 21)
+        }
         let hadGesture = interaction
         interaction = false
         if hadGesture {
@@ -571,7 +737,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             focusEnd = lastPan + 0.08
         }
         if lastDetail != (position.zoom >= 16.5) { redrawNetwork() }
-        else if hadGesture || lastZoomLevel != Int(position.zoom) { redrawStops() }
+        else if hadGesture || automaticOverview || lastZoomLevel != Int(position.zoom) { redrawStops() }
         let point = Geo(position.target)
         if hadGesture || abs(store.zoom - position.zoom) > 0.1 || store.center.distance(point) > 200 {
             Task { @MainActor [weak self] in self?.store.changeViewport(point, position.zoom) }
@@ -582,13 +748,30 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
     func mapView(_ mapView: GMSMapView, didTap marker: GMSMarker) -> Bool {
         if store.active { return true }
         if let stop = marker.userData as? Stop { store.openBoard(stop) }
-        if let runs = marker.userData as? [Vehicle], let first = runs.first {
-            if runs.count == 1 { store.openTrip(first.run) }
-            else { store.vehicleChoices = runs }
-        }
+        if let runs = marker.userData as? [Vehicle] { choose(runs) }
         return true
     }
-    func mapView(_ mapView: GMSMapView, didTapAt coordinate: CLLocationCoordinate2D) { store.level = .small }
+    private func choose(_ runs: [Vehicle]) {
+        guard let first = runs.first else { return }
+        if runs.count == 1 { store.openTrip(first.run) }
+        else { store.vehicleChoices = runs }
+    }
+    func mapView(_ mapView: GMSMapView, didTapAt coordinate: CLLocationCoordinate2D) {
+        if !store.active && !focused {
+            let at = mapView.projection.point(for: coordinate)
+            var distance: CGFloat = 22
+            var picked: [Vehicle]?
+            for target in bodyTargets {
+                let d = target.area.distanceToBody(from: at)
+                if d <= distance {
+                    distance = d
+                    picked = target.runs
+                }
+            }
+            if let picked { choose(picked); return }
+        }
+        store.level = .small
+    }
     func mapView(_ mapView: GMSMapView, didLongPressAt coordinate: CLLocationCoordinate2D) {
         let p = Geo(coordinate)
         guard !store.active, p.inRegion else { return }

@@ -1,19 +1,30 @@
+import Combine
 import SwiftUI
 
 struct Panel: View {
     let sidebar: Bool
     var compact = false
+    var shortPane = false
     @Environment(Dashboard.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var searching: Bool
     @State private var afterSearch: (() -> Void)?
 
-    // Let the text field resign first responder before its tab is removed
-    // and the system sheet shrinks to the stop or journey.
+    @State private var keyboardVisible = false
+
+    // Resigning focus starts a keyboard animation. Removing its tab and
+    // shrinking the sheet mid-animation can leave the map unresponsive.
     private func leaveSearch(_ action: @escaping () -> Void) {
-        guard searching else { action(); return }
+        guard afterSearch == nil else { return }
+        guard searching || keyboardVisible else { action(); return }
         afterSearch = action
         searching = false
+    }
+
+    private func finishSearch() {
+        guard let action = afterSearch else { return }
+        afterSearch = nil
+        if store.page == .search && !searching { action() }
     }
 
     private var title: String {
@@ -37,45 +48,44 @@ struct Panel: View {
     private var page: some View {
         let lang = store.language
         let searchHeader = store.page == .search && sidebar
+        let pinBoarding = store.page == .vehicle && !sidebar && store.level != .small && !typeSize.isAccessibilitySize
         return VStack(spacing: 0) {
             if store.page != .home {
-                GlassEffectContainer(spacing: 10) {
-                    HStack(spacing: store.page == .vehicle ? 8 : 12) {
-                        if store.active && (store.page == .ride || store.page == .walking) {
-                            CircleAction(label: lang.text("Arrêter"), symbol: "stop.fill", tint: .red) { store.stopGuidance() }
-                        } else {
-                            CircleAction(label: lang.text("Retour"), symbol: "chevron.left") {
-                                leaveSearch { store.back() }
-                            }
+                HStack(spacing: store.page == .vehicle ? 8 : 12) {
+                    if store.active && (store.page == .ride || store.page == .walking) {
+                        CircleAction(label: lang.text("Arrêter"), symbol: "stop.fill", tint: .red) { store.stopGuidance() }
+                    } else {
+                        CircleAction(label: lang.text("Retour"), symbol: "chevron.left") {
+                            leaveSearch { store.back() }
                         }
-                        if searchHeader {
-                            SearchField(focused: $searching, compact: true)
+                    }
+                    if searchHeader {
+                        SearchField(focused: $searching, compact: true)
+                    } else {
+                        if store.page == .vehicle, let trip = store.trip {
+                            LineBadge(line: trip.line, badge: trip.badge)
+                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                .frame(maxWidth: 98).fixedSize()
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(lang.text("Ligne") + " " + trip.badge)
+                                .accessibilityIdentifier("vehicle.badge")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(trip.destination).font(.headline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                                    .accessibilityAddTraits(.isHeader)
+                                Text(lang.network(trip.line.operator) + " · " + lang.text(trip.line.mode.label))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
                         } else {
-                            if store.page == .vehicle, let trip = store.trip {
-                                LineBadge(line: trip.line, badge: trip.badge)
-                                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                                    .frame(maxWidth: 98).fixedSize()
-                                    .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel(lang.text("Ligne") + " " + trip.badge)
-                                    .accessibilityIdentifier("vehicle.badge")
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(trip.destination).font(.headline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                                        .accessibilityAddTraits(.isHeader)
-                                    Text(lang.network(trip.line.operator) + " · " + lang.text(trip.line.mode.label))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
-                            } else {
-                                Text(lang.text(title))
-                                    .font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                                    .minimumScaleFactor(0.82)
-                            }
-                            if store.page != .vehicle || store.trip == nil { Spacer(minLength: 0) }
-                            if store.page == .filters && compact { ApplyFilters(small: true) }
-                            else if store.page == .board, let stop = store.board?.stop { StarButton(stop: stop) }
-                            else if !store.active && store.history.count > 1 {
-                                CircleAction(label: lang.text("Fermer"), symbol: "xmark") { leaveSearch { store.home() } }
-                            }
+                            Text(lang.text(title))
+                                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                                .minimumScaleFactor(0.82)
+                        }
+                        if store.page != .vehicle || store.trip == nil { Spacer(minLength: 0) }
+                        if store.page == .filters && compact { ApplyFilters(small: true) }
+                        else if store.page == .board, let stop = store.board?.stop { StarButton(stop: stop) }
+                        else if !store.active && store.history.count > 1 {
+                            CircleAction(label: lang.text("Fermer"), symbol: "xmark") { leaveSearch { store.home() } }
                         }
                     }
                 }
@@ -100,16 +110,16 @@ struct Panel: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     switch store.page {
-                    case .home: HomePanel(sidebar: sidebar)
+                    case .home: HomePanel(sidebar: sidebar, tight: sidebar && compact)
                     case .search: SearchPanel(leave: leaveSearch)
                     case .planner: PlannerPanel()
-                    case .filters: FilterPanel()
-                    case .favorites: StopList(stops: store.favorites, empty: "Ajoute un arrêt à tes favoris avec l’étoile.")
+                    case .filters: FilterPanel(tight: shortPane)
+                    case .favorites: FavoritesPanel(rows: store.favorites)
                     case .board: BoardPanel()
                     case .line: LinePanel()
                     case .journeys: JourneysPanel()
                     case .itinerary: ItineraryPanel()
-                    case .vehicle: VehiclePanel(sidebar: sidebar)
+                    case .vehicle: VehiclePanel(sidebar: sidebar, pinned: pinBoarding)
                     case .walking: WalkPanel()
                     case .ride: RidePanel()
                     case .alerts: Warnings(alerts: store.alerts, empty: true)
@@ -118,30 +128,52 @@ struct Panel: View {
                 }.padding(.horizontal, 18).padding(.bottom, store.page == .home && !sidebar && store.level == .small ? 0 : 20).padding(.top, 5)
             }
             .scrollDismissesKeyboard(.interactively)
+            .scrollEdgeEffectStyle(.hard, for: .bottom)
             .id(store.page)
+            if pinBoarding, let trip = store.trip, trip.display?.done != true, store.canBoard {
+                BoardVehicle().padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 12)
+            }
             if store.page == .filters && !compact {
                 ApplyFilters().padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 10)
             }
         }
-        .padding(.top, searchHeader ? 7 : sidebar ? 12 : 22)
+        .padding(.top, searchHeader ? 7 : sidebar ? 10 : 20)
     }
 
     var body: some View {
         @Bindable var store = store
         let lang = store.language
         Group {
-            // In a short sidebar the keyboard and tab bar otherwise cover
-            // every result. Keep the text field mounted as focus changes.
-            if let tab = store.mainTab, !(sidebar && compact && store.page == .search) {
-                TransitDock(tab: tab) { page }
+            // On a half-open display the dock can intercept a swipe intended
+            // for the last row of lines. Back and Apply stay pinned above it.
+            let editing = sidebar && compact && store.page == .search
+            let choosing = shortPane && store.page == .filters
+            if let tab = store.mainTab, !choosing {
+                // A keyboard can turn a tall window into a short one. Keep
+                // the same TextField mounted throughout that transition.
+                TransitDock(tab: tab) {
+                    page.toolbar(editing ? .hidden : .automatic, for: .tabBar)
+                }
             } else {
                 page
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            if store.page == .search { keyboardVisible = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            keyboardVisible = false
+            finishSearch()
+        }
         .onChange(of: searching) { _, focused in
-            guard !focused, let action = afterSearch else { return }
-            afterSearch = nil
-            if store.page == .search { action() }
+            if !focused && !keyboardVisible { finishSearch() }
+        }
+        .task(id: afterSearch != nil) {
+            // A floating keyboard or a change of display may omit didHide.
+            guard afterSearch != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(520)) } catch { return }
+            keyboardVisible = false
+            finishSearch()
         }
         .confirmationDialog(lang.text("Quel véhicule veux-tu suivre ?"), isPresented: Binding(
             get: { !store.vehicleChoices.isEmpty },
@@ -155,6 +187,7 @@ struct Panel: View {
         .sheet(isPresented: $store.timePicker) {
             let start = store.scheduled ? store.at : Date.now.addingTimeInterval(store.pickerArrival ? 7200 : 300)
             TimePanel(date: store.page == .board ? (store.boardAt ?? .now) : start, arrive: store.pickerArrival)
+                .presentationBackground(Color.panelBase)
                 .presentationDetents([.height(444), .large])
                 .presentationDragIndicator(.visible)
         }
@@ -169,11 +202,12 @@ struct CircleAction: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).font(.body.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(tint)
-                .frame(width: 44, height: 44).contentShape(.circle)
+                .frame(width: 44, height: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .background(Color.panelTile, in: .circle.inset(by: 4))
         .accessibilityLabel(label)
     }
 }
@@ -206,7 +240,7 @@ struct Chip: View {
             .frame(maxWidth: .infinity, minHeight: stacked ? 64 : 46)
             .contentShape(.rect(cornerRadius: 22))
         }.buttonStyle(.plain)
-        .glassEffect(.regular.tint(selected ? .sunflower : prominent ? Color.accentColor.opacity(0.15) : nil).interactive(), in: .rect(cornerRadius: stacked ? 22 : 30))
+        .background(selected ? Color.sunflower : prominent ? .accentTile : .panelTile, in: .rect(cornerRadius: stacked ? 17 : 23))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -255,7 +289,7 @@ struct Row: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(.background.opacity(0.55), in: .rect(cornerRadius: 19))
+            .background(Color.panelTile, in: .rect(cornerRadius: 18))
             .contentShape(.rect)
         }.buttonStyle(.plain)
     }
@@ -290,22 +324,62 @@ struct StarButton: View {
     }
 }
 
+private struct FavoritesPanel: View {
+    @Environment(Dashboard.self) private var store
+    // The star changes immediately. Keep its row under the passenger's
+    // finger until the next visit, so a second tap is a safe undo.
+    @State var rows: [Stop]
+    var body: some View {
+        let lang = store.language
+        let saved = Set(rows.map(\.id))
+        let nearby = store.suggestions.filter { !saved.contains($0.id) }.prefix(5)
+        if saved.isEmpty {
+            HStack(spacing: 10) {
+                let empty = store.favorites.isEmpty
+                Image(systemName: empty ? "star" : "star.fill").accessibilityHidden(true)
+                    .frame(width: 21)
+                // Measure both messages so the row doesn't move, including
+                // when a translated instruction wraps to a second line.
+                ZStack(alignment: .leading) {
+                    Text(lang.text("Ajoute un arrêt à tes favoris avec l’étoile."))
+                        .opacity(empty ? 1 : 0).accessibilityHidden(!empty)
+                    Text(lang.text("Ajouté aux favoris"))
+                        .opacity(empty ? 0 : 1).accessibilityHidden(empty)
+                }.font(.subheadline.weight(.medium))
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.selectionTile, in: .rect(cornerRadius: 18))
+        }
+        Button { store.openTab(.search) } label: {
+            Label(lang.text("Chercher un arrêt"), systemImage: "magnifyingglass")
+        }.panelButton()
+        StopList(stops: rows, showStars: true)
+        if !nearby.isEmpty {
+            Text(lang.text("Arrêts à proximité")).font(.headline)
+            StopList(stops: Array(nearby), showStars: true)
+        }
+    }
+}
+
 struct StopList: View {
     @Environment(Dashboard.self) private var store
     let stops: [Stop]
     var empty = ""
     var pick: ((Place) -> Void)?
+    var showStars = false
     var body: some View {
         let lang = store.language
         if stops.isEmpty && !empty.isEmpty {
             Text(lang.text(empty)).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 15)
         }
         ForEach(stops) { stop in
-            Row(icon: (stop.modes.first ?? .bus).symbol, title: stop.label(lang),
-                detail: lang.network(stop.operator) + " · " + stop.modes.map { lang.text($0.label) }.joined(separator: ", "),
-                network: stop.operator) {
-                if let pick { pick(stop.point) } else { store.openBoard(stop) }
-            }.accessibilityIdentifier("station." + stop.operator + "." + stop.name)
+            HStack(spacing: 6) {
+                Row(icon: (stop.modes.first ?? .bus).symbol, title: stop.label(lang),
+                    detail: lang.network(stop.operator) + " · " + stop.modes.map { lang.text($0.label) }.joined(separator: ", "),
+                    network: stop.operator) {
+                    if let pick { pick(stop.point) } else { store.openBoard(stop) }
+                }.accessibilityIdentifier("station." + stop.operator + "." + stop.name)
+                if showStars { StarButton(stop: stop) }
+            }
         }
     }
 }
@@ -344,10 +418,11 @@ struct Warnings: View {
 struct HomePanel: View {
     @Environment(Dashboard.self) private var store
     let sidebar: Bool
+    let tight: Bool
     var body: some View {
         let lang = store.language
         let full = sidebar || store.level == .large
-        PlannerPanel(collapsed: !sidebar && store.level == .small, showsFilters: full)
+        PlannerPanel(collapsed: !sidebar && store.level == .small, showsFilters: full, tight: tight)
         if full {
             Divider().padding(.top, 6)
             if store.hasNews { NewsButton(compact: true) }
@@ -356,7 +431,7 @@ struct HomePanel: View {
             if store.lastQuery == nil && !store.offline && store.suggestions.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 44)
             } else {
-                StopList(stops: store.suggestions, empty: store.offline ? "Hors connexion" : "Aucun arrêt à proximité")
+                StopList(stops: store.suggestions, empty: store.offline ? "Hors connexion" : "Aucun arrêt à proximité", showStars: true)
             }
         }
     }
@@ -369,6 +444,7 @@ func filterName(_ filter: Filter, _ lang: Language) -> String {
 
 struct FilterPanel: View {
     var inline = false
+    var tight = false
     @Environment(Dashboard.self) private var store
     @Environment(\.dynamicTypeSize) private var type
     private var columns: [GridItem] {
@@ -378,7 +454,7 @@ struct FilterPanel: View {
     var body: some View {
         let lang = store.language
         let reset = store.filter != Filter() || store.pendingMetro != nil
-        VStack(alignment: .leading, spacing: inline ? 8 : 13) {
+        VStack(alignment: .leading, spacing: tight ? 6 : inline ? 8 : 13) {
             let stack = type >= .xxLarge
             let layout = stack ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
                 : AnyLayout(HStackLayout(spacing: 6))
@@ -392,43 +468,40 @@ struct FilterPanel: View {
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 .foregroundStyle(reset ? Color.accentColor : .secondary)
                 .disabled(!reset)
-            }.padding(.vertical, stack ? 0 : -5)
-            GlassEffectContainer(spacing: 4) {
-                LazyVGrid(columns: columns, spacing: 7) {
-                    ForEach(["sncb", "tec", "stib", "delijn"], id: \.self) { network in
-                        TransportOption(title: lang.network(network), dot: .network(network),
-                                        selected: store.filter.network == network) {
-                            store.filter.selectNetwork(network)
-                            store.filterChanged()
-                        }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            LazyVGrid(columns: columns, spacing: 7) {
+                ForEach(["sncb", "tec", "stib", "delijn"], id: \.self) { network in
+                    TransportOption(title: lang.network(network), dot: .network(network),
+                                    selected: store.filter.network == network) {
+                        store.filter.selectNetwork(network)
+                        store.filterChanged()
                     }
                 }
             }
-            if !inline { Text(lang.text("Transport")).font(.headline).padding(.top, 6) }
-            GlassEffectContainer(spacing: 4) {
-                LazyVGrid(columns: columns, spacing: 7) {
-                    ForEach(Transport.allCases) { mode in
-                        TransportOption(title: lang.text(mode.label), symbol: mode.symbol, selected: store.filter.mode == mode) {
-                            store.filter.selectMode(mode)
-                            store.filterChanged()
-                        }
+            if !inline && !tight { Text(lang.text("Transport")).font(.headline).padding(.top, 6) }
+            LazyVGrid(columns: columns, spacing: 7) {
+                ForEach(Transport.allCases) { mode in
+                    TransportOption(title: lang.text(mode.label), symbol: mode.symbol, selected: store.filter.mode == mode) {
+                        store.filter.selectMode(mode)
+                        store.filterChanged()
                     }
                 }
             }
             if store.offersMetroShortcuts {
-                Text(lang.text("Métro léger de Charleroi"))
-                    .font(inline ? .subheadline.weight(.semibold) : .headline)
-                    .foregroundStyle(inline ? .secondary : .primary).padding(.top, 6)
-                GlassEffectContainer(spacing: 4) {
-                    LazyVGrid(columns: columns, spacing: 6) {
-                        TransportOption(title: lang.text("Toutes"), selected: selectedLine == nil) {
-                            store.filter.line = nil
-                            store.filterChanged()
-                        }
-                        ForEach(Dashboard.charleroiLines, id: \.self) { value in
-                            TransportOption(title: value, line: value, selected: selectedLine == value) {
-                                store.pickMetro(value)
-                            }
+                if !inline || !tight {
+                    Text(lang.text("Métro léger de Charleroi"))
+                        .accessibilityAddTraits(.isHeader)
+                        .font(inline ? .subheadline.weight(.semibold) : .headline)
+                        .foregroundStyle(inline ? .secondary : .primary).padding(.top, 6)
+                }
+                LazyVGrid(columns: columns, spacing: 6) {
+                    TransportOption(title: lang.text("Toutes"), selected: selectedLine == nil) {
+                        store.filter.line = nil
+                        store.filterChanged()
+                    }
+                    ForEach(Dashboard.charleroiLines, id: \.self) { value in
+                        TransportOption(title: value, line: value, selected: selectedLine == value) {
+                            store.pickMetro(value)
                         }
                     }
                 }
@@ -445,7 +518,7 @@ struct FilterPanel: View {
     }
 }
 
-private struct TransportOption: View {
+struct TransportOption: View {
     let title: String
     var symbol: String?
     var dot: Color?
@@ -471,29 +544,34 @@ private struct TransportOption: View {
         if scheme == .dark { return tint.mix(with: .white, by: 0.42) }
         return tint.mix(with: .black, by: line == "M3" ? 0.46 : 0.30)
     }
-    private var background: Color? {
-        if selected { return (tint ?? .sunflower).opacity(0.96) }
-        return tint?.opacity(0.16)
+    private var background: Color {
+        if selected {
+            if let tint, line != "M3" { return tint.mix(with: .black, by: 0.20) }
+            return tint ?? .sunflower
+        }
+        guard let tint else { return .panelTile }
+        return .panelBase.mix(with: tint, by: scheme == .dark ? 0.22 : 0.14)
     }
     var body: some View {
         Button(action: action) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    icon
-                    text.fixedSize()
-                }
-                VStack(spacing: 3) {
-                    icon
-                    text
-                }
+            // Change the whole mode row together. Per-button fitting made a
+            // single translated label push the row down when it was selected.
+            let stacked = symbol != nil && type <= .xLarge
+            let layout = stacked ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 4))
+            layout {
+                if stacked { icon.frame(height: 22) } else { icon }
+                text
             }
             .foregroundStyle(foreground)
             .padding(.horizontal, 4).padding(.vertical, 5)
-            .frame(maxWidth: .infinity, minHeight: symbol == nil ? 44 : 52)
+            .frame(maxWidth: .infinity, minHeight: stacked ? 56 : 44)
             .contentShape(.rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(background).interactive(), in: .rect(cornerRadius: 16))
+        .background(background, in: .rect(cornerRadius: 14))
+        .overlay {
+            if selected { RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.14)).allowsHitTesting(false) }
+        }
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -523,7 +601,7 @@ private struct ApplyFilters: View {
                     .frame(width: 44, height: 44).contentShape(.circle)
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.tint(Color.sunflower).interactive(), in: .circle)
+            .background(Color.sunflower, in: .circle.inset(by: 3))
             .accessibilityLabel(title)
             .disabled(store.pendingMetro != nil)
         } else {
@@ -578,7 +656,7 @@ struct SearchPanel: View {
                     store.filter = Filter()
                     store.filterChanged()
                     store.lookup()
-                }.buttonStyle(.glass)
+                }.panelButton()
             }
         }
         if store.selection == .departure {

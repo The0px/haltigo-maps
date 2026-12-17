@@ -43,6 +43,7 @@ export interface TransitStop {
   id: string
   operator: Operator
   name: string
+  short?: string
   coord: Coord
   modes: Mode[]
   names?: Partial<Record<Language, string>>
@@ -68,7 +69,7 @@ export interface SearchResult {
   lines: LineInfo[]
 }
 export type Status = 'planned' | 'updated' | 'cancelled' | 'skipped'
-// Supplemental bus outlook. Never use as an actual departure or a GPS fix.
+// Supplemental passage outlook. Never use as an actual departure or a GPS fix.
 export type RoadEstimate = {
   time: number
   delay: number
@@ -390,7 +391,18 @@ export function locateObservation(
   // has no reliable position on the published path, even while stationary.
   if (hit.distance > (trip.line.mode === 'bus' ? 17 : 32)) return
   const rolling = !fix.stopped && fix.speed != null && fix.speed >= 0.6
-  const radius = rolling ? 0 : fix.stopped ? 32 : trip.line.mode === 'bus' ? 13 : 18
+  // A relative network point is already measured along this shape. Applying
+  // a GPS tolerance would pull a departing vehicle back to the last stop
+  // whenever two bulletins give the same positive distance and no speed.
+  const radius = rolling
+    ? 0
+    : fix.source === 'network'
+      ? 0.5
+      : fix.stopped
+        ? 32
+        : trip.line.mode === 'bus'
+          ? 13
+          : 18
   // A train's antenna may still be behind the platform centre on departure.
   // Resume only when movement follows a measured halt and the validated
   // platform sequence has advanced. Never impose a fixed live dwell.
@@ -453,7 +465,9 @@ export function serviceProgress(trip: TripResult, now: number) {
       coast: located.coast,
       pendingDeparture: false,
       done: false,
-      waiting,
+      // Once a fresh fix has passed the origin, a later timetable estimate
+      // must not show the vehicle waiting to start.
+      waiting: waiting && located.index === window.origin,
     }
   if (observed) {
     // The operator may have closed a stop on a diverted segment. Prefer

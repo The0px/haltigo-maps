@@ -71,42 +71,48 @@ private val Night =
         tertiary = Color(0xFF7EDAB8),
         tertiaryContainer = Color(0xFF004D40),
         onTertiaryContainer = Color(0xFFAAF1D7),
-        surface = Color(0xFF17181B),
-        surfaceContainerLowest = Color(0xFF202125),
-        surfaceContainerHighest = Color(0xFF3B3B40),
+        surface = Color(0xFF131720),
+        surfaceContainerLowest = Color(0xFF1B202C),
+        surfaceContainerHighest = Color(0xFF364054),
         onPrimary = Color(0xFF071F49),
         onSecondary = Ink,
         onSurface = Color(0xFFF4F6FE),
         background = Color(0xFF10131C),
-        surfaceContainerLow = Color(0xFF242529),
-        surfaceContainer = Color(0xFF2D2E32),
-        surfaceContainerHigh = Color(0xFF36373C),
+        surfaceContainerLow = Color(0xFF1E2430),
+        surfaceContainer = Color(0xFF252C39),
+        surfaceContainerHigh = Color(0xFF2D3545),
         onSurfaceVariant = Color(0xFFC1C9DA),
         outlineVariant = Color(0xFF343E50),
     )
 
 @Composable
 internal fun HaltigoMobile(model: NativeDashboard) {
-    val dark = isSystemInDarkTheme()
+    val dark = model.appearance.dark(isSystemInDarkTheme())
+    PassengerBars(model.activity.window, dark)
     MaterialExpressiveTheme(colorScheme = if (dark) Night else Light) {
-        key(model.language) {
-            BackHandler(
-                enabled =
-                    model.intro > 0 && !model.welcomed ||
-                        model.welcomed && (model.page != Page.HOME || model.sheet != Sheet.COMPACT),
-            ) {
-                model.back()
-            }
-            Surface(Modifier.fillMaxSize()) {
-                if (!model.welcomed) Welcome(model)
-                else {
-                    MapScreen(model)
-                    HelpOverlay(model)
+        CompositionLocalProvider(LocalWindowFold provides windowFold(model.activity)) {
+            key(model.language) {
+                BackHandler(
+                    enabled =
+                        model.intro > 0 && !model.welcomed ||
+                            model.welcomed &&
+                                (model.page != Page.HOME || model.sheet != Sheet.COMPACT),
+                ) {
+                    model.back()
+                }
+                Surface(Modifier.fillMaxSize()) {
+                    if (!model.welcomed) Welcome(model)
+                    else {
+                        MapScreen(model)
+                        HelpOverlay(model)
+                    }
                 }
             }
         }
     }
 }
+
+@Composable internal fun usesNightPalette() = MaterialTheme.colorScheme.surface.luminance() < 0.18f
 
 @Composable
 internal fun Mark(size: Int = 42) {
@@ -147,9 +153,9 @@ internal fun SymbolButton(@DrawableRes icon: Int, text: String, onClick: () -> U
 internal fun Section(title: String) {
     Text(
         title,
-        Modifier.padding(top = 12.dp, bottom = 5.dp).semantics { heading() },
+        Modifier.padding(top = 9.dp, bottom = 3.dp).semantics { heading() },
         style = MaterialTheme.typography.titleLarge,
-        fontSize = 20.sp,
+        fontSize = 19.sp,
         letterSpacing = (-0.5).sp,
         fontWeight = FontWeight.Bold,
     )
@@ -169,12 +175,12 @@ internal fun Caption(value: String, modifier: Modifier = Modifier) {
 internal fun Brand(label: String, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
         val showName = maxWidth > 88.dp
-        val tight = maxWidth < 181.dp || LocalDensity.current.fontScale > 1.18
+        val tight = maxWidth < 186.dp || LocalDensity.current.fontScale > 1.18
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Mark(if (tight) 36 else 42)
+            Mark(if (tight) 34 else 38)
             if (showName)
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -219,17 +225,24 @@ internal fun Primary(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor = Sun, contentColor = Ink),
         shapes = ButtonDefaults.shapes(),
-        contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+        contentPadding =
+            ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight, hasStartIcon = icon != null),
     ) {
         icon?.let {
-            Symbol(it)
-            Spacer(Modifier.width(10.dp))
+            Symbol(it, size = 20)
+            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight)))
         }
-        Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            label,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
@@ -238,22 +251,38 @@ internal fun RowSymbol(@DrawableRes icon: Int, active: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val (bg, fg) =
         when (icon) {
-            R.drawable.ht_train_front -> Color(0xFFDCE9FF) to Color(0xFF134C96)
-            R.drawable.ht_train_front_tunnel -> Color(0xFFE9E1FF) to Color(0xFF543197)
-            R.drawable.ht_tram_front -> Color(0xFFCCF1E5) to Color(0xFF005940)
+            R.drawable.ht_locate_fixed,
+            R.drawable.ht_languages,
+            R.drawable.ht_book_open,
+            R.drawable.ht_train_front -> colors.primaryContainer to colors.onPrimaryContainer
+            R.drawable.ht_audio_lines,
+            R.drawable.ht_box,
+            R.drawable.ht_layers,
+            R.drawable.ht_train_front_tunnel ->
+                if (usesNightPalette()) Color(0xFF43316D) to Color(0xFFEDE4FF)
+                else Color(0xFFE9E1FF) to Color(0xFF543197)
+            R.drawable.ht_footprints,
+            R.drawable.ht_smartphone,
+            R.drawable.ht_shield_check,
+            R.drawable.ht_users,
+            R.drawable.ht_tram_front -> colors.tertiaryContainer to colors.onTertiaryContainer
+            R.drawable.ht_map_pin,
+            R.drawable.ht_building_complex,
             R.drawable.ht_bus_front -> colors.secondaryContainer to colors.onSecondaryContainer
+            R.drawable.ht_bell ->
+                if (usesNightPalette()) Color(0xFF622C3D) to Color(0xFFFFDAE0)
+                else Color(0xFFFFDFE4) to Color(0xFF922742)
             R.drawable.ht_sparkles -> Ink to Sun
-            R.drawable.ht_users -> colors.tertiaryContainer to colors.onTertiaryContainer
             else -> Color.Transparent to if (active) colors.primary else colors.onSurfaceVariant
         }
     if (bg == Color.Transparent) {
         Symbol(icon, size = 23, tint = fg)
     } else {
         Box(
-            Modifier.size(42.dp).background(bg, RoundedCornerShape(15.dp)),
+            Modifier.size(38.dp).background(bg, RoundedCornerShape(13.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Symbol(icon, size = 23, tint = fg)
+            Symbol(icon, size = 21, tint = fg)
         }
     }
 }
@@ -387,7 +416,7 @@ internal fun <T> ChoiceStrip(
 ) {
     val palette = MaterialTheme.colorScheme
     val scale = LocalDensity.current.fontScale
-    val dark = isSystemInDarkTheme()
+    val dark = usesNightPalette()
     val spacing = ButtonGroupDefaults.ConnectedSpaceBetween
     val colors =
         ToggleButtonDefaults.colors(
@@ -624,33 +653,75 @@ internal fun PermissionList(model: NativeDashboard) {
 }
 
 @Composable
+private fun WelcomeBrand() {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Mark(54)
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Haltigo Maps",
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.headlineSmall,
+                    letterSpacing = (-0.7).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.extraLarge,
+                ) {
+                    Text(
+                        tr("Bêta"),
+                        Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Caption(tr("Tes transports en Belgique"))
+        }
+    }
+    Image(
+        painterResource(R.drawable.ht_belgium),
+        null,
+        Modifier.fillMaxWidth().aspectRatio(408f / 156f).clip(MaterialTheme.shapes.extraLarge),
+    )
+}
+
+@Composable
 private fun Welcome(model: NativeDashboard) {
     val step = model.intro
     if (step >= 3) {
         GuideTour(model.guide, model::back, model::completeIntro)
         return
     }
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+    ReadingPane(
+        leadWithExample = true,
+        example = {
+            Column(
+                Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                WelcomeBrand()
+            }
+        },
+    ) { divided, compact ->
         Column(
             Modifier.widthIn(max = 540.dp)
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 14.dp),
+                .padding(
+                    horizontal = if (compact) 12.dp else 20.dp,
+                    vertical = if (compact) 4.dp else 9.dp,
+                ),
         ) {
-            Row(
-                Modifier.fillMaxWidth().height(52.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (step > 0)
-                    IconButton(onClick = model::back) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour"))
-                    }
-                LinearWavyProgressIndicator(
-                    progress = { (step + 1) / 4f },
-                    modifier = Modifier.weight(1f),
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                )
-            }
+            GuideProgress(step, 3, if (step > 0) model::back else null)
             AnimatedContent(
                 targetState = step,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -660,52 +731,28 @@ private fun Welcome(model: NativeDashboard) {
                     Modifier.fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement =
+                        Arrangement.spacedBy(
+                            if (compact) 5.dp else 12.dp,
+                            if (divided || compact && index == 0) Alignment.CenterVertically
+                            else Alignment.Top,
+                        ),
                 ) {
                     if (index == 0) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Mark(54)
-                            Column(Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        "Haltigo Maps",
-                                        Modifier.weight(1f, fill = false),
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        letterSpacing = (-0.7).sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        shape = MaterialTheme.shapes.extraLarge,
-                                    ) {
-                                        Text(
-                                            tr("Bêta"),
-                                            Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                                Caption(tr("Tes transports en Belgique"))
+                        if (!divided && !compact) WelcomeBrand()
+                        if (compact) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (!divided) Mark(32)
+                                Section(tr("Choisis ta langue"))
                             }
+                            ChoiceStrip(languages, model.language, onPick = model::chooseLanguage)
+                        } else {
+                            Section(tr("Choisis ta langue"))
+                            LanguageList(model)
                         }
-                        Image(
-                            painterResource(R.drawable.ht_belgium),
-                            null,
-                            Modifier.fillMaxWidth()
-                                .aspectRatio(408f / 156f)
-                                .clip(MaterialTheme.shapes.extraLarge),
-                        )
-                        Section(tr("Choisis ta langue"))
-                        LanguageList(model)
                     } else {
                         Text(
                             when (index) {
@@ -713,16 +760,19 @@ private fun Welcome(model: NativeDashboard) {
                                 2 -> tr("Autorisations")
                                 else -> tr("Comment ça marche")
                             },
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
+                            style =
+                                if (compact) MaterialTheme.typography.titleLarge
+                                else MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
                         )
                         when (index) {
                             1 -> {
-                                Caption(
-                                    tr(
-                                        "La carte s’ouvrira ici. Tu peux modifier ce choix dans les paramètres.",
-                                    ),
-                                )
+                                if (!compact)
+                                    Caption(
+                                        tr(
+                                            "La carte s’ouvrira ici. Tu peux modifier ce choix dans les paramètres.",
+                                        ),
+                                    )
                                 Regions(model)
                             }
                             2 -> PermissionList(model)
@@ -730,7 +780,7 @@ private fun Welcome(model: NativeDashboard) {
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
             Primary(
                 if (step == 2) tr("Découvrir Haltigo") else tr("Continuer"),
                 icon = if (step == 2) R.drawable.ht_map else R.drawable.ht_chevron_right,

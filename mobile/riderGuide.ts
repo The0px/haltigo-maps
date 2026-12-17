@@ -5,25 +5,36 @@ export const riderGuide = {
     {
       kind: 'stop',
       title: 'Les arrêts près de toi',
-      body: 'Fais glisser le panneau vers le haut. Touche un arrêt pour voir les prochains départs. L’étoile le garde dans tes favoris.',
+      body: 'Touche un arrêt pour voir les départs. Essaie l’étoile pour le retrouver dans Favoris.',
     },
     {
       kind: 'arrive',
-      title: 'Arrive à l’heure',
-      body: 'Touche « Où vas-tu ? » et choisis ta destination. Avec « Arriver avant », indique ton heure d’arrivée. La marche est comprise.',
+      title: 'Choisis ton heure d’arrivée',
+      body: 'Renseigne ton départ et ta destination. Touche « Arriver avant » pour fixer l’heure. La marche est comprise.',
     },
     {
       kind: 'line',
       title: 'Choisis ta ligne',
-      body: 'Dans « Transports », choisis ton réseau et ta ligne. Sur la carte, touche un véhicule pour voir sa destination et ses prochains arrêts.',
+      body: 'Dans « Transports », choisis ton réseau et ton mode de transport. Essaie le M2 pour ne voir que cette ligne.',
     },
     {
       kind: 'ride',
       title: 'Suis ton trajet',
-      body: 'Lance le guidage et indique quand tu montes à bord. ≈ indique une estimation, ◷ un signal plus ancien. Si le signal du TEC se perd, les horaires restent disponibles.',
+      body: 'Touche un véhicule sur la carte. Quand tu montes, touche « Je suis à bord » pour suivre les arrêts. Le signe ≈ indique une estimation.',
     },
   ],
   notes: [
+    {
+      id: 'travel-your-way',
+      title: 'Ta carte, à ta façon',
+      ios: ['Les horaires et les trajets ont un fond uni pour rester lisibles sur la carte.'],
+      android: ['Sur un écran plié, la carte et les commandes se partagent la place disponible.'],
+      lines: [
+        'Dans les paramètres, choisis le thème clair, le thème sombre ou celui de ton téléphone.',
+        'Essaie un trajet dans le tutoriel, sans modifier tes favoris ni lancer de guidage.',
+        'Les retards tiennent mieux compte des passages récents, même quand il manque une heure de passage.',
+      ],
+    },
     {
       id: 'follow-and-traffic',
       title: 'Des nouvelles de ton bus',

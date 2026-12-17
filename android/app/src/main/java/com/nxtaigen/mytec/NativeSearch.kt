@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -244,7 +245,14 @@ internal fun SearchSheet(model: NativeDashboard, inline: Boolean) {
         val fieldWidth = if (across) (width * .46f).toInt() else width
         val inputBox = elements[0].measure(Constraints(maxWidth = fieldWidth, maxHeight = height))
         val x = if (across) fieldWidth else 0
-        val y = if (across) 0 else inputBox.height
+        // A soft keyboard can leave just the field on a cover screen.
+        // Never show a clipped first suggestion. IME Search reveals the list.
+        val y =
+            when {
+                across -> 0
+                inline && height - inputBox.height < 48.dp.roundToPx() -> height
+                else -> inputBox.height
+            }
         val results = elements[1].measure(Constraints.fixed(width - x, height - y))
         layout(width, height) {
             inputBox.placeRelative(0, if (across) (height - inputBox.height) / 2 else 0)
@@ -325,7 +333,7 @@ internal fun displayTime(time: Long, approximate: Boolean) =
 internal fun ServiceTime.caption(at: Long = now(), departing: Boolean = true) =
     listOfNotNull(
             platform.takeIf { it.isNotBlank() }?.let { tr("Voie {0}", it) },
-            traffic(at, departing)?.label() ?: quality,
+            traffic(at, departing)?.label() ?: quality(departing),
         )
         .joinToString(" · ")
 
@@ -387,7 +395,7 @@ internal fun BoardSheet(model: NativeDashboard) {
                 row.time.caption(model.time),
                 row.time.departure + extra,
                 row.time.cancelled,
-                approximate = extra > 0,
+                approximate = row.time.estimated || extra > 0,
             ) {
                 if (board?.offline == true) model.activity.toast(tr("Horaires prévus uniquement"))
                 else model.openRun(row.service.id, row.index)
@@ -459,8 +467,14 @@ internal fun LineSheet(model: NativeDashboard) {
 
 @Composable
 internal fun FavoritesSheet(model: NativeDashboard) {
-    val starred = model.stars
-    val nearby = remember(model.area.stops) { model.area.stops.distinctBy { it.id }.take(5) }
+    // Update the star in place so a second tap always undoes the same
+    // action. Regroup the rows next time the passenger opens Favorites.
+    val starred = remember(model) { model.stars }
+    val nearby =
+        remember(model.area.stops, starred) {
+            val saved = starred.map { it.id }.toSet()
+            model.area.stops.distinctBy { it.id }.filterNot { it.id in saved }.take(5)
+        }
     if (starred.isEmpty()) {
         Surface(
             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -475,18 +489,45 @@ internal fun FavoritesSheet(model: NativeDashboard) {
                     Modifier.size(48.dp).background(Sun, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Symbol(R.drawable.ht_star, size = 28, tint = Ink)
+                    if (model.stars.isEmpty()) Symbol(R.drawable.ht_star, size = 28, tint = Ink)
+                    else Icon(Icons.Default.Star, null, Modifier.size(28.dp), tint = Ink)
                 }
-                Text(
-                    tr("Ajoute un arrêt à tes favoris avec l’étoile."),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                // Keep both translations measured so the star stays put when
+                // the instruction wraps but the confirmation fits on one line.
+                Box(contentAlignment = Alignment.CenterStart) {
+                    val empty = model.stars.isEmpty()
+                    val hidden = Modifier.alpha(0f).clearAndSetSemantics {}
+                    Text(
+                        tr("Ajoute un arrêt à tes favoris avec l’étoile."),
+                        modifier = if (empty) Modifier else hidden,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        tr("Ajouté aux favoris"),
+                        modifier = if (empty) hidden else Modifier,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
             }
         }
     }
-    Primary(tr("Chercher un arrêt"), icon = R.drawable.ht_map_pin) { model.openTab(Page.SEARCH) }
-    if (starred.isEmpty() && nearby.isNotEmpty()) Section(tr("Arrêts à proximité"))
-    val places = starred.ifEmpty { nearby }
+    FilledTonalButton(
+        onClick = { model.openTab(Page.SEARCH) },
+        shapes = ButtonDefaults.shapes(),
+    ) {
+        Icon(Icons.Default.Search, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(tr("Chercher un arrêt"))
+    }
+    if (starred.isNotEmpty()) FavoriteStops(model, starred)
+    if (nearby.isNotEmpty()) {
+        Section(tr("Arrêts à proximité"))
+        FavoriteStops(model, nearby)
+    }
+}
+
+@Composable
+private fun FavoriteStops(model: NativeDashboard, places: List<Place>) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         places.forEachIndexed { index, place ->
             StopRow(place, { model.openBoard(place) }, shape = rowShape(index, places.size)) {
@@ -537,6 +578,24 @@ internal fun ApplyFilters(
         )
 }
 
+internal fun metroTone(key: String) =
+    when (key) {
+        "M2" -> Color(0xff008657)
+        "M3" -> Color(0xffffa31a)
+        "M4" -> Color(0xff0666da)
+        else -> null
+    }
+
+@Composable
+internal fun MetroChoices(name: String, onPick: (String) -> Unit) =
+    ChoiceStrip(
+        listOf("" to tr("Toutes")) + charleroiLines.map { it to it },
+        name,
+        allowClear = true,
+        lineTint = ::metroTone,
+        onPick = onPick,
+    )
+
 @Composable
 internal fun FiltersSheet(model: NativeDashboard, inline: Boolean = false) {
     val f = model.filter
@@ -554,84 +613,79 @@ internal fun FiltersSheet(model: NativeDashboard, inline: Boolean = false) {
         remember(model.language) {
             listOf("train", "bus", "tram", "metro").map { it to modeTitle(it) }
         }
-    val metros =
-        remember(model.language) { listOf("" to tr("Toutes")) + charleroiLines.map { it to it } }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                tr(if (inline) "Transports" else "Réseau"),
-                modifier = Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            if (filtered)
-                TextButton(
-                    onClick = { model.chooseFilter(MapFilter()) },
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                ) {
-                    Text(tr("Tout afficher"))
-                }
-            else
+    PassengerColumns(
+        8.dp,
+        allowSplit = !inline,
+        first = { split ->
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    tr("Tous les réseaux"),
-                    Modifier.heightIn(min = 48.dp).wrapContentHeight().padding(end = 4.dp),
-                    color = palette.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge,
+                    tr(if (inline) "Transports" else "Réseau"),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                 )
-        }
-        ChoiceStrip(
-            networks,
-            f.operator,
-            allowClear = true,
-            icon = { key, _ ->
-                Box(Modifier.size(9.dp).background(networkColor(key), CircleShape))
-            },
-        ) {
-            model.chooseFilter(f.operator(it))
-        }
-        if (!inline) Section(tr("Transport"))
-        ChoiceStrip(
-            modes,
-            f.mode,
-            allowClear = true,
-            stackIcons = true,
-            icon = { mode, selected ->
-                Symbol(
-                    iconFor(mode),
-                    size = 21,
-                    tint = if (selected) palette.onPrimaryContainer else palette.onSurface,
-                )
-            },
-        ) {
-            model.chooseFilter(f.mode(it))
-        }
+                if (filtered)
+                    TextButton(
+                        onClick = { model.chooseFilter(MapFilter()) },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) {
+                        Text(tr("Tout afficher"))
+                    }
+                else
+                    Text(
+                        tr("Tous les réseaux"),
+                        Modifier.heightIn(min = 48.dp).wrapContentHeight().padding(end = 4.dp),
+                        color = palette.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+            }
+            ChoiceStrip(
+                networks,
+                f.operator,
+                allowClear = true,
+                icon = { key, _ ->
+                    Box(Modifier.size(9.dp).background(networkColor(key), CircleShape))
+                },
+            ) {
+                model.chooseFilter(f.operator(it))
+            }
+            if (!inline && !split) Section(tr("Transport"))
+            ChoiceStrip(
+                modes,
+                f.mode,
+                allowClear = true,
+                stackIcons = true,
+                icon = { mode, selected ->
+                    Symbol(
+                        iconFor(mode),
+                        size = 21,
+                        tint = if (selected) palette.onPrimaryContainer else palette.onSurface,
+                    )
+                },
+            ) {
+                model.chooseFilter(f.mode(it))
+            }
+        },
+    ) { split ->
         if (hasLinePicker) {
             Text(
                 tr("Métro léger de Charleroi"),
-                modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+                modifier =
+                    Modifier.heightIn(min = if (split) 48.dp else 0.dp)
+                        .wrapContentHeight()
+                        .padding(top = if (split) 0.dp else 6.dp)
+                        .semantics { heading() },
                 style =
                     if (inline) MaterialTheme.typography.labelLarge
                     else MaterialTheme.typography.titleMedium,
                 color = if (inline) palette.onSurfaceVariant else palette.onSurface,
                 fontWeight = FontWeight.Bold,
             )
-            ChoiceStrip(
-                metros,
-                model.pendingMetro ?: f.line?.name.orEmpty(),
-                allowClear = true,
-                lineTint = { key ->
-                    when (key) {
-                        "M2" -> Color(0xff008657)
-                        "M3" -> Color(0xffffa31a)
-                        "M4" -> Color(0xff0666da)
-                        else -> null
-                    }
-                },
-            ) { name ->
+            MetroChoices(model.pendingMetro ?: f.line?.name.orEmpty()) { name ->
                 if (name.isEmpty()) model.chooseFilter(f.copy(line = null))
                 else model.pickMetro(name)
             }

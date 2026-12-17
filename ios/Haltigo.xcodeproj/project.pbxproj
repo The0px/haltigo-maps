@@ -16,6 +16,7 @@
 		214AC0896AE4C63D8ECD5803 /* fleet.json in Resources */ = {isa = PBXBuildFile; fileRef = E339749CE9AD06AA142EC628 /* fleet.json */; };
 		27188ACEBB2949078126920C /* SettingsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F493C936896BCBA40BE11B /* SettingsPanel.swift */; };
 		28886E7ED7BC6EC81ADC5748 /* RouteComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B1D43514404052A09F4099 /* RouteComposer.swift */; };
+		2BBA7FF447E9357295BD03A5 /* PassengerStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1522987710470E0F2AC99F8B /* PassengerStyle.swift */; };
 		30DF58F175CAFCC9922F3FD8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */; };
 		3C25B92EBA7FC004D50E5798 /* LiveGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD541C7454F4C6E85C3C1CAF /* LiveGuide.swift */; };
 		4E1694AF9FC787C3D169BEB5 /* Fleet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7425C66DB1F261C3213F776A /* Fleet.swift */; };
@@ -33,6 +34,7 @@
 		9B75C7B5935D03530F5DB434 /* LiveAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33DC2A82FAEC909D52ED947E /* LiveAttributes.swift */; };
 		9E13337E54B1C89DA17B03C4 /* HaltigoMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751737A6CA142571910D7929 /* HaltigoMap.swift */; };
 		9E646ABBFD8167576D3AF8B4 /* maps.json in Resources */ = {isa = PBXBuildFile; fileRef = 5A17BF57FDE7048412502D02 /* maps.json */; };
+		A7132F465309D897E07F6AFF /* GuideExamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9B119F46AC4E536F99052 /* GuideExamples.swift */; };
 		A7E3CCFFDEDDF669F84302CC /* directions.json in Resources */ = {isa = PBXBuildFile; fileRef = C3495FAFF9255513978081EB /* directions.json */; };
 		B6F5CA563FD17C21E6E6E91D /* night.json in Resources */ = {isa = PBXBuildFile; fileRef = 877D598483A9C2083C8256D8 /* night.json */; };
 		C0A24BAC107DEC4D5EA0502E /* LocationMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F72C36A65FFE7D1BD2E1844B /* LocationMessage.swift */; };
@@ -93,6 +95,7 @@
 		065C1A619A796AF10D69FA20 /* JourneyLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyLive.swift; sourceTree = "<group>"; };
 		0782A04C6BB80278D79D547A /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		08B1D43514404052A09F4099 /* RouteComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteComposer.swift; sourceTree = "<group>"; };
+		1522987710470E0F2AC99F8B /* PassengerStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassengerStyle.swift; sourceTree = "<group>"; };
 		153DFA3316AA64638A7D06D3 /* Dashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dashboard.swift; sourceTree = "<group>"; };
 		1794772B59AD5F5155A414BD /* HaltigoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaltigoTests.swift; sourceTree = "<group>"; };
 		1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -121,6 +124,7 @@
 		AFA5A5C9F59912293FAEC1B4 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		BB18A36022523F262D7208D8 /* TransitSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitSelection.swift; sourceTree = "<group>"; };
 		BB7DEAE1BD52AB4809676D35 /* fleet.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = fleet.bin; sourceTree = "<group>"; };
+		C0D9B119F46AC4E536F99052 /* GuideExamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideExamples.swift; sourceTree = "<group>"; };
 		C22FE63E824B8F6BC694055B /* Network.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Network.swift; sourceTree = "<group>"; };
 		C31E7A8404454693B00AF099 /* Haltigo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Haltigo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C3495FAFF9255513978081EB /* directions.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = directions.json; sourceTree = "<group>"; };
@@ -176,6 +180,7 @@
 				153DFA3316AA64638A7D06D3 /* Dashboard.swift */,
 				7425C66DB1F261C3213F776A /* Fleet.swift */,
 				E4B57E0B8CA11C066AE5BE65 /* Geometry.swift */,
+				C0D9B119F46AC4E536F99052 /* GuideExamples.swift */,
 				A531C1644E25685B61E0886E /* HaltigoApp.swift */,
 				751737A6CA142571910D7929 /* HaltigoMap.swift */,
 				2A888D8BBBD1AEA0244DCC81 /* Info.plist */,
@@ -187,6 +192,7 @@
 				C22FE63E824B8F6BC694055B /* Network.swift */,
 				CD6C4EE757F6DA523E7D6CAC /* Panel.swift */,
 				869997033DE1D1ACEB79FFA2 /* PassengerRelay.swift */,
+				1522987710470E0F2AC99F8B /* PassengerStyle.swift */,
 				8500C2FE6ED3BDE160D074BA /* Planner.swift */,
 				1BC3603CD95D1E0F1827FE08 /* PrivacyInfo.xcprivacy */,
 				2FEC2701ADDF574D5EB519F0 /* RideProgress.swift */,
@@ -436,6 +442,7 @@
 				F7A2C2842AEF8973B93DF750 /* Dashboard.swift in Sources */,
 				4E1694AF9FC787C3D169BEB5 /* Fleet.swift in Sources */,
 				9255BD3F18A341895F4BA82C /* Geometry.swift in Sources */,
+				A7132F465309D897E07F6AFF /* GuideExamples.swift in Sources */,
 				DF6CAB9D25BE987606D6845E /* HaltigoApp.swift in Sources */,
 				9E13337E54B1C89DA17B03C4 /* HaltigoMap.swift in Sources */,
 				513744F2DB3A6672F5AB8B49 /* Itineraries.swift in Sources */,
@@ -447,6 +454,7 @@
 				E830C40E92B5ED59B5C7F48D /* Network.swift in Sources */,
 				12BDD7FAC68551A02645B020 /* Panel.swift in Sources */,
 				D55B939AB5C392046142CCCE /* PassengerRelay.swift in Sources */,
+				2BBA7FF447E9357295BD03A5 /* PassengerStyle.swift in Sources */,
 				0044DE53F2608A52F2973BB5 /* Planner.swift in Sources */,
 				E4E376043AD75B6C20BED8EC /* RideProgress.swift in Sources */,
 				530DE3CE144C6F6DF0D95096 /* RideRadio.swift in Sources */,

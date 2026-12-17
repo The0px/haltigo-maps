@@ -23,6 +23,8 @@ import { connections } from '../server/transit/router'
 import { localFootGraph } from '../server/foot'
 import type { Coord } from '../shared/types'
 import { distinctVehicles } from '../server/live'
+import { tecClient } from '../server/bmc'
+import { TecQuota } from '../server/quota'
 import { nativeDisplay } from '../server/transit/mobile'
 import { RealtimeFeed, callTime, bridgeRailGaps } from '../server/transit/realtime'
 import { networksFor, parseQuery } from '../server/transit/query'
@@ -155,6 +157,467 @@ afterAll(() => {
 })
 
 describe('Horaires belges', () => {
+  test('le TEC applique les secondes du retard, les autres réseaux gardent leurs heures absolues', () => {
+    for (const operator of ['tec', 'sncb'] as const) {
+      const current = at('07:58')
+      const run = feed(operator).find('first', day)!
+      const time = operator === 'tec' ? at('08:00') : at('08:20')
+      const live = rt(operator, current)
+      live.gtfs('updates', {
+        header: { timestamp: current },
+        entity: [
+          {
+            id: 'first',
+            tripUpdate: {
+              trip: { tripId: 'first', startDate: '20261214' },
+              stopTimeUpdate: [
+                { stopSequence: 1, stopId: 'A', departure: { time: time + 5, delay: 300 } },
+              ],
+            },
+          },
+        ],
+      })
+      expect(callTime(run, 0, true)).toMatchObject({
+        scheduled: time,
+        departure: time + (operator === 'tec' ? 300 : 5),
+        status: 'updated',
+      })
+      expect(callTime(run, 0).departure).toBe(callTime(run, 0, true).departure)
+      feed(operator).rt = undefined
+    }
+  })
+  test('De Lijn · une lacune après un retard garde le bon ordre et ne change pas la correspondance', async () => {
+    const data = archive('delijn')
+    data.stops += '\nC,Volgende,3.722,51.060,,\nD,Overstap,3.725,51.065,,'
+    data.stop_times =
+      'trip_id,stop_sequence,stop_id,departure_time\nfirst,1,A,08:00:00\nfirst,2,B,08:02:00\nfirst,3,C,08:03:00\nfirst,4,D,08:04:00'
+    const dest = join(root, 'delay-gaps.sqlite')
+    await buildFeed('delijn', stream(data), now, dest)
+    const db = new Schedule('delijn', dest)
+    try {
+      const run = db.find('first', day)!
+      let t = at('08:01')
+      const live = new RealtimeFeed(db, undefined, () => t)
+      const update = {
+        trip: { tripId: 'first', startDate: '20261214' },
+        timestamp: t,
+        stopTimeUpdate: [
+          { stopSequence: 1, departure: { delay: 240 } },
+          { stopSequence: 2, scheduleRelationship: 2 },
+          { stopSequence: 3, scheduleRelationship: 1 },
+          { stopSequence: 4, arrival: { delay: 180 } },
+        ],
+      }
+      live.gtfs('updates', { header: { timestamp: t }, entity: [{ id: 'one', tripUpdate: update }] })
+      const trip = viewTrip(run, 'nl', t)
+      expect(trip.calls[1]).toMatchObject({
+        status: 'planned',
+        estimated: true,
+        departure: at('08:05:30'),
+        scheduled: at('08:02'),
+      })
+      expect(trip.calls[2].status).toBe('skipped')
+      expect(trip.calls[3].arrival).toBe(at('08:07'))
+      expect(callTime(run, 1).departure).toBe(at('08:02'))
+      expect(serviceProgress(trip, t)?.waiting).toBeTrue()
+      t += 301
+      live.gtfs('updates', { header: { timestamp: t }, entity: [{ id: 'same', tripUpdate: update }] })
+      expect(callTime(run, 0, true).status).toBe('planned')
+      expect(callTime(run, 1, true).estimated).toBeUndefined()
+      t++
+      live.gtfs('updates', {
+        header: { timestamp: t },
+        entity: [
+          {
+            id: 'withdrawn',
+            tripUpdate: { ...update, trip: { ...update.trip, scheduleRelationship: 3 } },
+          },
+        ],
+      })
+      expect(callTime(run, 1, true).status).toBe('cancelled')
+    } finally {
+      db.close()
+    }
+  })
+  test('TEC · les retards de métro et de tram suivent la voie courbe, sans devenir un horaire ni un embouteillage', async () => {
+    for (const mode of ['metro', 'tram'] as const) {
+      const data = archive('tec')
+      data.routes = data.routes.replace('bus,3,A1', 'bus,' + (mode === 'metro' ? '1,M3' : '0,T1'))
+      data.stops =
+        'stop_id,stop_name,stop_lon,stop_lat,parent_station,platform_code\nA,Point A,4.44,50.41,,\nB,Point B,4.45,50.41,,'
+      data.shapes =
+        'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nshape,50.41,4.440,1\nshape,50.414,4.445,2\nshape,50.41,4.450,3'
+      data.stop_times = data.stop_times.replace('08:11', '08:02')
+      const dest = join(root, mode + '-forecast.sqlite')
+      await buildFeed('tec', stream(data), now, dest)
+      const db = new Schedule('tec', dest)
+      try {
+        let t = at('08:03')
+        const live = new RealtimeFeed(db, undefined, () => t)
+        const run = db.find('first', day)!
+        const report = (stopId: string, latitude: number) =>
+          live.gtfs('positions', {
+            header: { timestamp: t },
+            entity: [
+              {
+                id: 'tram',
+                vehicle: {
+                  timestamp: t,
+                  trip: { tripId: 'first', startDate: '20261214' },
+                  position: { longitude: 4.445, latitude },
+                  stopId,
+                  currentStopSequence: 3,
+                  congestionLevel: 3,
+                },
+              },
+            ],
+          })
+        report('B', 50.414)
+        const trip = viewTrip(run, 'fr', t)
+        expect(trip.line.mode).toBe(mode)
+        expect(trip.calls[1].road).toEqual({ delay: 120, time: t, slow: false })
+        expect(trip.calls[1].departure).toBe(at('08:02'))
+        expect(callTime(run, 1).road).toBeUndefined()
+        expect(serviceProgress(trip, t)?.source).toBe('gps')
+        expect(forecastDelay(trip.calls[1], t + 36)).toBe(0)
+        t += 15
+        report('A', 50.414)
+        expect(callTime(run, 1, true).road).toBeUndefined()
+        t += 60
+        report('B', 50.41)
+        expect(callTime(run, 1, true).road).toBeUndefined()
+      } finally {
+        db.close()
+      }
+    }
+  })
+  test('STIB · les fins de service, les cases vides et les temps théoriques ne sont pas du direct', () => {
+    const t = at('09:19')
+    const db = feed('stib')
+    const live = rt('stib', t)
+    const run = db.find('first', day)!
+    const clock = (seconds: number) => new Date((t + seconds) * 1000).toISOString()
+    try {
+      live.stib(
+        'updates',
+        {
+          results: [
+            {
+              lineid: '6',
+              pointid: '0012',
+              passingtimes: JSON.stringify([
+                { expectedArrivalTime: clock(-15), message: { fr: 'Service terminé' } },
+                { expectedArrivalTime: clock(-15) },
+              ]),
+            },
+            {
+              lineid: '6',
+              pointid: '0013',
+              passingtimes: JSON.stringify([
+                {
+                  expectedArrivalTime: clock(85),
+                  destination: { fr: 'Arts-Loi' },
+                  message: { nl: 'Theoretische tijd' },
+                },
+                { expectedArrivalTime: clock(-7) },
+                {
+                  expectedArrivalTime: clock(-12),
+                  destination: { fr: 'Arts-Loi' },
+                  message: { fr: 'Ligne déviée' },
+                },
+              ]),
+            },
+            {
+              lineid: '6',
+              pointid: '0014',
+              passingtimes: JSON.stringify([
+                {
+                  expectedArrivalTime: clock(665),
+                  destination: { fr: 'Arts-Loi' },
+                  message: { fr: 'Dernier passage' },
+                },
+              ]),
+            },
+          ],
+        },
+        t,
+      )
+      const board = viewTrip(run, 'fr', t)
+      expect(board.calls.map((c) => c.status)).toEqual(['planned', 'planned', 'updated'])
+      expect(board.calls[1].departure).toBe(at('09:20'))
+      expect(callTime(run, 0).status).toBe('planned')
+      expect(callTime(run, 1).status).toBe('planned')
+      expect(board.calls[2].arrival).toBe(t + 665)
+    } finally {
+      rt('stib')
+    }
+  })
+  test('STIB · « Ne pas embarquer » garde l’arrivée et exclut la montée dans les deux sens de recherche', () => {
+    const t = at('09:17')
+    const db = feed('stib')
+    const live = rt('stib', t)
+    const run = db.find('first', day)!
+    const stop = 'stib:0013'
+    try {
+      live.stib(
+        'updates',
+        {
+          results: [
+            {
+              lineid: '6',
+              pointid: '0013',
+              passingtimes: JSON.stringify([
+                {
+                  expectedArrivalTime: new Date(at('09:20:30') * 1000).toISOString(),
+                  destination: { nl: 'Arts-Loi' },
+                  message: { de: 'Nichteinsteigen' },
+                },
+              ]),
+            },
+          ],
+        },
+        t,
+      )
+      for (const display of [true, false])
+        expect(callTime(run, 1, display)).toMatchObject({
+          status: 'updated',
+          arrival: at('09:20:30'),
+          board: false,
+          alight: true,
+        })
+      expect(
+        timetable(net, net.stop(stop)!, { stop, at: t }, 'fr').departures.filter((d) => d.day === day),
+      ).toHaveLength(0)
+      for (const arriveBy of [false, true]) {
+        const q = {
+          ...request,
+          at: arriveBy ? at('09:31') : t,
+          arriveBy,
+          operator: 'stib' as const,
+          from: { stop },
+          to: { stop: 'stib:0014' },
+        }
+        expect(
+          connections(net, q, 'fr', t)
+            .journeys.flatMap((j) => j.legs)
+            .some((l) => l.start === 1 && l.day === day),
+        ).toBeFalse()
+      }
+    } finally {
+      rt('stib')
+    }
+  })
+  test('STIB · seul le véhicule suivi demande un point toutes les 15 secondes si le quota le permet', async () => {
+    let time = at('09:19')
+    const quota = new TecQuota(':memory:', 'vps', () => time * 1000)
+    const calls: string[] = []
+    const source = tecClient(
+      () => quota,
+      'test',
+      async (url) => {
+        calls.push(new URL(url).pathname.split('/').filter(Boolean).at(-1)!)
+        return new Response(null, { status: 304 })
+      },
+      () => time * 1000,
+    )
+    const db = feed('stib')
+    const live = new RealtimeFeed(db, source, () => time)
+    try {
+      await live.refresh(true)
+      time += 14
+      await live.refresh(true)
+      expect(calls).toHaveLength(3)
+      time += 1
+      await Promise.all([live.refresh(true), live.refresh(true)])
+      expect(calls.slice(3)).toEqual(['VehiclePositions'])
+      time += 15
+      await live.refresh(false)
+      time += 15
+      await live.refresh(false)
+      expect(calls.slice(4).sort()).toEqual(['VehiclePositions', 'WaitingTimes'])
+      const limited = new RealtimeFeed(
+        db,
+        { ...source, status: () => ({ ...source.status(), updates: 60, positions: 15 }) },
+        () => time,
+      )
+      await limited.refresh(true)
+      const count = calls.length
+      time += 15
+      await limited.refresh(true)
+      expect(calls).toHaveLength(count)
+      expect(quota.status().used).toBe(count)
+    } finally {
+      rt('stib')
+    }
+  })
+  test('STIB · deux passages rapprochés se partagent une seule observation vers la même destination', async () => {
+    const data = archive('stib')
+    data.trips += '\nmetro,work,second,,shape,456'
+    data.stop_times += '\nsecond,1,0012,09:20:00\nsecond,3,0013,09:22:00\nsecond,4,0014,09:32:00'
+    const dest = join(root, 'stib-near.sqlite')
+    await buildFeed('stib', stream(data), now, dest)
+    const db = new Schedule('stib', dest)
+    try {
+      const t = at('09:20:30')
+      const live = new RealtimeFeed(db, undefined, () => t)
+      const runs = ['first', 'second'].map((ref) => db.find(ref, day)!)
+      live.stib(
+        'updates',
+        {
+          results: [
+            {
+              lineid: '6',
+              pointid: '0013',
+              passingtimes: JSON.stringify([
+                {
+                  expectedArrivalTime: new Date(at('09:21:55') * 1000).toISOString(),
+                  destination: { nl: 'Arts-Loi' },
+                },
+              ]),
+            },
+          ],
+        },
+        t,
+      )
+      live.stib(
+        'positions',
+        {
+          results: [
+            {
+              lineid: '6',
+              vehiclepositions: JSON.stringify([
+                { pointId: '12', directionId: '14', distanceFromPoint: 125 },
+              ]),
+            },
+          ],
+        },
+        t,
+      )
+      const trips = runs.map((run) => viewTrip(run, 'fr', t))
+      expect(trips.map((trip) => trip.calls[1].status)).toEqual(['planned', 'updated'])
+      expect(trips[0].vehicle).toBeUndefined()
+      expect(trips[1].vehicle?.source).toBe('network')
+      expect(viewTrip(runs[0], 'nl', t).vehicle).toBeUndefined()
+      const network = new Belgium([db])
+      const viewport = { center: db.nodes[0].stop.coord, radius: 4200 }
+      // A real service and an adjacent timetable slot are not two buses.
+      const direct = area(network, viewport, 'fr', t)
+      expect(direct.vehicles.map((v) => v.source)).toEqual(['network'])
+      expect(direct.vehicles[0].ref).toBe('second')
+      expect(area(network, { ...viewport, at: t }, 'fr', t).vehicles).toHaveLength(2)
+    } finally {
+      db.close()
+    }
+  })
+  test('STIB · deux destinations à la même seconde, un seul passage par destination', async () => {
+    const data = archive('stib')
+    data.trips += '\nmetro,work,back,Gare du Midi,,456\nmetro,work,later,Arts-Loi,,789'
+    data.stop_times += '\nback,1,0014,09:10:00\nback,3,0013,09:19:00\nback,4,0012,09:22:00'
+    data.stop_times += '\nlater,1,0012,09:19:00\nlater,3,0013,09:21:00\nlater,4,0014,09:31:00'
+    const dest = join(root, 'stib-directions.sqlite')
+    await buildFeed('stib', stream(data), now, dest)
+    const db = new Schedule('stib', dest)
+    try {
+      const t = at('09:19')
+      const live = new RealtimeFeed(db, undefined, () => t)
+      const times = ['Arts-Loi', 'Gare du Midi', 'Arts-Loi'].map((fr) => ({
+        expectedArrivalTime: new Date(at('09:20:10') * 1000).toISOString(),
+        destination: { fr },
+      }))
+      live.stib(
+        'updates',
+        { results: [{ lineid: '6', pointid: '0013', passingtimes: JSON.stringify(times) }] },
+        t,
+      )
+      const calls = ['back', 'first', 'later'].map((id) => callTime(db.find(id, day)!, 1))
+      expect(calls.map((c) => c.status)).toEqual(['updated', 'updated', 'planned'])
+      expect(calls.map((c) => c.arrival)).toEqual([at('09:20:10'), at('09:20:10'), at('09:21')])
+    } finally {
+      db.close()
+    }
+  })
+  test('TEC · les passages restent dans l’ordre à la fin de la prévision et avant une nouvelle heure officielle', async () => {
+    const data = archive('tec')
+    const letters = Array.from('ABCDEFGHIJ')
+    data.stops = [
+      data.stops.split('\n')[0],
+      ...letters.map((id, i) => `${id},Point ${id},${4.44 + i * 0.007},50.41,,`),
+    ].join('\n')
+    data.stop_times = [
+      data.stop_times.split('\n')[0],
+      ...letters.map((id, i) => `first,${i + 1},${id},08:0${i}:00`),
+    ].join('\n')
+    const dest = join(root, 'tec-horizon.sqlite')
+    await buildFeed('tec', stream(data), now, dest)
+    const db = new Schedule('tec', dest)
+    try {
+      let clock = at('08:03')
+      const live = new RealtimeFeed(db, undefined, () => clock)
+      const run = db.find('first', day)!
+      const trip = { tripId: 'first', startDate: '20261214' }
+      live.gtfs('positions', {
+        header: { timestamp: clock },
+        entity: [
+          {
+            id: 'reported',
+            vehicle: {
+              trip,
+              timestamp: clock,
+              position: { longitude: 4.4435, latitude: 50.41 },
+              stopId: 'B',
+              currentStopSequence: 2,
+            },
+          },
+        ],
+      })
+      const check = () => {
+        const calls = viewTrip(run, 'fr', clock).calls
+        let last = 0
+        for (const c of calls) {
+          if (c.status === 'skipped') continue
+          const a = c.arrival + forecastDelay(c, clock, true)
+          const d = c.departure + forecastDelay(c, clock)
+          expect(a).toBeGreaterThanOrEqual(last)
+          expect(d).toBeGreaterThanOrEqual(a)
+          last = d
+        }
+        return calls
+      }
+      // A late bus reaches the fourth projected stop after the fifth scheduled time.
+      const initial = check()
+      expect(initial[1].road?.delay).toBe(150)
+      expect(initial[5].road?.time).toBe(clock)
+      expect(initial.at(-1)!.road).toBeUndefined()
+      expect(callTime(run, 5).departure).toBe(at('08:05'))
+      // An authoritative update arriving before the next GPS point takes precedence.
+      live.gtfs('updates', {
+        header: { timestamp: clock },
+        entity: [
+          {
+            id: 'update',
+            tripUpdate: {
+              trip,
+              stopTimeUpdate: [
+                { stopSequence: 4, stopId: 'D', scheduleRelationship: 1 },
+                { stopSequence: 5, stopId: 'E', departure: { delay: 15 } },
+              ],
+            },
+          },
+        ],
+      })
+      const changed = check()
+      expect(changed[3].road).toBeUndefined()
+      expect(changed[4].status).toBe('updated')
+      expect(changed[4].departure).toBe(at('08:04') + 15)
+      expect(changed[4].road).toBeUndefined()
+      clock += 36
+      expect(check().some((c) => c.road)).toBeFalse()
+      expect(initial.every((c) => forecastDelay(c, clock) === 0)).toBeTrue()
+    } finally {
+      db.close()
+    }
+  })
+
   test('trafic · deux bus observés dans le même sens, sans fausse heure officielle ni position inventée', async () => {
     const data = archive('tec')
     const start = at('08:00')
@@ -577,6 +1040,41 @@ describe('Horaires belges', () => {
       s.close()
     }
   })
+  test('TEC · les deux sens de Tirou partagent le tableau et gardent leurs quais et favoris', async () => {
+    const data = archive('tec')
+    data.routes += '\nmetro,1,M2,Anderlues - Gare Centrale,009C71'
+    data.stops +=
+      '\ngs:tec:CMtirou1,CHARLEROI Tirou,4.445228,50.405819,tec:s-charleroitirou,' +
+      '\ngs:tec:CMtirou2,CHARLEROI Tirou (M),4.445602,50.406269,tec:s-charleroitiroum,' +
+      '\ngs:tec:CMautre1,CHARLEROI Tirou,4.445180,50.405819,other,' +
+      '\ngs:tec:CMsambre1,CHARLEROI Sambre,4.4407,50.4048,sambre,' +
+      '\ngs:tec:CMparc1,CHARLEROI Parc,4.4476,50.4079,parc,'
+    data.trips += '\nmetro,work,west,Gare Centrale,,\nmetro,work,east,Anderlues,,\nmetro,work,other,,,'
+    data.stop_times +=
+      '\nwest,1,gs:tec:CMtirou1,08:02:00\nwest,2,gs:tec:CMsambre1,08:03:00' +
+      '\neast,1,gs:tec:CMtirou2,08:04:00\neast,2,gs:tec:CMparc1,08:05:00' +
+      '\nother,1,gs:tec:CMautre1,08:08:00\nother,2,gs:tec:CMparc1,08:10:00'
+    const dest = join(root, 'tirou.sqlite')
+    await buildFeed('tec', stream(data), now, dest)
+    const s = new Schedule('tec', dest)
+    try {
+      const b = new Belgium([s])
+      const ids = ['tec:tec:s-charleroitirou', 'tec:tec:s-charleroitiroum']
+      const node = b.stop(ids[0])!
+      expect(b.stop(ids[1])).toBe(node)
+      expect(b.stop('tec:other')).not.toBe(node)
+      expect(searchNetwork(b, { query: 'Tirou' }, 'fr').stops).toHaveLength(2)
+      for (const stop of ids) {
+        const times = timetable(b, b.stop(stop)!, { stop, at: at('08:00') }, 'fr')
+        expect(times.stop.id).toBe(stop)
+        expect(times.departures.map((v) => v.ref)).toEqual(['west', 'east'])
+      }
+      expect(viewTrip(s.find('west', day)!, 'fr').calls[0].stop.coord).toEqual([4.445228, 50.405819])
+      expect(viewTrip(s.find('east', day)!, 'fr').calls[0].stop.coord).toEqual([4.445602, 50.406269])
+    } finally {
+      s.close()
+    }
+  })
   test('rassemble les quais d’une même gare De Lijn et conserve les lieux de montée exacts', async () => {
     const data = archive('delijn')
     data.stops =
@@ -768,6 +1266,16 @@ describe('Horaires belges', () => {
     expect(p.schematic).toBeFalse()
     const t = viewTrip(feed('stib').find('first', day)!, 'fr', now)
     expect(serviceProgress(t, now)?.waiting).toBeTrue()
+    const before = t.calls[0].departure - 15
+    const moving = {
+      ...t,
+      vehicle: { coord: t.path[1], time: before, source: 'network' as const, segmentEnd: 1 },
+    }
+    expect(serviceProgress(moving, before)).toMatchObject({
+      waiting: false,
+      source: 'network',
+      index: 1,
+    })
     expect(serviceProgress(t, at('09:20'))?.index).toBe(1)
     expect(serviceProgress(t, at('09:20'))?.atStop).toBeTrue()
     expect(serviceProgress(t, at('09:24'))?.coord[0]).toBeGreaterThan(4.343)
@@ -946,6 +1454,8 @@ describe('Correspondances et suivi', () => {
         const j = connections(b, q, 'fr', early, graph).journeys[0]
         expect(j.legs.map((l) => l.line.name)).toEqual(['M2'])
         const leg = j.legs[0]
+        expect(leg.from.stop).toMatchObject({ name: 'CHARLEROI Waterloo', short: 'Waterloo' })
+        expect(leg.to.stop.short).toBe('Fontaine')
         expect(leg.metres).toBeGreaterThan(1450)
         expect(leg.access).toBeDefined()
         expect(j.access).toBeDefined()
@@ -1224,6 +1734,81 @@ describe('Correspondances et suivi', () => {
     expect(connections(net, request, 'fr', now).journeys).toHaveLength(0)
     expect(serviceProgress(viewTrip(n.agency.find('first', day)!, 'fr', now), now)).toBeUndefined()
     rt('sncb')
+  })
+  test('STIB · la vitesse entre deux quais suit la même course et cesse dès l’arrêt signalé', () => {
+    let time = at('09:19:47')
+    const db = feed('stib')
+    const live = new RealtimeFeed(db, undefined, () => time)
+    const run = db.find('first', day)!
+    function sample(pointId: string, distanceFromPoint: number) {
+      live.stib(
+        'positions',
+        {
+          results: [
+            {
+              lineid: '6',
+              vehiclepositions: JSON.stringify([{ pointId, distanceFromPoint, directionId: '14' }]),
+            },
+          ],
+        },
+        time,
+      )
+      return nativeDisplay(viewTrip(run, 'fr', time), time, false)
+    }
+    try {
+      const previous = sample('12', 445)
+      expect(previous.motion?.source).toBe('network')
+      time += 22
+      const next = sample('13', 45)
+      expect(next.motion?.source).toBe('network')
+      expect(next.motion?.time).toBe(time)
+      expect(next.motion?.trace?.coast?.speed).toBeCloseTo((next.offset! - previous.offset!) / 22, 1)
+      expect(nativeDisplay(viewTrip(run, 'fr', time), time, false).motion?.trace).toEqual(
+        next.motion?.trace,
+      )
+      time += 10
+      expect(sample('13', 45).motion?.trace?.coast).toBeUndefined()
+      time += 60
+      expect(sample('13', 410).motion?.trace?.coast).toBeUndefined()
+    } finally {
+      rt('stib')
+    }
+  })
+  test('STIB · un même point transmis deux fois après le quai ne renvoie pas la rame en station', () => {
+    let time = at('09:18')
+    const db = feed('stib')
+    const live = new RealtimeFeed(db, undefined, () => time)
+    const run = db.find('first', day)!
+    function snapshot(distanceFromPoint: number) {
+      live.stib(
+        'positions',
+        {
+          results: [
+            {
+              lineid: '6',
+              vehiclepositions: JSON.stringify([
+                { pointId: '12', directionId: '14', distanceFromPoint },
+              ]),
+            },
+          ],
+        },
+        time,
+      )
+      return nativeDisplay(viewTrip(run, 'fr', time), time, false)
+    }
+    try {
+      expect(snapshot(0)).toMatchObject({ index: 0, stopped: true })
+      time += 12
+      const moved = snapshot(9)
+      expect(moved).toMatchObject({ index: 1, stopped: false, motion: { source: 'network' } })
+      time += 12
+      const still = snapshot(9)
+      expect(still).toMatchObject({ index: 1, stopped: false, motion: { source: 'network' } })
+      expect(still.offset).toBeCloseTo(moved.offset!, 1)
+      expect(still.motion?.trace?.coast).toBeUndefined()
+    } finally {
+      rt('stib')
+    }
   })
   test('les données de la STIB distinguent un point sur le réseau et une mesure GPS', () => {
     const t = at('09:19')
