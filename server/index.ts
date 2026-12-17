@@ -1,6 +1,7 @@
 import { nativeFoot } from '../shared/footGuidance'
 import { isLanguage } from '../shared/i18n'
-import { gunzipSync } from 'node:zlib'
+import { alignLocalMetro } from './metroPlatforms'
+import { gzipSync, gunzipSync } from 'node:zlib'
 import { resolve, sep } from 'node:path'
 import { refresh, cachedNetwork, bundledNetwork } from './import'
 import { liveReply, liveService } from './live'
@@ -20,8 +21,12 @@ import type { Network } from '../shared/types'
 
 const dist = resolve(import.meta.dir, '../dist')
 function prepare(bytes: Uint8Array, remember: NationalService['remember']) {
-  const raw = gunzipSync(bytes)
+  let raw = gunzipSync(bytes)
   const network = JSON.parse(raw.toString()) as Network
+  if (alignLocalMetro(network)) {
+    raw = Buffer.from(JSON.stringify(network))
+    bytes = gzipSync(raw)
+  }
   const live = liveService(network, undefined, remember)
   let current: Timetable | undefined
   let revision = ''

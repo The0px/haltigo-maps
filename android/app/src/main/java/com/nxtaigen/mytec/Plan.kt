@@ -17,7 +17,8 @@ data class Foot(val path: Path, val duration: Int, val cues: List<Cue>) {
 
 data class Plan(
     val rides: List<Ride>, val before: Foot? = null, val after: Foot? = null, val deadline: Long? = null,
-    val transit: TransitRequest? = null, val snapshot: Live? = null
+    val transit: TransitRequest? = null, val snapshot: Live? = null,
+    val rideModel: RideModel? = null
 ) {
     init {
         if (transit != null) {

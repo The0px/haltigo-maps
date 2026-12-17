@@ -1,6 +1,6 @@
 import type { Language } from '../../shared/i18n'
 import type { Disruption, Realtime, ServiceTime, VehiclePoint } from '../../shared/transit'
-import { movementEvidence, validObservation } from '../../shared/vehicleMotion'
+import { gpsLifetime, movementEvidence, validObservation } from '../../shared/vehicleMotion'
 import { distance, normalize } from '../../shared/geo'
 import type { Coord } from '../../shared/types'
 import { isoDay, nowSeconds, today } from '../../shared/time'
@@ -31,15 +31,19 @@ type Prediction = {
 const withdrawn: Prediction = { cancelled: true, calls: [] }
 type Notice = { routes: Set<string>; stops: Set<number>; title: Names; body: Names }
 type Position = { toward: string; distance: number }
-type Report = VehiclePoint & {
-  measured?: boolean
-  congestion?: number
-  unit?: string
-  stopId?: string
+export type SegmentFix = Pick<VehiclePoint, 'coord' | 'time'> & {
   sequence?: number
-  previousStop?: Coord
-  stopped?: boolean
+  stopId?: string
 }
+type Report = VehiclePoint &
+  SegmentFix & {
+    measured?: boolean
+    congestion?: number
+    unit?: string
+    previous?: SegmentFix
+    previousStop?: Coord
+    stopped?: boolean
+  }
 type StibPayload = { results: Record<string, string>[] }
 const channels = {
   positions: 'vehicle-position',
@@ -322,11 +326,14 @@ export class RealtimeFeed {
         const ref = v.trip.tripId
         const day = v.trip.startDate ? isoDay(v.trip.startDate) : undefined
         if (time > t + 15 || t - time >= 100 || time <= (positions.get(ref)?.time ?? 0)) continue
-        const last = this.vehicles.get(ref)
-        if (last && last.day === day && time <= last.time) {
-          positions.set(ref, last)
+        const unit = v.vehicle?.id
+        const seen = this.vehicles.get(ref)
+        if (seen && seen.day === day && time <= seen.time) {
+          positions.set(ref, seen)
           continue
         }
+        // A replacement may take over the same trip at a different stop.
+        const last = seen && seen.day === day && seen.unit === unit ? seen : undefined
         const coord: Coord = [x, y]
         const speed = tecSpeed(v.position?.speed)
         const stopped = v.currentStatus === 1
@@ -341,14 +348,10 @@ export class RealtimeFeed {
           sequence: v.currentStopSequence,
           measured: !!numberValue(v.timestamp),
           congestion: v.congestionLevel,
-          unit: v.vehicle?.id,
+          unit,
           source: 'gps',
         }
-        const { jump, unchangedSince, previousStop } = movementEvidence(
-          last?.day === day ? last : undefined,
-          current,
-          stopped,
-        )
+        const { jump, unchangedSince, previousStop } = movementEvidence(last, current, stopped)
         if (jump) {
           const check = this.uncertain.get(ref)
           // Quarantine an isolated GPS spike. Two consistent reports after a
@@ -356,6 +359,7 @@ export class RealtimeFeed {
           if (
             !check ||
             check.day !== day ||
+            check.unit !== unit ||
             check.time >= time ||
             movementEvidence(check, current, false).jump
           ) {
@@ -368,6 +372,23 @@ export class RealtimeFeed {
           current.unchangedSince = unchangedSince
           if (time - unchangedSince > 2) current.speed = 0
         }
+        // Only keep the previous distinct fix, never a chain of reports.
+        // This is a geometric hint, not evidence of a platform departure.
+        if (
+          day &&
+          unit &&
+          last &&
+          !jump &&
+          current.measured &&
+          last.measured &&
+          time - last.time < gpsLifetime
+        ) {
+          const prior = unchangedSince == null ? last : last.previous
+          if (prior && time - prior.time < gpsLifetime) {
+            const { coord, time, sequence, stopId } = prior
+            current.previous = { coord, time, sequence, stopId }
+          }
+        }
         if (previousStop) current.previousStop = previousStop
         positions.set(ref, current)
       }
@@ -375,7 +396,8 @@ export class RealtimeFeed {
       this.vehicles = positions
       this.traffic.observe(this.agency, positions, this.now())
     } else if (kind === 'updates') {
-      this.updates.clear()
+      const prior = this.updates
+      this.updates = new Map()
       for (const [id, value] of this.railTimes) {
         if (value.until <= this.now()) this.railTimes.delete(id)
       }
@@ -388,13 +410,17 @@ export class RealtimeFeed {
         const rows = services.get(id.p) ?? new Map<number, Prediction>()
         if (rows.get(id.idx)?.cancelled) continue
         const change = u.trip.startDate ? u : { ...u, trip: { ...u.trip, startDate: date } }
-        const prediction = updateTimes(this.agency.patterns[id.p], id.idx, change, t)
-        if (
-          prediction.observed &&
-          (t - prediction.observed >= 300 || prediction.observed > t + 15) &&
-          !prediction.cancelled
-        )
-          continue
+        let prediction = updateTimes(this.agency.patterns[id.p], id.idx, change, t)
+        // The feed clock can advance while a single dated service is
+        // replayed out of order. Never extend its individual lifetime
+        // and never carry a missing trip into a new full snapshot.
+        if (prediction.observed && !prediction.cancelled) {
+          const latest = rows.get(id.idx) ?? prior.get(date)?.get(id.p)?.get(id.idx)
+          if (latest?.observed && latest.observed > prediction.observed && !latest.cancelled)
+            prediction = latest
+          const stamp = prediction.observed!
+          if (t - stamp >= 300 || stamp > t + 15) continue
+        }
         if (prediction.rail) {
           const key = date + '/' + id.p + '/' + id.idx
           const pattern = this.agency.patterns[id.p]

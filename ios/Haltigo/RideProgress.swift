@@ -172,6 +172,35 @@ struct RideRoute {
     }
     func fraction(_ offset: Double) -> Double { max(0, min(1, (offset - offsets[from]) / (offsets[to] - offsets[from]))) }
 
+    func stopsRemaining(_ progress: ProgressReading, on trip: Trip) -> Int? {
+        guard progress.source != .stale, (from...to).contains(progress.index),
+              matches(trip) else { return nil }
+        let start = progress.index + (progress.stopped ? 1 : 0)
+        guard start <= to else { return 0 }
+        return trip.calls[start...to].count { !$0.cancelled }
+    }
+
+    // The operator may have no GPS in a tunnel. Time samples are prepared
+    // by the same timetable as the web map. Only continue beyond the normal
+    // freshness window inside a known, uninterrupted underground section.
+    fileprivate func estimate(_ trip: Trip, now: Double, prior: ProgressReading?) -> Double? {
+        guard let display = trip.display, display.waiting != true, display.done != true,
+              display.pending != true, display.motion == nil, let samples = display.rideClock,
+              samples.count >= 4, samples.count.isMultiple(of: 2), samples.first == 0,
+              let base = display.offset, abs(base - samples[1]) <= 0.2 else { return nil }
+        let age = now - Double(display.at)
+        guard age >= 0, age <= 150, age <= samples[samples.count - 2] else { return nil }
+        let value = Motion.timedOffset(samples, age)
+        guard value >= offsets[from] - 0.1, value <= offsets[to] + 0.1 else { return nil }
+        if age > 45 {
+            guard let prior, prior.source == .clock, prior.at == display.at,
+                  display.tunnels?.contains(where: {
+                      $0.count == 2 && $0[0] <= base && base <= value && value < $0[1]
+                  }) == true else { return nil }
+        }
+        return value
+    }
+
     // Only actual nearby observations can confirm arrival or leave the device.
     // Time interpolation, steps and peers can change the displayed estimate.
     func progress(_ trip: Trip, now: Int, fix: Reading?, stepping: Bool, prior: ProgressReading?,
@@ -202,7 +231,7 @@ struct RideRoute {
             }
         } else if let info, let vehicle = info.motion, let value = info.offset,
                   (vehicle.source == "gps" || vehicle.source == "network"),
-                  (-3..<(vehicle.source == "gps" ? 36 : 90)).contains(now - vehicle.time) {
+                  vehicle.run == trip.run, vehicle.time <= now + 3, vehicle.fresh(at: Double(now)) {
             source = .network
             at = vehicle.time
             offset = value
@@ -214,6 +243,11 @@ struct RideRoute {
             source = .peer
             offset = suggested
             at = hint.at
+        } else if let value = estimate(trip, now: Double(now), prior: prior), let display = trip.display {
+            source = .clock
+            offset = value
+            at = display.at
+            stopped = offsets[from...to].contains { abs($0 - value) < 0.2 }
         } else if let info, let value = info.offset, info.motion?.source != "gps", info.motion?.source != "network" {
             source = info.motion?.source == "updated" ? .prediction : .clock
             offset = value
@@ -221,10 +255,71 @@ struct RideRoute {
             stopped = info.stopped == true
         }
         offset = min(end, max(start, offset))
-        let radius: Double = stopped ? 26 : 4
+        // Clock samples are already aligned to the route to a decimetre.
+        // A GPS tolerance here would keep naming the stop we just left.
+        let radius: Double = source == .clock ? 0.2 : (stopped ? 26 : 4)
         let next = (from...to).first { !trip.calls[$0].cancelled && offsets[$0] >= offset - radius } ?? to
         return ProgressReading(offset: offset, index: next, stopped: stopped && abs(offsets[next] - offset) <= radius,
                                source: source, at: at, sample: sample)
+    }
+}
+
+// This only drives the local camera and mesh. It never writes into the
+// operator's Vehicle, the progress reading, the relay or the alert clock.
+struct RideMotion {
+    private var run: RunID?
+    private var sampling = false
+    private var boarding = 0, alighting = 0
+    private var start = 0.0, duration = 0.0, from = 0.0, target = 0.0
+
+    private func metres(_ clock: Double) -> Double {
+        guard duration > 0 else { return target }
+        return from + (target - from) * min(1, max(0, (clock - start) / duration))
+    }
+    func moving(_ clock: Double) -> Bool { sampling || (duration > 0 && clock < start + duration) }
+
+    // Reuse the provider's animated trace only while it is the very
+    // observation selected by guidance. A rider's own fix takes priority.
+    static func followsReport(_ vehicle: Vehicle, trip: Trip, reading: ProgressReading, now: Double) -> Bool {
+        guard reading.source == .network, !reading.stopped,
+              vehicle.run == trip.run, vehicle.time == reading.at, vehicle.fresh(at: now),
+              let offset = trip.display?.offset else { return false }
+        return abs(offset - reading.offset) < 0.2
+    }
+
+    mutating func pose(_ ride: RideRoute?, trip: Trip?, reading: ProgressReading?,
+                       clock: Double, animate: Bool, now: Double? = nil) -> VehiclePosition? {
+        guard let ride, let trip, let reading, ride.matches(trip), reading.source != .stale,
+              reading.offset.isFinite, (ride.from...ride.to).contains(reading.index),
+              reading.confirmed || (trip.display?.done != true && trip.display?.waiting != true &&
+                trip.display?.pending != true) else {
+            self = RideMotion()
+            return nil
+        }
+        var sample: Double?
+        if animate, reading.source == .clock, let now, reading.at == trip.display?.at {
+            sample = ride.estimate(trip, now: now, prior: reading)
+        }
+        let next = min(ride.offsets[ride.to], max(ride.offsets[ride.from], sample ?? reading.offset))
+        sampling = sample != nil && next != target && run == ride.run
+        if !animate || run != ride.run || boarding != ride.from || alighting != ride.to {
+            run = ride.run
+            boarding = ride.from
+            alighting = ride.to
+            start = clock
+            target = next
+            duration = 0
+        } else if target != next {
+            from = metres(clock)
+            let change = abs(next - from), elapsed = clock - start
+            if change < 0.2 || (sample != nil && change < 1.5) || change > 350 || elapsed > 10 { duration = 0 }
+            else if reading.stopped { duration = 0.32 }
+            else { duration = min(0.95, max(0.2, elapsed)) }
+            start = clock
+            target = next
+        }
+        let shown = metres(clock)
+        return VehiclePosition(coord: ride.course.point(shown), track: ride.course, offset: shown)
     }
 }
 

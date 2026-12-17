@@ -196,6 +196,67 @@ final class HaltigoTests: XCTestCase {
                     platformKey: "10", path: path, offsets: [0,1,2], schematic: false, gaps: nil, calls: calls, alerts: [], display: display)
     }
 
+    func testBoardedMetroKeepsItsOwnMarkerThroughAnUndergroundGap() throws {
+        let line = Line(id: "tec:M2", name: "M2", title: "M2", color: "#008764", operator: "tec", mode: .metro)
+        let path = [Geo(4.452265, 50.412547), Geo(4.4507, 50.417218),
+                    Geo(4.447, 50.417), Geo(4.44372, 50.413952)]
+        let calls = ["Janson", "Waterloo", "Palais"].enumerated().map { i, name in
+            let stop = Stop(id: "tec:\(i)", name: name, operator: "tec", coord: path[i == 2 ? 3 : i], modes: [.metro], names: nil)
+            let at = 1000 + i * 120
+            return Visit(stop: stop, arrival: at, departure: at, scheduledArrival: at, scheduled: at,
+                         platform: nil, plannedPlatform: nil, status: "planned", estimated: nil, board: true, alight: true)
+        }
+        let course = Course(path)
+        let start = course.metres[1]
+        let clock: [Double] = [0, start, 10, start + 40, 100, course.length - 40, 120, course.length]
+        let display = Display(at: 1120, family: "bn", index: 1, stopped: true, waiting: false, pending: false,
+                              done: false, offset: start, motion: nil, tunnels: [[start - 2, course.length]], rideClock: clock)
+        var trip = Trip(line: line, ref: "metro", day: "2026-12-17", destination: "Palais", number: nil,
+                        platformKey: nil, path: path, offsets: [0,1,3], schematic: false, gaps: nil,
+                        calls: calls, alerts: [], display: display)
+        let ride = try XCTUnwrap(RideRoute(trip, from: 1, to: 2))
+        var view = RideMotion()
+        let first = try XCTUnwrap(ride.progress(trip, now: 1120, fix: nil, stepping: false, prior: nil, hint: nil))
+        let second = try XCTUnwrap(ride.progress(trip, now: 1121, fix: nil, stepping: false, prior: first, hint: nil))
+        XCTAssertNil(view.pose(nil, trip: trip, reading: first, clock: 10, animate: true))
+        let boarding = try XCTUnwrap(view.pose(ride, trip: trip, reading: first, clock: 10, animate: true))
+        XCTAssertEqual(boarding.offset, start, accuracy: 0.001)
+        XCTAssertEqual(second.source, .clock)
+        XCTAssertEqual(second.index, 2)
+        XCTAssertNil(second.sample)
+        XCTAssertFalse(second.confirmed)
+        XCTAssertNil(trip.display?.motion)
+        XCTAssertNil(trip.display?.position(at: 1121))
+        let begins = try XCTUnwrap(view.pose(ride, trip: trip, reading: second, clock: 11, animate: true))
+        let middle = try XCTUnwrap(view.pose(ride, trip: trip, reading: second, clock: 11.475, animate: true))
+        XCTAssertEqual(begins.offset, start, accuracy: 0.001)
+        XCTAssertEqual(middle.offset, start + 2, accuracy: 0.001)
+        XCTAssertEqual(middle.coord, ride.course.point(middle.offset))
+        XCTAssertTrue(view.moving(11.475))
+        var smooth = RideMotion()
+        let x = try XCTUnwrap(smooth.pose(ride, trip: trip, reading: second, clock: 10, animate: true, now: 1121))
+        let y = try XCTUnwrap(smooth.pose(ride, trip: trip, reading: second, clock: 10.1, animate: true, now: 1121.1))
+        XCTAssertEqual(y.offset - x.offset, 0.4, accuracy: 0.001)
+        XCTAssertTrue(smooth.moving(10.1))
+        let after = try XCTUnwrap(ride.progress(trip, now: 1180, fix: nil, stepping: false, prior: second, hint: nil))
+        XCTAssertEqual(ride.stopsRemaining(first, on: trip), 1)
+        XCTAssertEqual(ride.stopsRemaining(second, on: trip), 1)
+        XCTAssertEqual(after.at, 1120)
+        XCTAssertEqual(after.source, .clock)
+        XCTAssertNil(after.sample)
+        XCTAssertGreaterThan(after.offset, second.offset)
+        let noAnimation = try XCTUnwrap(view.pose(ride, trip: trip, reading: after, clock: 11.5, animate: false))
+        XCTAssertEqual(noAnimation.offset, after.offset, accuracy: 0.001)
+        let expired = try XCTUnwrap(ride.progress(trip, now: 1271, fix: nil, stepping: false, prior: after, hint: nil))
+        XCTAssertEqual(expired.source, .stale)
+        XCTAssertNil(ride.stopsRemaining(expired, on: trip))
+        XCTAssertNil(view.pose(ride, trip: trip, reading: expired, clock: 12, animate: true))
+        trip.display?.tunnels = [[start - 2, start + 60]]
+        let surface = try XCTUnwrap(ride.progress(trip, now: 1180, fix: nil, stepping: false, prior: second, hint: nil))
+        XCTAssertEqual(surface.source, .stale)
+        XCTAssertNil(view.pose(ride, trip: self.trip(), reading: after, clock: 12, animate: true))
+    }
+
     func testDecodeScheduledJourneyBeforeRequestingWalkingLinks() throws {
         let wire = Data(#"{"journeys":[{"departure":965,"arrival":1240,"walk":55,"metres":50,"legs":[]}]}"#.utf8)
         let result = try JSONDecoder().decode(JourneyResult.self, from: wire)
@@ -445,6 +506,23 @@ final class HaltigoTests: XCTestCase {
         XCTAssertEqual(display("updated").quality(at: 1246), "Position indisponible")
         XCTAssertFalse(run.underground(90))
     }
+    func testRepeatingTheLastReadingDoesNotExtendALivePosition() throws {
+        var t = trip()
+        let route = try XCTUnwrap(RideRoute(t, from: 0, to: 2))
+        let report = Vehicle(line: t.line, ref: t.ref, day: t.day, destination: t.destination, source: "gps",
+                             next: t.calls[1].stop.name, number: nil, coord: route.course.point(70), index: 1,
+                             time: 1061, until: 1065, samples: nil, trace: nil, family: "desiro", turns: nil)
+        t.display = Display(at: 1062, family: "desiro", index: 1, stopped: false, waiting: false, pending: false,
+                            done: false, offset: 70, motion: report)
+        let active = try XCTUnwrap(route.progress(t, now: 1062, fix: nil, stepping: false, prior: nil, hint: nil))
+        XCTAssertEqual(active.source, .network)
+        XCTAssertTrue(RideMotion.followsReport(report, trip: t, reading: active, now: 1064))
+        let expired = try XCTUnwrap(route.progress(t, now: 1066, fix: nil, stepping: false, prior: active, hint: nil))
+        XCTAssertFalse(RideMotion.followsReport(report, trip: t, reading: active, now: 1066))
+        XCTAssertEqual(expired.source, .stale)
+        XCTAssertFalse(expired.confirmed)
+    }
+
     func testStationClockChangesAfterArrivalAndKeepsTheRiderDestination() {
         var source = trip()
         func reading(_ stopped: Bool, _ quality: GuidanceSource) -> ProgressReading {
@@ -539,6 +617,13 @@ final class HaltigoTests: XCTestCase {
         XCTAssertEqual(rider.sample(20), a)
         rider.update(fix, now: 100, clock: 10, animate: false)
         XCTAssertEqual(rider.sample(20), a)
+    }
+
+    func testBadgeClearsTheRoofAtTheOutsideOfABend() {
+        let model = Model(count: 2, unit: 12, bend: 25, height: 3.5, first: 0, vertices: 15)
+        let halves = [SIMD4<Float>(-6, 0, 1, 0), .zero, SIMD4<Float>(0, 6, 0, 1)]
+        XCTAssertEqual(model.clearance(halves, scale: 2, tilt: 0), 24, accuracy: 0.01)
+        XCTAssertEqual(model.clearance(halves, scale: 2, tilt: .pi / 2), 7, accuracy: 0.01)
     }
 
     func testVehicleLabelsClearMeasuredControlsAndRespectTheViewport() {

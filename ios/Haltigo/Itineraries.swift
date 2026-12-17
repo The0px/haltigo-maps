@@ -604,20 +604,30 @@ struct RidePanel: View {
     var body: some View {
         let lang = store.language
         if let ride = store.ride, let item = store.trip, let progress = store.progress {
-            HStack(spacing: 14) {
+            let exit = item.calls[ride.to]
+            let remaining = ride.stopsRemaining(progress, on: item)
+            // The banner gives the next stop and its time. This row labels
+            // the destination explicitly, including on the smallest sheet.
+            HStack(spacing: 12) {
                 LineBadge(line: item.line, badge: item.badge)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(lang.text(progress.stopped && progress.confirmed ? "À l’arrêt" : "Prochain arrêt")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Text(item.calls[progress.index].stop.name).font(.title3.bold())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(lang.text("Descendre à")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Text(exit.stop.onBoardName(lang)).font(.title3.bold())
                 }
-                Spacer()
-                Text(clock(item.calls[ride.to].arrival)).font(.headline.monospacedDigit())
-            }
-            ProgressView(value: ride.fraction(progress.offset))
+                Spacer(minLength: 0)
+                if exit.projected(exit.arrival, at: store.now) != nil {
+                    Text(exit.displayTime(exit.arrival, at: store.now)).font(.headline.monospacedDigit()).fixedSize()
+                }
+            }.accessibilityElement(children: .combine)
+            ProgressView(value: ride.fraction(progress.offset)).tint(.sunflower)
             if store.trackedPosition != nil && store.focus != .vehicle {
                 Chip(text: lang.text("Suivre"), symbol: "location.fill", prominent: true) { store.followVehicle() }
             }
-            Text(lang.text(progress.source.description) + " · " + lang.text("Descendre à {0}", item.calls[ride.to].stop.name)).font(.subheadline)
+            let count = remaining.flatMap { value in
+                value > 0 ? lang.text(value == 1 ? "{0} arrêt restant" : "{0} arrêts restants", String(value)) : nil
+            }
+            Text([lang.text(progress.source.description), count].compactMap { $0 }.joined(separator: " · "))
+                .font(.subheadline).foregroundStyle(.secondary)
             if let notice = store.notice { Text(notice).font(.headline) }
             ActionButton(title: lang.text("Je descends"), icon: "figure.walk") { store.finishLeg() }
             SharingPreference()

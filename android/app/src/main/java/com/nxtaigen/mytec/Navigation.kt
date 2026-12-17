@@ -11,7 +11,8 @@ data class Frame(
     val warning: String? = null, val tunnel: Boolean = false, val short: String? = null,
     val destinationTime: Long? = eta, val deadline: Long? = null, val away: Boolean = false,
     val tracking: Tracking? = null, val assistedStep: Int? = null, val assistedAt: Long? = null,
-    val signTime: Long? = eta
+    val signTime: Long? = eta,
+    val displayEstimate: RideEstimate? = null
 ) {
     val liveText get() = listOfNotNull(detail, source.label).joinToString(" · ")
     val late get() = deadline != null && destinationTime != null && destinationTime > deadline
@@ -317,6 +318,9 @@ class Navigation(plan: Plan, val started: Long) {
                 tr("Vérifie si tu peux prendre le départ suivant.")
             else -> notice
         }
-        return frame.copy(warning = warning, destinationTime = finalTime, deadline = plan.deadline).also { lastFrame = it }
+        val estimate = live.displayEstimate(frame, timing, at)
+        val inTunnel = if (estimate == null || r == null) frame.tunnel else r.pattern.tunnels.any { estimate.offset in it }
+        return frame.copy(warning = warning, destinationTime = finalTime, deadline = plan.deadline,
+            displayEstimate = estimate, tunnel = inTunnel).also { lastFrame = it }
     }
 }

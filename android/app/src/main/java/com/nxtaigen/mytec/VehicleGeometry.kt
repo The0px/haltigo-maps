@@ -48,12 +48,113 @@ internal data class Prediction(val speed: Double, val limit: Double) {
     }
 }
 
+// The model belongs to the service, even when the operator has no fix.
+// It carries neither a position nor a timestamp and cannot enter Live.
+class RideModel
+internal constructor(
+    internal val service: PublicService,
+    internal val family: String,
+    internal val schematic: Boolean = false,
+    internal val gaps: List<IntRange> = emptyList(),
+) {
+    internal val key
+        get() = service.id
+
+    internal companion object {
+        fun read(data: JSONObject): RideModel? {
+            val family =
+                data.optJSONObject("display")?.optString("family")?.takeIf { it.isNotBlank() }
+                    ?: return null
+            return runCatching {
+                RideModel(
+                    PublicService.read(data),
+                    family,
+                    data.optBoolean("schematic"),
+                    data.routeGaps(),
+                )
+            }
+                .getOrNull()
+        }
+    }
+}
+
+// Both timed fleet traces and on-board estimates use seconds and cumulative metres.
+private fun DoubleArray.offsetAt(age: Double): Double {
+    for (i in 2 until size step 2) {
+        if (age > this[i]) continue
+        val t = ((age - this[i - 2]) / max(0.0001, this[i] - this[i - 2])).coerceIn(0.0, 1.0)
+        return this[i - 1] + (this[i + 1] - this[i - 1]) * t
+    }
+    return last()
+}
+
+// A display-only time profile, separate from observations and the boarding
+// and notification clocks. A manual correction takes priority over this curve.
+class RideClock private constructor(private val issued: Long, private val samples: DoubleArray) {
+    internal fun offset(ride: Ride, at: Double): Double? {
+        val age = at - issued
+        if (age !in 0.0..150.0 || age > samples[samples.size - 2]) return null
+        val value = samples.offsetAt(age)
+        if (value < ride.first.offset - 0.1 || value > ride.last.offset + 0.1) return null
+        if (
+            age > 45 &&
+                ride.pattern.tunnels.none {
+                    it.start <= samples[1] && value < it.endInclusive
+                }
+        )
+            return null
+        return value.coerceIn(ride.first.offset, ride.last.offset)
+    }
+
+    internal companion object {
+        fun read(data: JSONObject, ride: Ride): RideClock? {
+            if (ride.trip.operator != "tec") return null
+            val d = data.optJSONObject("display") ?: return null
+            val pairs = d.optJSONArray("rideClock") ?: return null
+            if (
+                pairs.length() !in 4..512 ||
+                    pairs.length() % 2 != 0 ||
+                    d.optBoolean("waiting") ||
+                    d.optBoolean("pending") ||
+                    d.optBoolean("done") ||
+                    !d.isNull("motion")
+            )
+                return null
+            val at = d.optLong("at")
+            val start = d.optDouble("offset")
+            val values = DoubleArray(pairs.length()) { pairs.optDouble(it) }
+            if (at <= 0L || !start.isFinite() || values[0] != 0.0 || abs(start - values[1]) > 0.2)
+                return null
+            for (i in values.indices step 2) {
+                if (
+                    values[i] !in 0.0..150.0 ||
+                        values[i + 1] !in 0.0..(ride.pattern.path.total + 0.1)
+                )
+                    return null
+                if (i > 0 && (values[i] <= values[i - 2] || values[i + 1] < values[i - 1]))
+                    return null
+            }
+            return RideClock(at, values)
+        }
+    }
+}
+
+// Sample only between consecutive guidance ticks. Never advance past
+// the last valid time in the profile, even when the map stays open.
+data class RideEstimate(val offset: Double, val at: Long, val curve: RideClock) {
+    internal fun sample(ride: Ride, now: Double): Double? {
+        if (now - at !in 0.0..4.0) return null
+        return curve.offset(ride, now)
+    }
+}
+
 internal class MapVehicle(data: JSONObject) {
     val service = PublicService.read(data)
     val key
         get() = service.id
 
     val family = data.optString("family")
+    val symbol = RideModel(service, family)
     val time = data.getLong("time")
     val source = data.getString("source")
     val point = data.getJSONArray("coord").point()
@@ -134,15 +235,7 @@ internal class MapVehicle(data: JSONObject) {
             val s = path.metresAt(i) + (path.metresAt(i + 1) - path.metresAt(i)) * t
             return MapPose(path.at(s), path, s)
         }
-        var s = a.last()
-        if (coast != null) s = a[1] + coast.travel(age)
-        else
-            for (i in 2 until a.size step 2) {
-                if (age > a[i]) continue
-                val t = ((age - a[i - 2]) / max(0.0001, a[i] - a[i - 2])).coerceIn(0.0, 1.0)
-                s = a[i - 1] + (a[i + 1] - a[i - 1]) * t
-                break
-            }
+        val s = if (coast != null) a[1] + coast.travel(age) else a.offsetAt(age)
         val onTrack = path.at(s)
         val snap = if (service.line.mode == "bus") 17.0 else 32.0
         val raw = (age <= 0 || (a.size <= 2 && coast == null)) && onTrack.distance(point) > snap
@@ -173,6 +266,17 @@ internal class FleetModel(
 
     init {
         require(cars in 1..7 && unit > 0 && first >= 0 && vertices >= 3)
+    }
+
+    // Project the highest roof edge for the badge. Odd entries are the
+    // couplings, already bounded by their two neighbouring carriages.
+    fun clearance(parts: FloatArray, scale: Double, tilt: Double): Double {
+        var reach = 0.0
+        for (i in parts.indices step 8) {
+            reach =
+                max(reach, parts[i + 1] + abs(parts[i + 3]) * unit * 0.5 + abs(parts[i + 2]) * 1.65)
+        }
+        return max(0.0, scale * (reach * cos(tilt) + height * sin(tilt)))
     }
 
     /**

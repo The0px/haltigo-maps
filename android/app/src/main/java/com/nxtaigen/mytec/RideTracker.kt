@@ -26,6 +26,7 @@ class RideTracker(val ride: Ride, started: Long) {
     private var lastSettled = 0L
     private var farSince = 0L
     private var lastMeasurement = 0L
+    private var trainValidUntil = 0L
     private val stops = ride.stops
 
     fun correct(index: Int, at: Long) {
@@ -80,7 +81,7 @@ class RideTracker(val ride: Ride, started: Long) {
         val atTunnel = ride.pattern.tunnels.any { anchor in it }
         val usableTrain = train?.takeIf {
             it.offset in (ride.first.offset - 70)..(ride.last.offset + 130) &&
-                at - it.time in -8..35 && (phone == null || abs(phone.offset - it.offset) < 280)
+                at - it.time in -8..35 && at <= it.validUntil && (phone == null || abs(phone.offset - it.offset) < 280)
         }
         val preferTrain = usableTrain != null && (phone == null || (atTunnel && fresh.accuracy > 28) ||
             usableTrain.time > fresh.time + 5)
@@ -99,10 +100,12 @@ class RideTracker(val ride: Ride, started: Long) {
             val platform = if (preferTrain) usableTrain!!.stoppedAt else null
             val stopped = when {
                 platform in served -> platform
+                preferTrain && usableTrain?.rolling == true -> null
                 gap < 28 && (preferTrain || (fresh?.speed ?: 0.0) < 3.2 || gap < 12) -> nearest
                 else -> null
             }
             lastStop = stopped
+            if (preferTrain) trainValidUntil = usableTrain!!.validUntil
             anchor = if (stopped != null) stops[stopped].offset else distance.coerceIn(ride.first.offset, ride.last.offset)
             anchorTime = minOf(timestamp, at)
             lastMeasurement = timestamp
@@ -116,7 +119,7 @@ class RideTracker(val ride: Ride, started: Long) {
         var current = lastStop
         var quality = anchorSource
         val reliableFor = when (anchorSource) {
-            Source.TEC -> 35L
+            Source.TEC -> minOf(35L, trainValidUntil - anchorTime)
             Source.PHONE -> 12L
             Source.USER -> 15L
             else -> 8L

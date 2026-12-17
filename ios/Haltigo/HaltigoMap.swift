@@ -78,6 +78,17 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
     private let store: Dashboard
     private var map: GMSMapView!
     private weak var fleet: FleetLayer?
+    // A guided trip can have a valid route position without a public
+    // vehicle report. Keep only actual fleet entries available for selection.
+    private struct MapItem {
+        let service: any Service
+        let estimated: Bool
+        let time: Int
+        var id: String { service.run.id }
+        var line: Line { service.line }
+        var vehicle: Vehicle? { service as? Vehicle }
+    }
+    private var rideMotion = RideMotion()
     private var vehicles: [VehicleTrack] = []
     private var markers: [String: GMSMarker] = [:]
     private var bodyTargets: [(area: VehicleFootprint, runs: [Vehicle])] = []
@@ -116,7 +127,12 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
     private var focused: Bool { store.page == .vehicle || store.page == .ride }
     private var traveling: Bool { store.focus == .pedestrian }
 
-    init(_ store: Dashboard) { self.store = store; super.init(); icons.countLimit = 200 }
+    init(_ store: Dashboard) {
+        self.store = store
+        super.init()
+        icons.countLimit = 200
+        icons.totalCostLimit = 12 * 1024 * 1024
+    }
     func make(_ padding: UIEdgeInsets) -> UIView {
         let host = UIView()
         let options = GMSMapViewOptions()
@@ -319,15 +335,18 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         if dot?.map == nil { dot?.map = map; accuracy?.map = map }
         return point
     }
-    private func icon(_ label: String, color: String, dot: CGFloat = 0, rim: String? = nil) -> UIImage {
-        let key = "\(label).\(color).\(dot).\(rim ?? "")" as NSString
+    // Only the first row is painted. Transparent room below the badge
+    // keeps the map anchor inside the image without moving the coordinate.
+    private func icon(_ label: String, color: String, dot: CGFloat = 0, rim: String? = nil,
+                      rows: Int = 1) -> UIImage {
+        let key = "\(label).\(color).\(dot).\(rim ?? "").\(rows)" as NSString
         if let cached = icons.object(forKey: key) { return cached }
         let tint = UIColor(transit: color)
         let font = UIFont.systemFont(ofSize: 12, weight: .bold)
         let options: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: tint.ink]
         let size = (label as NSString).size(withAttributes: options)
         let w = dot > 0 ? dot : max(26, ceil(size.width) + 15), h = dot > 0 ? dot : 24
-        let image = UIGraphicsImageRenderer(size: CGSize(width: w + 6, height: h + 6)).image { canvas in
+        let image = UIGraphicsImageRenderer(size: CGSize(width: w + 6, height: (h + 6) * Double(rows))).image { canvas in
             let frame = CGRect(x: 3, y: 3, width: w, height: h)
             let path = UIBezierPath(roundedRect: frame, cornerRadius: dot > 0 ? h / 2 : 9)
             canvas.cgContext.setShadow(offset: .init(width: 0, height: 1), blur: 3, color: UIColor.black.withAlphaComponent(0.28).cgColor)
@@ -340,7 +359,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             UIBezierPath(roundedRect: frame.insetBy(dx: inset, dy: inset), cornerRadius: dot > 0 ? h / 2 : 9 - inset).fill()
             if dot == 0 { (label as NSString).draw(at: CGPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2), withAttributes: options) }
         }
-        icons.setObject(image, forKey: key)
+        icons.setObject(image, forKey: key, cost: (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0))
         return image
     }
 
@@ -467,11 +486,13 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         let screen = map.bounds.insetBy(dx: -70, dy: -45)
         let now = Date.now.timeIntervalSince1970
         let projection = map.projection
-        for train in vehicles.prefix(60) {
-            guard let pose = train.position(now) else { continue }
+        func reserve(_ pose: VehiclePosition?) {
+            guard let pose else { return }
             let at = projection.point(for: pose.coord.coordinate)
             if screen.contains(at) { labels.append(CGRect(x: at.x - 35, y: at.y - 70, width: 70, height: 83)) }
         }
+        if store.page == .ride { reserve(store.trackedPosition) }
+        else { for train in vehicles.prefix(60) { reserve(train.position(now)) } }
         let view = labelViewport
         let visible = view.insetBy(dx: 4, dy: 8)
         labels.append(attribution(in: view))
@@ -490,7 +511,7 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
             guard shown.insert(stop.operator + "." + stop.id).inserted else { continue }
             let position = projection.point(for: stop.coord.coordinate)
             if !screen.contains(position) { continue }
-            let fullName = stop.short ?? stop.label(store.language)
+            let fullName = stop.onBoardName(store.language)
             let name = fullName.count > 22 ? String(fullName.prefix(21)) + "…" : fullName
             let candidate: UIImage?
             if priority || zoom >= 15 {
@@ -566,10 +587,17 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         let riderPoint = updateLocation(now: now, clock: time)
         var moving = rider.moving(time)
         orientCompass()
-        var focusedPose = focused ? vehicles.first?.position(now) : nil
-        if focused, let ride = store.ride, ride.run == store.trip?.run, let progress = store.progress, progress.source != .stale {
-            focusedPose = VehiclePosition(coord: ride.course.point(progress.offset), track: ride.course, offset: progress.offset)
+        let tracked = rideMotion.pose(store.page == .ride ? store.ride : nil, trip: store.trip,
+                                      reading: store.progress, clock: time,
+                                      animate: !UIAccessibility.isReduceMotionEnabled, now: now)
+        let reported = focused ? vehicles.first?.position(now) : nil
+        var aboard = tracked
+        if reported != nil, let vehicle = vehicles.first?.item, let trip = store.trip, let reading = store.progress,
+           RideMotion.followsReport(vehicle, trip: trip, reading: reading, now: now) {
+            aboard = nil
         }
+        let focusedPose = aboard ?? reported
+        moving = moving || rideMotion.moving(time)
         if store.focus == .rider || store.focus == .pedestrian {
             target = store.focus == .pedestrian && store.position == nil ? nil : riderPoint
             if store.headingUp { heading = store.gps.direction(Int(now)) }
@@ -586,16 +614,17 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         let projection = map.projection
         let bounds = map.bounds.insetBy(dx: -65, dy: -65)
         let showBodies = current.zoom >= 13 && store.preferences.models
-        let lens = showBodies && !vehicles.isEmpty
+        let lens = showBodies && (aboard != nil || !vehicles.isEmpty)
             ? GroundLens(center: projection.point(for: current.target), size: map.bounds.size) {
                 Geo(projection.coordinate(for: $0))
             } : nil
         let viewport = labelViewport
         let logo = attribution(in: viewport)
         let controls = localTools
-        var spots: [(footprint: VehicleFootprint, vehicles: [Vehicle], point: Geo, lift: Double,
+        var spots: [(footprint: VehicleFootprint, vehicles: [MapItem], point: Geo, lift: Double,
                      badge: UIImage, rendering: FleetDraw?)] = []
-        func badge(_ group: [Vehicle]) -> UIImage {
+        let rowHeight = 30.0
+        func badge(_ group: [MapItem], lift: Double) -> UIImage {
             let first = group[0]
             var name = first.line.name
             if group.count > 1 {
@@ -605,52 +634,63 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
                 name = lines.count == 2 && lines.joined().count <= 9
                     ? lines.joined(separator: " · ") : name + " ×\(group.count)"
             }
-            if group.contains(where: { $0.estimated(at: Int(now)) }) { name = "≈ " + name }
+            if group.contains(where: { $0.estimated }) { name = "≈ " + name }
             else if Int(now) - first.time >= 20 { name = "◷ " + name }
-            return icon(name, color: first.line.color)
+            return icon(name, color: first.line.color, rows: Int(ceil(lift)))
         }
-        func combine(_ members: [Vehicle], into i: Int) {
+        func combine(_ members: [MapItem], into i: Int) {
             for member in members where !spots[i].vehicles.contains(where: { $0.id == member.id }) {
                 spots[i].vehicles.append(member)
             }
-            let image = badge(spots[i].vehicles)
-            spots[i].badge = image
             let lift = spots[i].lift
-            spots[i].footprint.placeLabel(image.size, lift: lift, viewport: viewport, tools: controls)
+            let image = badge(spots[i].vehicles, lift: lift)
+            spots[i].badge = image
+            spots[i].footprint.placeLabel(CGSize(width: image.size.width, height: rowHeight),
+                                          lift: lift, viewport: viewport, tools: controls)
         }
-        for train in vehicles {
-            guard let pose = focused ? focusedPose : train.position(now) else { continue }
-            let item = train.item
+        func place(_ item: MapItem, _ pose: VehiclePosition, family: String?) {
+            guard current.zoom >= 10.5 else { return }
             let screen = projection.point(for: pose.coord.coordinate)
-            if !bounds.contains(screen) && !focused { continue }
-            if !moving, let future = train.position(now + 0.3) { moving = future.coord != pose.coord }
-            if current.zoom < 10.5 { continue }
-            if item.line.operator == "tec" && item.source != "gps" && !focused { continue }
+            if !bounds.contains(screen) && !focused { return }
             var lift = 0.5
             var rendering: FleetDraw?
-            if let lens, items.count < 24, let key = train.family, let model = fleet?.models[key] {
+            if let lens, items.count < 24, let key = family, let model = fleet?.models[key] {
                 let pixels = lens.pointsPerMetre(latitude: pose.coord.lat, y: screen.y)
                 let base: Double = item.line.mode == .bus ? 42 : item.line.mode == .train ? 95 : 65
                 let length = min(320, max(model.length * pixels, base * min(1.3, max(0.6, (Double(current.zoom) - 10) / 5))))
                 let scale = length / model.length
                 if pixels > 0, let parts = model.poses(at: pose, bearing: lens.bearing, scale: scale / pixels) {
                     rendering = FleetDraw(model: model, anchor: screen, size: scale, poses: parts)
-                    lift = 1.2 + min(1.6, model.height * scale / 24)
+                    let top = model.clearance(parts, scale: scale, tilt: lens.angle)
+                    lift = 1 + min(7, (top + 5) / rowHeight)
                 }
             }
-            let caption = badge([item])
+            let caption = badge([item], lift: lift)
             let footprint = VehicleFootprint(
-                center: screen, badge: caption.size, lift: lift,
+                center: screen, badge: CGSize(width: caption.size.width, height: rowHeight), lift: lift,
                 length: rendering.map { $0.size * $0.model.length } ?? 0,
                 width: rendering.map { max(9, $0.size * 3) } ?? 0,
                 angle: (pose.heading() ?? 0) - current.bearing, tilt: lens?.angle ?? 0,
                 viewport: viewport, tools: controls)
             if let i = spots.firstIndex(where: { $0.footprint.overlaps(footprint) }) {
                 combine([item], into: i)
-                continue
+                return
             }
             if let rendering { items.append(rendering) }
             spots.append((footprint, [item], pose.coord, lift, caption, rendering))
+        }
+        if let aboard, let trip = store.trip, let progress = store.progress {
+            place(MapItem(service: trip, estimated: !progress.confirmed, time: progress.at),
+                  aboard, family: trip.display?.family)
+        } else {
+            for train in vehicles {
+                guard let pose = focused ? focusedPose : train.position(now) else { continue }
+                let item = train.item
+                if item.line.operator == "tec" && item.source != "gps" && !focused { continue }
+                if !moving, let future = train.position(now + 0.3) { moving = future.coord != pose.coord }
+                place(MapItem(service: item, estimated: item.estimated(at: Int(now)), time: item.time),
+                      pose, family: train.family)
+            }
         }
         // A combined label may be wider than its first line. Resolve the
         // new overlaps before rendering a second model underneath it.
@@ -666,7 +706,8 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
         }
         bodyTargets.removeAll(keepingCapacity: true)
         for spot in spots {
-            if spot.rendering != nil { bodyTargets.append((spot.footprint, spot.vehicles)) }
+            let selectable = spot.vehicles.compactMap(\.vehicle)
+            if !selectable.isEmpty && spot.rendering != nil { bodyTargets.append((spot.footprint, selectable)) }
             guard focused || spot.footprint.labelFits(in: viewport, tools: controls, attribution: logo) else { continue }
             let item = spot.vehicles[0]
             let marker = markers[item.id] ?? GMSMarker()
@@ -675,11 +716,11 @@ final class MapCoordinator: NSObject, @preconcurrency GMSMapViewDelegate {
                 markers[item.id] = marker
             }
             if marker.icon !== spot.badge { marker.icon = spot.badge }
-            if (marker.userData as? [Vehicle])?.map(\.id) != spot.vehicles.map(\.id) {
-                marker.userData = spot.vehicles
-                marker.title = spot.vehicles.map { "\($0.badge) · \($0.destination)" }.joined(separator: ", ")
+            if (marker.userData as? [Vehicle])?.map(\.id) != selectable.map(\.id) {
+                marker.userData = selectable
+                marker.title = spot.vehicles.map { "\($0.service.badge) · \($0.service.destination)" }.joined(separator: ", ")
             }
-            let anchor = CGPoint(x: spot.footprint.anchorX, y: spot.lift)
+            let anchor = CGPoint(x: spot.footprint.anchorX, y: spot.lift / ceil(spot.lift))
             if marker.groundAnchor != anchor { marker.groundAnchor = anchor }
             if Geo(marker.position) != spot.point { marker.position = spot.point.coordinate }
             if marker.map == nil { marker.map = map }

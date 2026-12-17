@@ -5,8 +5,12 @@ import java.time.LocalDate
 
 data class Vehicle(
     val point: Point, val time: Long, val platform: String?, val stopped: Boolean,
-    val segmentEnd: Int? = null
-)
+    val segmentEnd: Int? = null, val alignedOffset: Double? = null,
+    val rolling: Boolean = false, val unchangedSince: Long? = null
+) {
+    val validUntil: Long get() = minOf(time, unchangedSince ?: time) + 35
+    fun fresh(at: Long): Boolean = at - time in -8L..35L && at <= validUntil
+}
 
 class Timing(
     val ride: Ride, val cancelled: Boolean = false, val skipped: Set<Int> = emptySet(),
@@ -65,19 +69,33 @@ class Live(data: JSONObject? = null, private val transit: TransitReading? = null
 
     fun vehicle(ride: Ride, at: Long): Vehicle? {
         if (transit != null) return transit.vehicle?.takeIf {
-            ride.key == transit.timing.ride.key && at - it.time in -8L..35L
+            ride.key == transit.timing.ride.key && it.fresh(at)
         }
         if (!vehicles.fresh(at, 90)) return null
         val row = positions[ride.trip.id].orEmpty().filter {
             it.matches(ride.date, at) && it.optString("line") == ride.line &&
                 at - it.optLong("time") in -8L..35L &&
-                at - it.optLong("unchangedSince", at) <= 75L
+                at - it.optLong("unchangedSince", at) <= 35L
         }.maxByOrNull { it.optLong("time") } ?: return null
         return runCatching {
             Vehicle(row.getJSONArray("coord").point(), row.getLong("time"),
                 row.optString("stop").takeIf { it.isNotBlank() }, row.optInt("status", -1) == 1,
-                row.optInt("segmentEnd", -1).takeIf { it in 1..ride.stops.lastIndex })
+                row.optInt("segmentEnd", -1).takeIf { it in 1..ride.stops.lastIndex },
+                unchangedSince = row.numberOrNull("unchangedSince"))
         }.getOrNull()
+    }
+
+    internal fun displayEstimate(frame: Frame, timing: Timing?, at: Long): RideEstimate? {
+        val reading = transit ?: return null
+        val ride = frame.ride ?: return null
+        val tracking = frame.tracking ?: return null
+        if (timing == null || timing.disrupted || reading.timing.ride !== ride ||
+            frame.source != Source.CLOCK || tracking.away || tracking.eta != timing.arrive(ride.to)) return null
+        val curve = reading.rideClock ?: return null
+        val value = curve.offset(ride, at.toDouble()) ?: return null
+        // Never allow a clock correction to rewind through a measured position.
+        if (value < tracking.anchor - 0.1 || kotlin.math.abs(value - tracking.offset) > 120) return null
+        return RideEstimate(value, at, curve)
     }
 
     fun timing(ride: Ride, at: Long): Timing {

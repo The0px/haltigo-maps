@@ -81,6 +81,7 @@ private struct MapHome: View {
     // Reserve the entire row of tracking actions, including a two-line
     // destination and a delay. A live update must not move the sheet.
     private var peekHeight: CGFloat {
+        if store.page == .ride { return typeSize > .large ? 294 : 252 }
         guard store.page == .vehicle else { return 212 }
         return typeSize > .large ? 294 : 274
     }
@@ -384,15 +385,15 @@ private struct GuidanceSign: View {
                 VStack(alignment: .leading, spacing: 3) {
                     let source = progress?.source.description ?? info?.quality(at: store.now) ?? "Position indisponible"
                     if let sign {
-                        let caption = store.underground ? ["Dans le tunnel"] : sign.caption
+                        let caption = store.underground ? Array(sign.caption.prefix(1)) + ["Dans le tunnel"] : sign.caption
                         Text(caption.map { lang.text($0) }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                        Text(sign.stop.label(lang))
+                        Text(sign.stop.onBoardName(lang))
                     } else {
                         Text(lang.text(store.underground ? "Dans le tunnel" : source))
                     }
                 }
                 Spacer(minLength: 0)
-                if let clock = sign?.displayedTime { Text(clock).monospacedDigit() }
+                if let clock = sign?.displayedTime { Text(clock).monospacedDigit().fixedSize() }
             }
         }
         .font(.headline).lineLimit(2).minimumScaleFactor(0.8)

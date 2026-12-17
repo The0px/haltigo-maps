@@ -45,6 +45,31 @@ export function sharedOffset(trip: TripResult, active: NativeTrip | undefined, a
   if (!Number.isFinite(a + b) || b < a) return
   return a + (b - a) * ((step % 64) / 64)
 }
+// A private guidance marker follows the rider's section, which may start
+// well past the first stop. It never becomes a public vehicle observation.
+export function rideOffset(trip: TripResult, active: NativeTrip | undefined, at: number) {
+  const ride = followingOnDevice(trip, active)
+  if (
+    !ride ||
+    !active ||
+    active.away ||
+    (active.stage !== 'RIDE' && active.stage !== 'ALIGHT') ||
+    active.source === 'WAIT' ||
+    active.source === 'STALE' ||
+    !(ride.from >= 0 && ride.from < ride.to && ride.to < trip.calls.length)
+  )
+    return
+  if (active.source === 'PEERS') return sharedOffset(trip, active, at)
+  const lengths = courseOf(trip.path).lengths
+  const start = lengths[trip.offsets[ride.from]],
+    end = lengths[trip.offsets[ride.to]]
+  if (!Number.isFinite(start + end) || end <= start) return
+  const stop = active.current
+  if (stop != null && stop >= ride.from && stop <= ride.to) return lengths[trip.offsets[stop]]
+  const fraction = active.progress / 1000
+  if (fraction >= 0 && fraction <= 1) return start + fraction * (end - start)
+}
+
 export function boardingOptions(trip: TripResult, now: number, selection: SegmentChoice) {
   const calls = trip.calls
   const last = calls.findLastIndex((c) => c.alight && c.status !== 'skipped' && c.arrival >= now - 90)

@@ -1332,16 +1332,19 @@ internal class NativeDashboard(val activity: MainActivity) {
             show(Page.GUIDANCE, Sheet.PARTIAL)
         }
         follow = Follow.GUIDE
-        val path =
-            current.before?.path
-                ?: current.rides.firstOrNull()?.pattern?.path
-                ?: current.after?.path
-        val position = fix?.point ?: path?.points?.firstOrNull() ?: return
+        val active = TripSession.frame
+        val ride = RidePresentation.initialPose(current, active)
+        val foot =
+            if (active?.stage == Stage.WALK && active.ride == null && current.after != null)
+                current.after.path
+            else current.before?.path
+        val position = ride?.point ?: fix?.point ?: foot?.points?.firstOrNull() ?: return
+        val pose = ride ?: MapPose(position, foot, 0.0)
         target =
             ViewTarget(
                 position,
                 18f,
-                bearing = path?.let { MapPose(position, it, 0.0).heading()?.toFloat() } ?: 0f,
+                bearing = pose.heading()?.toFloat() ?: 0f,
                 tilt = 57f,
             )
         refreshRun()

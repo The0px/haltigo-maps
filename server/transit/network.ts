@@ -1,3 +1,4 @@
+import { alignNationalMetro } from '../metroPlatforms'
 import { groupBays, lookupNames } from './stations'
 import { colors } from '../../shared/metro'
 import { Database } from 'bun:sqlite'
@@ -170,6 +171,7 @@ export class Schedule {
     ) as Catalogue)
     if (t.source.operator !== id) throw Error('Feed mismatch')
     this.bayAliases = groupBays(t)
+    alignNationalMetro(t)
     this.nodes = t.stops.map((stop, id) => ({
       agency: this,
       id,

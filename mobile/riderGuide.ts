@@ -25,6 +25,18 @@ export const riderGuide = {
   ],
   notes: [
     {
+      id: 'on-board-in-tunnels',
+      title: 'Garde ta rame en vue',
+      ios: ['À Charleroi, la rame avance plus régulièrement entre deux arrêts.'],
+      android: [
+        'Quand tu reprends le guidage, la carte se centre sur ton trajet, même si tu es monté en cours de ligne.',
+      ],
+      lines: [
+        'Après « Je suis à bord », ta rame reste visible dans le tunnel tant que Haltigo peut estimer ta position. Le signe ≈ indique une estimation.',
+        'Sur les lignes qui empruntent deux fois la même rue, le bus suit mieux le bon sens du trajet.',
+      ],
+    },
+    {
       id: 'travel-your-way',
       title: 'Ta carte, à ta façon',
       ios: ['Les horaires et les trajets ont un fond uni pour rester lisibles sur la carte.'],

@@ -51,7 +51,7 @@ import {
 import { MapAction } from '../mobile'
 import { useAndroid } from '../android'
 import { AndroidResume } from '../components/AndroidControls'
-import { followingOnDevice, sharedOffset } from './TransitTracking'
+import { followingOnDevice, rideOffset } from './TransitTracking'
 import { tripSection, sectionGeometry, type SegmentChoice } from '../../shared/segment'
 import type { Line } from '../../shared/types'
 import { asPlace, type useLocation } from '../location'
@@ -469,17 +469,19 @@ export function TransitPanel({
           tripTime,
         )
       : undefined
-  const assisted =
+  const guidance =
     trip &&
     riding &&
     progress &&
     !progress.done &&
+    !progress.waiting &&
+    !progress.pendingDeparture &&
     progress.source !== 'gps' &&
     progress.source !== 'network'
-      ? sharedOffset(trip, onBoard, tripTime)
+      ? rideOffset(trip, onBoard, tripTime)
       : undefined
   const metres =
-    assisted ??
+    guidance ??
     (trip && platform != null ? courseOf(trip.path).lengths[platform] : (drawn ?? progress?.routeOffset))
   const tunnel = useTunnel(
     onSection && !onBoard?.away && (riding || (progress && !progress.done && !progress.waiting))
@@ -763,16 +765,17 @@ export function TransitPanel({
       })
     if (!trip) return area.value?.vehicles ?? emptyVehicles
     if (!onSection) return emptyVehicles
-    if (assisted != null && progress && !progress.offRoute) {
+    if (guidance != null && progress && !progress.offRoute) {
       const course = courseOf(trip.path)
       const vehicle = movingService(trip, tripTime, {
         ...progress,
-        coord: course.at(assisted),
-        routeOffset: assisted,
+        coord: course.at(guidance),
+        routeOffset: guidance,
       })
-      // Do not accelerate from the hint back onto the scheduled trace.
+      // The active ride updates this position. Do not mix in schedule motion.
       if (vehicle?.trace) vehicle.trace.motion.length = 2
-      if (vehicle && onBoard?.assistedAt) vehicle.until = onBoard.assistedAt + 18
+      if (vehicle && onBoard?.source === 'PEERS' && onBoard.assistedAt)
+        vehicle.until = onBoard.assistedAt + 18
       return vehicle ? [vehicle] : []
     }
     const vehicle = mapVehicle(movingService(trip, tripTime, progress), preview)
@@ -785,7 +788,8 @@ export function TransitPanel({
     trip,
     onSection,
     previewAt,
-    assisted,
+    guidance,
+    onBoard?.source,
     onBoard?.assistedAt,
     (trip || liveLeg) && !preview && Math.floor(now / 5),
   ])

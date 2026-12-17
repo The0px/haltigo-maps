@@ -100,6 +100,7 @@ struct Stop: Codable, Hashable, Identifiable {
     let names: [String: String]?
     var short: String? = nil
     func label(_ lang: Language) -> String { names?[lang.rawValue] ?? name }
+    func onBoardName(_ lang: Language) -> String { short ?? label(lang) }
     var point: Place { Place(name: name, coord: coord, stop: self) }
 }
 
@@ -321,6 +322,7 @@ struct Display: Decodable {
     let offset: Double?
     let motion: Vehicle?
     var tunnels: [[Double]]?
+    var rideClock: [Double]?
 
     func current(at now: Seconds) -> Bool { (-3...45).contains(now - at) }
     func position(at now: Double) -> VehiclePosition? {

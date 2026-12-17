@@ -6,6 +6,17 @@ struct Model: Decodable {
     let first, vertices: Int
     var length: Double { unit * Double(count) }
 
+    // The highest end of the articulated vehicle, in screen points above
+    // its centre. Include the roof and the outside of the bend.
+    func clearance(_ poses: [SIMD4<Float>], scale: Double, tilt: Double) -> Double {
+        var reach = 0.0
+        for i in stride(from: 0, to: poses.count, by: 2) {
+            let p = poses[i]
+            reach = max(reach, Double(p.y) + abs(Double(p.w)) * unit * 0.5 + abs(Double(p.z)) * 1.65)
+        }
+        return max(0, scale * (reach * cos(tilt) + height * sin(tilt)))
+    }
+
     // Each car pivots around the same coupling as its neighbour. The centre
     // of an even consist is its middle joint, not the centre of either car.
     func poses(at pose: VehiclePosition, bearing: Double, scale: Double) -> [SIMD4<Float>]? {
@@ -96,6 +107,8 @@ final class FleetLayer: MTKView {
     private let vertices: any MTLBuffer
     let models: [String: Model]
     private var empty = true
+    private var pending: [FleetDraw] = []
+    private var camera: GroundLens?
 
     init?(with device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) {
         let stencil = MTLDepthStencilDescriptor()
@@ -133,7 +146,17 @@ final class FleetLayer: MTKView {
     required init(coder: NSCoder) { fatalError("Programmatic view") }
 
     func display(_ draws: [FleetDraw], lens: GroundLens?) {
-        guard !draws.isEmpty || !empty, bounds.width > 0, bounds.height > 0, window != nil,
+        guard !draws.isEmpty || !empty, bounds.width > 0, bounds.height > 0, window != nil else { return }
+        pending = draws
+        camera = lens
+        // MTKView rotates the drawable only after its draw callback returns.
+        // Two camera updates can arrive within the same display interval.
+        draw()
+    }
+
+    override func draw(_ rect: CGRect) {
+        let draws = pending, lens = camera
+        guard !draws.isEmpty || !empty,
               let buffer = queue.makeCommandBuffer(),
               let pass = currentRenderPassDescriptor, let target = currentDrawable,
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }

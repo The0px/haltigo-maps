@@ -8,6 +8,7 @@ import { cutShape, hasAlignment, routeSegments } from '../shared/routeShape'
 import { crossings, refineJourney } from '../client/transit/journeyWalks'
 import { connectionKey, journeyChoice } from '../client/transit/live'
 import { lookupNames } from '../server/transit/stations'
+import { placeStops } from '../server/transit/shapeStops'
 import { buildFeed, stopLabel } from '../server/transit/import'
 import { Belgium, Schedule, station } from '../server/transit/network'
 import {
@@ -38,6 +39,7 @@ import {
   forecastDelay,
   applyProgress,
   displayedCoord,
+  courseOf,
   movingService,
   serviceProgress,
   type Operator,
@@ -52,7 +54,7 @@ import {
   savedDepartures,
 } from '../client/transit/favorites'
 import { transitCommand } from '../client/android'
-import { boardingOptions, followingOnDevice } from '../client/transit/TransitTracking'
+import { boardingOptions, followingOnDevice, rideOffset } from '../client/transit/TransitTracking'
 import { distance, bearing, turnAngle } from '../shared/geo'
 
 test('S19 4030 · recale Marchienne entre le passage à Roux et l’arrivée à Charleroi sans inventer de relevé', () => {
@@ -186,6 +188,48 @@ describe('Horaires belges', () => {
       feed(operator).rt = undefined
     }
   })
+  test('De Lijn et SNCB · un bulletin récent ne rajeunit pas une ancienne prévision de la même course', () => {
+    for (const operator of ['delijn', 'sncb'] as const) {
+      const db = feed(operator)
+      const run = db.find('first', day)!
+      const start = callTime(run, 0).scheduled
+      let clock = start
+      const live = new RealtimeFeed(db, undefined, () => clock)
+      function update(timestamp: number, delay: number, scheduleRelationship = 0) {
+        live.gtfs('updates', {
+          header: { timestamp: clock },
+          entity: [
+            {
+              id: 'first',
+              tripUpdate: {
+                trip: { tripId: 'first', startDate: '20261214', scheduleRelationship },
+                timestamp,
+                stopTimeUpdate: [{ stopSequence: 1, stopId: 'A', departure: { time: start + delay } }],
+              },
+            },
+          ],
+        })
+        return callTime(run, 0, true)
+      }
+      try {
+        expect(update(start, 150).departure).toBe(start + 150)
+        clock += 30
+        expect(update(start - 15, 0).departure).toBe(start + 150)
+        expect(callTime(run, 0).departure).toBe(start + 150)
+        expect(live.prediction(day, run.pattern, run.row)?.observed).toBe(start)
+        clock += 30
+        expect(update(clock, 20).departure).toBe(start + 20)
+        clock += 30
+        expect(update(start, 0, 3).status).toBe('cancelled')
+        clock += 30
+        expect(update(clock, 20).status).toBe('updated')
+        clock += 300
+        expect(update(start, 150).status).toBe('planned')
+      } finally {
+        db.rt = undefined
+      }
+    }
+  })
   test('De Lijn · une lacune après un retard garde le bon ordre et ne change pas la correspondance', async () => {
     const data = archive('delijn')
     data.stops += '\nC,Volgende,3.722,51.060,,\nD,Overstap,3.725,51.065,,'
@@ -235,6 +279,202 @@ describe('Horaires belges', () => {
         ],
       })
       expect(callTime(run, 1, true).status).toBe('cancelled')
+    } finally {
+      db.close()
+    }
+  })
+  test('un quai éloigné du tracé conserve les courbes des autres tronçons et leurs indices', () => {
+    const shape = placeStops(
+      [
+        [4.1, 50.4],
+        [4.104, 50.403],
+        [4.11, 50.4],
+        [4.12, 50.4],
+        [4.124, 50.403],
+        [4.13, 50.4],
+      ],
+      [
+        [4.1, 50.4],
+        [4.11, 50.4],
+        [4.115, 50.408],
+        [4.12, 50.4],
+        [4.13, 50.4],
+      ],
+    )!
+    expect(shape.offsets).toEqual([0, 2, 3, 4, 6])
+    expect(shape.gaps).toEqual([[2, 4]])
+    expect(shape.path[3]).toEqual([4.115, 50.408])
+    expect(cutShape(shape, 0, 2).schematic).toBeFalse()
+    expect(cutShape(shape, 2, 4).schematic).toBeTrue()
+    expect(routeSegments(shape, '#ff0').map((s) => s.dashed)).toEqual([false, true, false])
+    expect(
+      placeStops(
+        [
+          [4.1, 50.4],
+          [4.12, 50.4],
+        ],
+        [
+          [4, 50],
+          [4.2, 50],
+        ],
+      ),
+    ).toBeUndefined()
+  })
+  test('TEC · les deux branches de la même rue restent distinctes quand le quai indiqué change trop tôt', async () => {
+    const data = archive('tec')
+    const loop = [
+      ['A', 4.21, 50.31],
+      ['B', 4.219, 50.31],
+      ['C', 4.229, 50.31],
+      ['D', 4.229, 50.311],
+      ['E', 4.219, 50.31007],
+      ['F', 4.21, 50.31007],
+    ] as const
+    data.stops = [
+      'stop_id,stop_name,stop_lon,stop_lat,parent_station,platform_code',
+      // The stop sign is a few metres closer to the return lane. Greedy
+      // matching used to drop the entire shape at the following stop.
+      ...loop.map(([id, x, y]) => [id, 'Point ' + id, x, id === 'B' ? 50.31005 : y, '', ''].join(',')),
+    ].join('\n')
+    data.stop_times = [
+      'trip_id,stop_sequence,stop_id,departure_time',
+      ...loop.map(([id], i) => ['first', i + 1, id, '08:0' + i + ':00'].join(',')),
+    ].join('\n')
+    data.shapes = [
+      'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence',
+      ...loop.map(([, x, y], i) => ['shape', y, x, i + 1].join(',')),
+    ].join('\n')
+    const dest = join(root, 'tec-loop.sqlite')
+    await buildFeed('tec', stream(data), now, dest)
+    const db = new Schedule('tec', dest)
+    try {
+      let clock = at('08:00:34')
+      const live = new RealtimeFeed(db, undefined, () => clock)
+      const run = db.find('first', day)!
+      const shape = viewTrip(run, 'fr', clock)
+      expect(shape.schematic).toBeFalse()
+      expect(shape.path[shape.offsets[1]]).toEqual([4.219, 50.31])
+      expect(shape.path[shape.offsets[4]]).toEqual([4.219, 50.31007])
+      const read = (longitude: number, stopId: string, sequence: number, unit = 'bus') => {
+        live.gtfs('positions', {
+          header: { timestamp: clock },
+          entity: [
+            {
+              id: 'one',
+              vehicle: {
+                trip: { tripId: 'first', startDate: '20261214' },
+                vehicle: { id: unit },
+                timestamp: clock,
+                stopId,
+                currentStopSequence: sequence,
+                position: { longitude, latitude: 50.31005, bearing: 90, speed: 18 },
+              },
+            },
+          ],
+        })
+        const trip = viewTrip(run, 'fr', clock)
+        expect(trip.vehicle?.coord).toEqual([longitude, 50.31005])
+        expect(trip.vehicle?.time).toBe(clock)
+        expect(trip.vehicle).not.toHaveProperty('previous')
+        return nativeDisplay(trip, clock, false)
+      }
+      const first = read(4.215, 'B', 2)
+      expect(first.index).toBe(1)
+      clock += 15
+      const next = read(4.216, 'C', 3)
+      expect(next.index).toBe(1)
+      expect(next.offset! - first.offset!).toBeCloseTo(71, -1)
+      clock += 15
+      expect(read(4.217, 'C', 3).index).toBe(1)
+      clock += 15
+      expect(read(4.218, 'C', 3, 'replacement').index).toBe(5)
+    } finally {
+      db.close()
+    }
+  })
+  test('TEC · demi-tour entre deux arrêts sur le même tronçon, y compris dans le suivi web', async () => {
+    const data = archive('tec')
+    data.stops =
+      'stop_id,stop_name,stop_lon,stop_lat,parent_station,platform_code\nA,Point A,4.21,50.31,,\nB,Point B,4.21,50.31007,,'
+    data.shapes = [
+      'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence',
+      'shape,50.31,4.21,1',
+      'shape,50.31,4.22,2',
+      'shape,50.31,4.23,3',
+      'shape,50.31,4.22,4',
+      'shape,50.31007,4.2195,5',
+      'shape,50.31007,4.21,6',
+    ].join('\n')
+    const dest = join(root, 'tec-hairpin.sqlite')
+    await buildFeed('tec', stream(data), now, dest)
+    const db = new Schedule('tec', dest)
+    try {
+      let clock = at('08:01:05')
+      const network = new Belgium([db])
+      const live = new RealtimeFeed(db, undefined, () => clock)
+      const run = db.find('first', day)!
+      const read = (longitude: number, latitude: number, bearing?: number) => {
+        live.gtfs('positions', {
+          header: { timestamp: clock },
+          entity: [
+            {
+              id: 'one',
+              vehicle: {
+                trip: { tripId: 'first', startDate: '20261214' },
+                vehicle: { id: 'bus' },
+                timestamp: clock,
+                stopId: 'B',
+                currentStopSequence: 3,
+                position: { longitude, latitude, bearing, speed: 18 },
+              },
+            },
+          ],
+        })
+        return viewTrip(run, 'fr', clock)
+      }
+      const initial = read(4.215, 50.31, 90)
+      expect(initial.vehicle).not.toHaveProperty('alignedOffset')
+      clock += 15
+      // The second position, still travelling east, is now 5 m north,
+      // closer to the opposite carriageway over 2 km down the route.
+      const current = read(4.216, 50.31005, 90)
+      const change = tripProgress(current)
+      const web = applyProgress(initial, JSON.parse(JSON.stringify(change)))!
+      const mobile = nativeDisplay(current, clock, false)
+      const local = area(network, { operator: 'tec', center: [4.216, 50.31], radius: 2000 }, 'fr', clock)
+      expect(mobile.offset).toBeGreaterThan(420)
+      expect(mobile.offset).toBeLessThan(430)
+      for (const v of [movingService(web, clock), local.vehicles[0], mobile.motion]) {
+        expect(v?.time).toBe(clock)
+        expect(v?.coord).toEqual([4.216, 50.31005])
+        expect(v!.trace!.origin! + v!.trace!.motion[1]).toBeCloseTo(mobile.offset!, 0)
+      }
+      expect(movingService(web, clock + 40)?.source).not.toBe('gps')
+      expect(nativeDisplay(current, clock + 40, false).motion).toBeUndefined()
+      expect(applyProgress(web, { ...change, vehicle: undefined })?.vehicle).toBeUndefined()
+      clock += 15
+      const stillEast = read(4.217, 50.31005, 90)
+      expect(nativeDisplay(stillEast, clock, false).offset).toBeCloseTo(497, -1)
+      clock += 15
+      const returning = read(4.215, 50.31007, 270)
+      expect(returning.vehicle).not.toHaveProperty('alignedOffset')
+      expect(nativeDisplay(returning, clock, false).offset).toBeGreaterThan(2400)
+      // On the shared section both directions have identical coordinates.
+      // Neither missing nor contradictory bearings justify a second pass.
+      clock = at('08:06:10')
+      read(4.227, 50.31, 270)
+      clock += 12
+      const west = read(4.226, 50.31, 270)
+      const fix = movingService(west, clock)
+      const offset = nativeDisplay(west, clock, false).offset!
+      expect(offset).toBeGreaterThan(1650)
+      expect(fix!.trace!.motion[1]! + fix!.trace!.origin!).toBeCloseTo(offset, 0)
+      clock += 12
+      expect(read(4.225, 50.31).vehicle).not.toHaveProperty('alignedOffset')
+      clock += 12
+      expect(read(4.224, 50.31, 90).vehicle).not.toHaveProperty('alignedOffset')
+      clock += 12
+      expect(read(4.223, 50.31, 999).vehicle).not.toHaveProperty('alignedOffset')
     } finally {
       db.close()
     }
@@ -1363,6 +1603,21 @@ describe('Horaires belges', () => {
       progress: 12,
     }
     expect(followingOnDevice(trip, state)).toEqual(ride)
+    const atStop = (index: number) => courseOf(trip.path).lengths[trip.offsets[index]]
+    const aboard = { ...state, source: 'CLOCK' as const, progress: 500 }
+    expect(rideOffset(trip, aboard, at('09:17'))).toBeCloseTo((atStop(from) + atStop(to)) / 2)
+    expect(rideOffset(trip, { ...aboard, current: to }, at('09:17'))).toBe(atStop(to))
+    for (const invalid of [
+      { away: true },
+      { stage: 'WAIT' },
+      { stage: 'DONE' },
+      { source: 'WAIT' },
+      { source: 'STALE' },
+      { source: 'PEERS' },
+      { progress: 1100 },
+      { ride: { ...ride, date: plusDay(day) } },
+    ] as const)
+      expect(rideOffset(trip, { ...aboard, ...invalid }, at('09:17'))).toBeUndefined()
     expect(followingOnDevice(trip, { ...state, ride: { ...ride, date: plusDay(day) } })).toBeUndefined()
     expect(followingOnDevice(trip, { ...state, ride: { ...ride, operator: 'tec' } })).toBeUndefined()
     expect(boardingOptions(trip, at('11:00'), {}).from).toBe(-1)
@@ -1770,6 +2025,74 @@ describe('Correspondances et suivi', () => {
       expect(sample('13', 45).motion?.trace?.coast).toBeUndefined()
       time += 60
       expect(sample('13', 410).motion?.trace?.coast).toBeUndefined()
+    } finally {
+      rt('stib')
+    }
+  })
+  test('STIB · deux rames de la même ligne ne permutent pas aux changements de bulletin', () => {
+    let time = at('09:20')
+    const db = feed('stib')
+    const live = new RealtimeFeed(db, undefined, () => time)
+    const run = db.find('first', day)!
+    function positions(...reports: [string, number][]) {
+      const vehiclepositions = reports.map(([pointId, distanceFromPoint]) => ({
+        pointId,
+        directionId: '14',
+        distanceFromPoint,
+      }))
+      live.stib(
+        'positions',
+        { results: [{ lineid: '6', vehiclepositions: JSON.stringify(vehiclepositions) }] },
+        time,
+      )
+      return viewTrip(run, 'fr', time).vehicle
+    }
+    try {
+      const original = positions(['13', 210])
+      expect(original?.segmentEnd).toBe(2)
+      time += 8
+      // A new waiting time can appear between position bulletins. Keep
+      // the original reading and timestamp until the next position.
+      const revised = at('09:22:20')
+      live.stib(
+        'updates',
+        {
+          results: [
+            {
+              lineid: '6',
+              pointid: '0013',
+              passingtimes: JSON.stringify([
+                {
+                  expectedArrivalTime: new Date(revised * 1000).toISOString(),
+                  destination: { fr: 'Arts-Loi' },
+                },
+              ]),
+            },
+          ],
+        },
+        time,
+      )
+      const delayed = viewTrip(run, 'nl', time)
+      expect(delayed.calls[1].departure).toBe(revised)
+      expect(delayed.vehicle).toEqual(original)
+      time += 4
+      live.stib('updates', { results: [] }, time)
+      time += 12
+      // The following train fits the timetable more closely, but is
+      // behind the platform this train already passed.
+      const current = positions(['12', 490], ['13', 380])
+      expect(current?.segmentEnd).toBe(2)
+      expect(current?.speed).toBeCloseTo(170 / 24)
+      time += 24
+      expect(positions(['12', 490])).toBeUndefined()
+      // Reacquire after a fresh bulletin. A gap does not imply a speed.
+      time += 30
+      const resumed = positions(['13', 573])
+      expect(resumed?.source).toBe('network')
+      expect(resumed?.speed).toBeUndefined()
+      time += 3
+      // An exceptional leap ahead must not steal a more distant train.
+      expect(positions(['13', 740])).toBeUndefined()
     } finally {
       rt('stib')
     }

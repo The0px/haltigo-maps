@@ -25,7 +25,9 @@ class TransitTest {
                 .put("board", i < 2).put("alight", i > 0).put("platform", "2"))
         }
         return JSONObject().put("ref", "rail-test").put("day", date.toString()).put("time", now)
-            .put("line", JSONObject().put("operator", id).put("name", "IC")).put("number", "507")
+            .put("line", JSONObject().put("operator", id).put("name", "IC").put("id", "$id:IC")
+                .put("mode", "train").put("title", "Bruxelles-Midi – Bruxelles-Nord").put("color", "#0065a3"))
+            .put("number", "507")
             .put("calls", calls).put("destination", "Bruxelles-Nord").put("path", coords)
             .put("offsets", JSONArray("[0,1,2]"))
             .put("alerts", JSONArray().put(JSONObject().put("title", "Travaux").put("network", true))
@@ -79,6 +81,149 @@ class TransitTest {
             res.getJSONArray("calls").getJSONObject(0).put("status", "cancelled")
             assertTrue(req.read(res, ride, now).timing(ride, now).disrupted)
         }
+    }
+
+    @Test fun repeatedSignalExpiresAndAVerifiedReturnLegKeepsItsDirection() {
+        val req = TransitRequest.fromWeb(command("tec"), now)
+        val data = response("tec")
+        val coords = data.getJSONArray("path")
+        coords.put(2,coords.getJSONArray(0))
+        val r = req.plan(data, now).rides.single()
+        val path = r.pattern.path
+        val d = path.total - 110
+        val raw = path.at(d)
+        val fix = data.getJSONObject("vehicle").put("time", now + 31)
+            .put("day", date.toString()).put("segmentEnd", 2).put("alignedOffset", d)
+            .put("coord", JSONArray().put(raw.lon).put(raw.lat)).put("unchangedSince", now)
+        val nowLive = req.read(data, r, now + 32)
+        val hit = r.locate(nowLive.vehicle(r, now + 32)!!)!!
+        assertEquals(d, hit.offset, 0.1)
+        assertEquals(now + 31, hit.time)
+        assertEquals(now + 35, hit.validUntil)
+        assertNull(nowLive.vehicle(r, now + 36))
+        fix.put("alignedOffset", d - 100)
+        val wrongShape = req.read(data, r, now + 32).vehicle(r, now + 32)!!
+        assertNotEquals(d - 100, r.locate(wrongShape)!!.offset, 1.0)
+        fix.put("day", date.minusDays(1).toString())
+        assertNull(req.read(data, r, now + 32).vehicle(r, now + 32))
+    }
+
+    @Test fun aMovingMetroIsNotHeldAtTheBoardingPoint() {
+        val req = TransitRequest.fromWeb(command("tec"), now)
+        val data = response("tec")
+        val p = req.plan(data, now)
+        val r = p.rides.single()
+        val nav = Navigation(p, now)
+        nav.correct(0, now + 75)
+        val point = r.pattern.path.at(18.0)
+        val vehicle = data.getJSONObject("vehicle").put("time", now + 94).put("speed", 3.0)
+            .put("coord", JSONArray().put(point.lon).put(point.lat)).put("unchangedSince", now + 64)
+        val live = req.read(data, r, now + 94)
+        val frame = nav.tick(now + 94, live = live)
+        assertEquals(Source.TEC, frame.source)
+        assertNull(frame.current)
+        assertEquals(18.0, frame.tracking!!.offset, 0.1)
+        val reported = MapVehicle(JSONObject(data.toString()).put("source", "gps")
+            .put("time", now + 94).put("coord", vehicle.getJSONArray("coord")))
+        assertTrue(RidePresentation.followsReport(frame, reported, now + 94.0))
+        assertFalse(RidePresentation.followsReport(frame.copy(source = Source.PHONE), reported, now + 94.0))
+        assertFalse(RidePresentation.followsReport(frame, reported, now + 131.0))
+        assertEquals(Source.CLOCK, nav.tick(now + 100, live = live).source)
+    }
+
+    @Test fun anOnboardModelSurvivesATunnelWithoutAddingATecPosition() {
+        val req = TransitRequest.fromWeb(command("tec"), now)
+        val data = response("tec")
+        data.remove("vehicle")
+        data.getJSONObject("line").put("id", "tec:M2").put("name", "M2").put("mode", "metro")
+            .put("title", "Waterloo – Palais").put("color", "#008764")
+        data.put("display", JSONObject().put("family", "bn").put("tunnels", JSONArray("[[0,1600]]")))
+        val plan = req.plan(data, now)
+        val key = RunKey(req.ref, date.toString(), "tec")
+        val navigator = Navigation(plan, now)
+        val ride = plan.rides.single()
+        val presentation = RidePresentation()
+        val waiting = navigator.tick(now)
+        assertNull(RidePresentation.symbol(waiting, plan, key))
+        assertNull(presentation.pose(waiting, 0, true))
+        navigator.correct(0, now + 15)
+        val first = navigator.tick(now + 85)
+        val next = navigator.tick(now + 86)
+        assertEquals(Source.CLOCK, first.source)
+        assertTrue(first.tunnel)
+        assertEquals("bn", RidePresentation.symbol(first, plan, key)?.family)
+        assertNull(RidePresentation.symbol(first, plan, key.copy(day = "2026-12-15")))
+        assertNull(plan.snapshot!!.vehicle(ride, now + 85))
+        val start = presentation.pose(first, 1000, true)!!
+        val second = presentation.pose(next, 2000, true)!!
+        val mid = presentation.pose(next, 2475, true)!!
+        val end = presentation.pose(next, 3000, true)!!
+        assertEquals(start.offset, second.offset, 0.001)
+        assertTrue(mid.offset > start.offset && mid.offset < end.offset)
+        assertEquals(ride.pattern.path.at(mid.offset), mid.point)
+        assertEquals(next.tracking!!.offset, end.offset, 0.001)
+        assertEquals(start.offset, presentation.pose(first, 3100, false)!!.offset, 0.001)
+        assertNull(presentation.pose(first.copy(away = true), 3150, true))
+        assertNull(presentation.pose(first.copy(source = Source.STALE), 3200, true))
+        assertNull(presentation.pose(null, 3300, true))
+        navigator.undoBoarding(now + 87)
+        assertNull(RidePresentation.symbol(navigator.tick(now + 87), plan, key))
+    }
+
+    @Test fun displayTimesDoNotConfirmAnArrivalOrOverrideAStationCorrection() {
+        val req = TransitRequest.fromWeb(command("tec"), now)
+        val data = response("tec")
+        data.remove("vehicle")
+        val d = JSONObject().put("family", "bn").put("at", now + 75).put("offset", 0)
+            .put("tunnels", JSONArray("[[0,650]]")).put("rideClock", JSONArray("[0,0,50,300,100,800]"))
+        data.put("display", d)
+        val plan = req.plan(data, now + 75)
+        val live = plan.snapshot!!
+        val ride = plan.rides.single()
+        val nav = Navigation(plan, now + 75)
+        nav.correct(0, now + 75)
+        val inside = nav.tick(now + 128, live = live)
+        assertEquals(Source.CLOCK, inside.source)
+        assertEquals(330.0, RidePresentation.targetOffset(inside)!!, 0.001)
+        assertNotEquals(inside.tracking!!.offset, inside.displayEstimate?.offset)
+        val motion = RidePresentation()
+        assertEquals(330.0, motion.pose(inside, 0, true, now + 128.0)!!.offset, 0.01)
+        assertEquals(330.5, motion.pose(inside, 50, true, now + 128.05)!!.offset, 0.01)
+        assertEquals(330.0, motion.pose(inside, 60, false, now + 128.06)!!.offset, 0.01)
+        assertNull(live.vehicle(ride, now + 128))
+        assertNull(inside.current)
+        assertTrue(inside.tunnel)
+        assertNull(nav.tick(now + 175, live = live).displayEstimate) // outside the tunnel
+        assertNull(nav.tick(now + 177, live = live).displayEstimate) // past the final sample
+        val delayed = Navigation(plan, now + 99)
+        delayed.correct(0, now + 99)
+        assertNull(delayed.tick(now + 128, live = live).displayEstimate)
+        for (pairs in listOf("[0,0,20]", "[0,0,20,60,30,3]", "[0,0,20,60,20,90]",
+                "[0,0,20,99999]", "[0,30,10,40]", "[0,0,180,50]")) {
+            d.put("rideClock", JSONArray(pairs))
+            assertNull(RideClock.read(data, ride))
+        }
+    }
+
+    @Test fun resumeAtTheBoardingPointAndThenAtTheRiderInsteadOfTheStartOfTheLine() {
+        val req = TransitRequest.fromWeb(command().put("start", "sncb:Central").put("from", 1), now)
+        val data = response()
+        data.put("display", JSONObject().put("family", "desiro"))
+            .put("schematic", true).put("gaps", JSONArray("[[0,1]]"))
+        val plan = req.plan(data, now)
+        val ride = plan.rides.single()
+        val initial = RidePresentation.initialPose(plan, null)!!
+        assertEquals(ride.first.offset, initial.offset, 0.001)
+        assertTrue(initial.offset > 0)
+        assertTrue(plan.rideModel!!.schematic)
+        assertEquals(listOf(0..1), plan.rideModel!!.gaps)
+        val navigator = Navigation(plan, now)
+        navigator.correct(1, now + 240)
+        val next = navigator.tick(now + 310)
+        val resumed = RidePresentation.initialPose(plan, next)!!
+        assertEquals(next.tracking!!.offset, resumed.offset, 0.001)
+        assertTrue(resumed.offset > initial.offset)
+        assertNull(RidePresentation.initialPose(plan, next.copy(stage = Stage.DONE)))
     }
 
     @Test fun rejectReplacedServicesAndInvalidBoardingPoints() {

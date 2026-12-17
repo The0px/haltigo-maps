@@ -461,6 +461,14 @@ internal data class StopSign(
     val departing: Boolean,
 )
 
+internal fun JSONObject.routeGaps(): List<IntRange> {
+    val gaps = optJSONArray("gaps") ?: return emptyList()
+    return gaps.list { i ->
+        val gap = gaps.getJSONArray(i)
+        gap.getInt(0)..gap.getInt(1)
+    }
+}
+
 internal data class MapRun(
     val service: PublicService,
     val calls: List<Call>,
@@ -599,15 +607,6 @@ internal data class MapRun(
                     indices.zipWithNext().all { it.first <= it.second },
             )
             val d = obj.optJSONObject("display")
-            val gaps =
-                obj.optJSONArray("gaps")
-                    ?.let { values ->
-                        values.list { i ->
-                            val gap = values.getJSONArray(i)
-                            gap.getInt(0)..gap.getInt(1)
-                        }
-                    }
-                    .orEmpty()
             return MapRun(
                 PublicService.read(obj),
                 calls,
@@ -615,7 +614,7 @@ internal data class MapRun(
                 indices,
                 obj.optString("platformKey"),
                 obj.optBoolean("schematic"),
-                gaps,
+                obj.routeGaps(),
                 d.tunnels(path.total),
                 obj.alerts(),
                 d?.let(::RunDisplay),

@@ -388,6 +388,49 @@ test('le trajet TEC national retrouve les quais détaillés de Charleroi seuleme
   const handheld = nativeDisplay(mapped, atSambre, true)
   expect(handheld).toMatchObject({ family: 'bn', stopped: true, index: 1 })
   expect(handheld.tunnels?.length).toBeGreaterThan(0)
+  expect(handheld.motion).toBeUndefined()
+  // The guided M2 keeps a private clock through the Waterloo–Palais tunnel.
+  // It must hit the same platform at the same time as the timetable.
+  const boarding = run.visits.findIndex((v) => v.station.name === 'Waterloo')
+  const departure = run.visits[boarding].departure
+  const destination = passage(run.visits[boarding + 1], run)
+  const guide = nativeDisplay(mapped, departure, true)
+  expect(guide.motion).toBeUndefined()
+  expect(guide.family).toBe('bn')
+  const clock = guide.rideClock!
+  expect(clock.length).toBeGreaterThan(4)
+  expect(clock.at(-2)).toBeLessThanOrEqual(150)
+  let reached = false
+  for (let i = 0; i < clock.length; i += 2) {
+    const at = departure + clock[i]
+    if (i) {
+      expect(clock[i]).toBeGreaterThan(clock[i - 2])
+      expect(clock[i + 1]).toBeGreaterThanOrEqual(clock[i - 1])
+    }
+    expect(Math.abs(clock[i + 1] - serviceProgress(mapped, at)!.routeOffset!)).toBeLessThan(0.06)
+    if (at === destination) {
+      expect(Math.abs(clock[i + 1] - local.rail.offsets[boarding + 1])).toBeLessThan(0.06)
+      reached = true
+    }
+  }
+  expect(reached).toBeTrue()
+  const observed = nativeDisplay(
+    {
+      ...mapped,
+      vehicle: {
+        time: departure,
+        day: mapped.day,
+        coord: mapped.path[mapped.offsets[boarding]],
+        source: 'gps',
+      },
+    },
+    departure,
+    false,
+  )
+  expect(observed.motion?.source).toBe('gps')
+  expect(observed.rideClock).toBeUndefined()
+  expect(nativeDisplay(mapped, start - 60, false).rideClock).toBeUndefined()
+  expect(nativeDisplay(mapped, run.visits.at(-1)!.departure + 61, false).rideClock).toBeUndefined()
   expect(adjacentStop(mapped, start, 1)).toBe(atSambre)
   expect(adjacentStop(mapped, atSambre, 1)).toBe(start + 60)
   expect(adjacentStop(mapped, atSambre, -1)).toBe(start)

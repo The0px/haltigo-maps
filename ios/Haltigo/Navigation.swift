@@ -203,10 +203,14 @@ extension Dashboard {
         let arrival = trip.calls[ride.to]
         let confirmed = p.stopped && p.confirmed
         let title = confirmed ? language.text("À l’arrêt") : language.text("Prochain arrêt")
-        let detail = language.text("Descendre à {0}", arrival.stop.name)
+        let sign = trip.stopSign(at: now, progress: p, destination: ride.to)
+        let exit = language.text("Descendre à {0}", arrival.stop.onBoardName(language))
+        let eta = arrival.projected(arrival.arrival, at: now) == nil ? nil : arrival.displayTime(arrival.arrival, at: now)
+        let detail = [exit, eta].compactMap { $0 }.joined(separator: " · ")
         guide.update(badge: trip.badge, icon: trip.line.mode.symbol, color: trip.line.color,
-                     headline: next.stop.name, detail: detail, quality: language.text(p.source.description),
-                     eta: clock(arrival.arrival), fraction: ride.fraction(p.offset), lang: language)
+                     headline: sign?.stop.onBoardName(language) ?? exit, detail: sign == nil ? (eta ?? "") : detail,
+                     quality: language.text(p.source.description), eta: sign?.displayedTime ?? "–",
+                     fraction: ride.fraction(p.offset), lang: language)
         // Require an observation for each alert. Crossing a scheduled time
         // while offline must not turn into a false arrival announcement.
         if p.confirmed {

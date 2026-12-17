@@ -162,6 +162,8 @@ private class NativeMapView(private val model: NativeDashboard, private val save
     private val stops = mutableMapOf<String, Pin>()
     private val labels = linkedMapOf<RunKey, Badge>()
     private val animation = VehiclePresentation()
+    private val rideMotion = RidePresentation()
+    private var aboardSymbol: RideModel? = null
     private var presented: List<MapVehicle>? = null
     private var lastCameraDraw = 0L
     private var delayed = false
@@ -190,11 +192,12 @@ private class NativeMapView(private val model: NativeDashboard, private val save
     private data class Hit(val area: VehicleFootprint, val services: List<PublicService>)
 
     private class Group(
-        val item: MapVehicle,
+        val item: RideModel,
         val pose: MapPose,
         val footprint: VehicleFootprint,
         val lift: Float,
         val body: DrawCar?,
+        val observation: MapVehicle?,
     ) {
         val members = mutableListOf(item.service)
         var text = ""
@@ -517,6 +520,8 @@ private class NativeMapView(private val model: NativeDashboard, private val save
         model.route
         model.selectedStop
         model.vehicles3d
+        aboardSymbol =
+            if (active) RidePresentation.symbol(model.frame, model.plan, model.selected) else null
         val requested =
             when {
                 focused -> listOfNotNull(next)
@@ -690,14 +695,15 @@ private class NativeMapView(private val model: NativeDashboard, private val save
         background: Int,
         dot: Int = 0,
         rim: Int = Color.WHITE,
+        rows: Int = 1,
     ): BitmapDescriptor {
-        val key = "$name|$background|$dot|$rim"
+        val key = "$name|$background|$dot|$rim|$rows"
         return styles.getOrPut(key) {
             val paint = labelPaint
             val label = shortLabel(name)
             val h = ((if (dot > 0) dot.toFloat() else 28f) * dp).roundToInt().coerceAtLeast(1)
             val w = if (dot > 0) h else labelWidth(label)
-            val image = createBitmap(w, h)
+            val image = createBitmap(w, h * rows)
             val canvas = Canvas(image)
             paint.color = rim
             canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), h / 2f, h / 2f, paint)
@@ -790,7 +796,25 @@ private class NativeMapView(private val model: NativeDashboard, private val save
         val walking = walk.takeIf { onFoot || model.page == Page.WALK }
         detailed = g.cameraPosition.zoom >= 16.5f
         val tracks = model.area.tracks
-        val key = listOf(tracks, detailed, run?.path, route, selected, walking, model.page)
+        val onboard = aboardSymbol.takeUnless { onFoot }
+        val ridePath = if (onboard != null) model.frame?.ride?.pattern?.path else null
+        val trackPath = ridePath ?: run?.path
+        val line = onboard?.service?.line ?: run?.service?.line
+        val gaps = onboard?.gaps ?: run?.gaps.orEmpty()
+        val dashed = onboard?.schematic ?: run?.schematic ?: false
+        val key =
+            listOf(
+                tracks,
+                detailed,
+                trackPath,
+                line?.color,
+                gaps,
+                dashed,
+                route,
+                selected,
+                walking,
+                model.page,
+            )
         if (key == lineKey) return
         lineKey = key
         lines.forEach { it.remove() }
@@ -853,19 +877,19 @@ private class NativeMapView(private val model: NativeDashboard, private val save
             } else if (!focused && !onRoute && !single && walking == null)
                 paint(track.path, tint(track.color), 3.2f, 3f)
         }
-        if (run != null && !onFoot) {
-            val path = run.path.points
-            if (run.gaps.isEmpty()) foreground(path, run.service.line.color, run.schematic)
+        if (trackPath != null && line != null && !onFoot) {
+            val path = trackPath.points
+            if (gaps.isEmpty()) foreground(path, line.color, dashed)
             else {
                 var i = 0
-                for (gap in run.gaps) {
+                for (gap in gaps) {
                     if (gap.first !in i..path.lastIndex || gap.last !in gap.first..path.lastIndex)
                         continue
-                    foreground(path.subList(i, gap.first + 1), run.service.line.color)
-                    foreground(path.subList(gap.first, gap.last + 1), run.service.line.color, true)
+                    foreground(path.subList(i, gap.first + 1), line.color)
+                    foreground(path.subList(gap.first, gap.last + 1), line.color, true)
                     i = gap.last
                 }
-                foreground(path.subList(i, path.size), run.service.line.color)
+                foreground(path.subList(i, path.size), line.color)
             }
         }
         selected?.let { foreground(it.path, model.line!!.line.color) }
@@ -926,8 +950,8 @@ private class NativeMapView(private val model: NativeDashboard, private val save
         }
         fun visible(x: Float, y: Float) =
             x in 0f..width.toFloat() && y in top.toFloat()..(height - insetBottom).toFloat()
-        for (vehicle in fleet.take(36)) {
-            val p = pt.toScreenLocation(animation.pose(vehicle, now)?.point?.location() ?: continue)
+        fun reserve(point: Point) {
+            val p = pt.toScreenLocation(point.location())
             if (visible(p.x.toFloat(), p.y.toFloat()))
                 used.add(
                     android.graphics.RectF(
@@ -937,6 +961,13 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                         p.y + 13 * dp,
                     ),
                 )
+        }
+        val trackedOffset =
+            if (aboardSymbol != null) RidePresentation.targetOffset(model.frame) else null
+        if (trackedOffset != null) {
+            model.frame?.ride?.pattern?.path?.at(trackedOffset)?.let(::reserve)
+        } else {
+            for (vehicle in fleet.take(36)) animation.pose(vehicle, now)?.point?.let(::reserve)
         }
         val candidates =
             when {
@@ -1018,6 +1049,7 @@ private class NativeMapView(private val model: NativeDashboard, private val save
         if (!visible || destroyed || map == null) return
         if (
             fleet.isEmpty() &&
+                aboardSymbol == null &&
                 model.follow == Follow.NONE &&
                 labels.isEmpty() &&
                 !location.moving(SystemClock.elapsedRealtime()) &&
@@ -1049,19 +1081,38 @@ private class NativeMapView(private val model: NativeDashboard, private val save
             val elapsed = SystemClock.elapsedRealtime()
             drawLocation(elapsed)
             val stamp = System.currentTimeMillis() / 1000.0
-            val tracked = if (active && model.frame?.tracking != null) guiding() else null
+            val tracked =
+                rideMotion.pose(
+                    if (active) model.frame else null,
+                    elapsed,
+                    android.animation.ValueAnimator.areAnimatorsEnabled(),
+                    stamp,
+                )
             val selected =
                 if (focused) fleet.singleOrNull()?.takeIf { it.key == model.selected } else null
-            val shown = tracked ?: selected?.let { animation.pose(it, stamp) }
+            val reported =
+                selected
+                    ?.takeIf {
+                        tracked == null || RidePresentation.followsReport(model.frame, it, stamp)
+                    }
+                    ?.let { animation.pose(it, stamp) }
+            val shown = reported ?: tracked
             followTarget(shown)
-            drawVehicles(stamp, shown)
+            drawVehicles(
+                stamp,
+                shown,
+                if (reported == null && tracked != null) aboardSymbol else null,
+            )
             if (
                 pan.moving ||
+                    rideMotion.moving(elapsed) ||
                     animation.correctingUntil > stamp ||
                     location.moving(elapsed) ||
                     lastMotion > frameTime - 550L ||
                     SystemClock.elapsedRealtime() - lastFollowFrame < 160L ||
-                    model.follow == Follow.GUIDE
+                    (model.follow == Follow.GUIDE &&
+                        (onFoot ||
+                            model.frame?.displayEstimate != null && model.frame?.current == null))
             )
                 schedule()
             else if (fleet.isNotEmpty() || model.follow != Follow.NONE) {
@@ -1076,20 +1127,6 @@ private class NativeMapView(private val model: NativeDashboard, private val save
 
     private fun guiding(): MapPose? {
         val frame = model.frame ?: return null
-        val path = frame.ride?.pattern?.path
-        val snap = frame.tracking
-        if (snap != null && path != null && !snap.away) {
-            val offset =
-                if (
-                    frame.source == Source.PEERS &&
-                        frame.assistedStep != null &&
-                        frame.assistedAt != null
-                )
-                    RideSignal(frame.assistedStep, frame.assistedAt).offset(frame.ride)
-                        ?: snap.offset
-                else snap.offset
-            return MapPose(path.at(offset), path, offset)
-        }
         val point = shownLocation ?: return null
         val foot = walk?.path.takeIf { onFoot } ?: return MapPose(point, null, 0.0)
         val offset = foot.total * frame.progress / 1000.0
@@ -1175,9 +1212,10 @@ private class NativeMapView(private val model: NativeDashboard, private val save
     }
 
     private fun groupLabel(group: Group, stamp: Double) {
-        val item = group.item
+        val item = group.observation
         val prefix =
             when {
+                item == null -> if (model.frame?.source?.estimated == false) "" else "≈ "
                 item.measured && stamp - item.time >= 20 -> "◷ "
                 item.estimated(stamp) -> "≈ "
                 else -> ""
@@ -1208,7 +1246,7 @@ private class NativeMapView(private val model: NativeDashboard, private val save
         }
     }
 
-    private fun drawVehicles(stamp: Double, shown: MapPose?) {
+    private fun drawVehicles(stamp: Double, shown: MapPose?, aboard: RideModel?) {
         val g = map ?: return
         if (!visible || width < 4 || height < 4 || destroyed) return
         val camera = g.cameraPosition
@@ -1219,11 +1257,7 @@ private class NativeMapView(private val model: NativeDashboard, private val save
         hits.clear()
         placed.clear()
         if (camera.zoom >= 11 && !onFoot) {
-            // Previously visible leaders win ties. Poll ordering and small
-            // changes of zoom must not swap the two models each frame.
-            for (pass in 0..1) for (item in fleet) {
-                if ((item.key in previousLeads) != (pass == 0)) continue
-                val pose = (if (focused) shown else animation.pose(item, stamp)) ?: continue
+            fun place(item: RideModel, pose: MapPose, observation: MapVehicle?) {
                 val estimate = view?.project(pose.point)
                 // A stale camera transform must not be used for culling.
                 // Recheck the anchor with the same SDK projection used by the labels.
@@ -1236,8 +1270,8 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                         at.y < -64 * dp ||
                         at.y > height - insetBottom + 64 * dp
                 )
-                    continue
-                if (!keep.add(item.key)) continue
+                    return
+                if (!keep.add(item.key)) return
                 val shape = cars.models[item.family]
                 var lift = 0.5f
                 var size = 0.0
@@ -1254,7 +1288,9 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                     if (parts != null) {
                         size = scale * shape.length
                         body = DrawCar(shape, at.x, at.y, scale.toFloat(), parts)
-                        lift = 1.18f + min(1.6f, (shape.height * scale / (28 * dp)).toFloat())
+                        val top =
+                            shape.clearance(parts, scale, Math.toRadians(view.tilt.toDouble()))
+                        lift = 1f + min(7f, ((top + 5 * dp) / (28 * dp)).toFloat())
                     }
                 }
                 val footprint =
@@ -1268,7 +1304,7 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                         28 * dp,
                         lift,
                     )
-                val candidate = Group(item, pose, footprint, lift, body)
+                val candidate = Group(item, pose, footprint, lift, body, observation)
                 groupLabel(candidate, stamp)
                 val entry = placed.firstOrNull { it.footprint.overlaps(footprint) }
                 if (entry != null) {
@@ -1277,6 +1313,17 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                 } else if (placed.size < 58) {
                     placed += candidate
                     if (body != null) list.add(body)
+                }
+            }
+            if (aboard != null && shown != null) {
+                place(aboard, shown, null)
+            } else {
+                // Previously visible leaders win ties. Poll ordering and small
+                // changes of zoom must not swap the two models each frame.
+                for (pass in 0..1) for (item in fleet) {
+                    if ((item.key in previousLeads) != (pass == 0)) continue
+                    val pose = (if (focused) shown else animation.pose(item, stamp)) ?: continue
+                    place(item.symbol, pose, item)
                 }
             }
         }
@@ -1290,6 +1337,10 @@ private class NativeMapView(private val model: NativeDashboard, private val save
             previousLeads.add(id)
             val text = group.text
             val anchor = group.footprint.anchorX
+            // Reserve transparent rows beneath the badge so the Maps anchor
+            // stays in [0,1] and the coordinate still points to the vehicle.
+            val rows = ceil(group.lift).toInt()
+            val vertical = group.lift / rows
             val title =
                 if (group.members.size == 1) item.service.label + " · " + item.service.destination
                 else tr("{0} véhicules au même endroit", group.members.size)
@@ -1309,8 +1360,8 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                     g.addMarker(
                         MarkerOptions()
                             .position(point.location())
-                            .icon(bitmap(text, tint(item.service.line.color)))
-                            .anchor(anchor, group.lift)
+                            .icon(bitmap(text, tint(item.service.line.color), rows = rows))
+                            .anchor(anchor, vertical)
                             .title(title)
                             .zIndex(90f),
                     ) ?: continue
@@ -1322,15 +1373,18 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                     current.marker.position = point.location()
                     current.point = point
                 }
+                val sizeChanged = ceil(current.lift).toInt() != rows
                 if (
-                    abs(current.lift - group.lift) > 0.02f || abs(current.anchor - anchor) > 0.01f
+                    sizeChanged ||
+                        abs(current.lift - group.lift) > 0.02f ||
+                        abs(current.anchor - anchor) > 0.01f
                 ) {
-                    current.marker.setAnchor(anchor, group.lift)
+                    current.marker.setAnchor(anchor, vertical)
                     current.anchor = anchor
                     current.lift = group.lift
                 }
-                if (current.text != text) {
-                    current.marker.setIcon(bitmap(text, tint(item.service.line.color)))
+                if (current.text != text || sizeChanged) {
+                    current.marker.setIcon(bitmap(text, tint(item.service.line.color), rows = rows))
                     current.marker.title = title
                     current.text = text
                 }

@@ -60,7 +60,7 @@ data class TransitRequest(
             label(data.getString("destination")), stops, path, noBoard, noExit, data.optJSONObject("display").tunnels(path.total))
         val ride = Ride(Trip(ref, "", pattern, departures, arrivals, operator), date, from, to)
         val current = read(data, ride, at)
-        val plan = Plan(listOf(ride), transit = this, snapshot = current)
+        val plan = Plan(listOf(ride), transit = this, snapshot = current, rideModel = RideModel.read(data))
         require(plan.canStart(at) && !current.timing(ride, at).disrupted)
         return plan
     }
@@ -88,14 +88,23 @@ data class TransitRequest(
             require(departures[i] in arrivals[i]..(ride.departure(i)+21600))
         }
         val vehicle = data.optJSONObject("vehicle")?.takeIf {
-            operator == "tec" && it.optString("source") == "gps" && at - it.optLong("time") in -8..35
-        }?.let { Vehicle(it.getJSONArray("coord").point(),it.getLong("time"),null,false) }
+            operator == "tec" && it.optString("source") == "gps" &&
+                (it.optString("day").isBlank() || it.optString("day") == date.toString()) &&
+                at - it.optLong("time") in -8..35
+        }?.let {
+            Vehicle(it.getJSONArray("coord").point(), it.getLong("time"), null, false,
+                segmentEnd = it.optInt("segmentEnd", -1).takeIf { end -> end in 1..ride.stops.lastIndex },
+                alignedOffset = it.optDouble("alignedOffset").takeIf { offset -> offset.isFinite() },
+                rolling = !it.optBoolean("stopped") && it.optDouble("speed", 0.0) >= 0.6,
+                unchangedSince = it.numberOrNull("unchangedSince"))
+        }?.takeIf { it.fresh(at) }
         val notice = data.optJSONArray("alerts")?.objects()?.firstOrNull {
             !it.optBoolean("network") && it.optString("title").isNotBlank()
         }?.let { label(it.getString("title")) }
         val updated = maxOf(data.optLong("time", 0L), if (cancelled) data.optLong("alertsTime", 0L) else 0L)
         val timing = Timing(ride,cancelled,skipped,arrivals,departures)
-        return Live(transit = TransitReading(timing, updated, vehicle, notice, data.optLong("alertsTime")))
+        return Live(transit = TransitReading(timing, updated, vehicle, notice, data.optLong("alertsTime"),
+            if (cancelled || vehicle != null) null else RideClock.read(data, ride)))
     }
 
     companion object {
@@ -122,5 +131,6 @@ data class TransitRequest(
 }
 
 data class TransitReading(
-    val timing: Timing, val updated: Long, val vehicle: Vehicle?, val notice: String?, val noticeTime: Long
+    val timing: Timing, val updated: Long, val vehicle: Vehicle?, val notice: String?, val noticeTime: Long,
+    val rideClock: RideClock? = null
 )

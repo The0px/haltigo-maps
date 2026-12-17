@@ -47,6 +47,25 @@ const native = {
       'Tik op een voertuig op de kaart. Tik bij het instappen op ‘Ik ben ingestapt’ om de haltes te volgen. ≈ betekent dat het om een schatting gaat.',
       'Tippe auf ein Fahrzeug auf der Karte. Tippe beim Einsteigen auf „Ich bin eingestiegen“, um den Haltestellen zu folgen. ≈ steht für eine Schätzung.',
     ],
+  'Garde ta rame en vue': ['Houd je metro in beeld', 'Deine Bahn im Blick'],
+  'Après « Je suis à bord », ta rame reste visible dans le tunnel tant que Haltigo peut estimer ta position. Le signe ≈ indique une estimation.':
+    [
+      'Tik op ‘Ik ben ingestapt’ om je metro ook in de tunnel te zien zolang Haltigo je positie kan schatten. Het teken ≈ duidt op een schatting.',
+      'Tippe auf „Ich bin eingestiegen“. Deine Bahn bleibt im Tunnel sichtbar, solange Haltigo deine Position schätzen kann. Das Zeichen ≈ steht für eine Schätzung.',
+    ],
+  'Sur les lignes qui empruntent deux fois la même rue, le bus suit mieux le bon sens du trajet.': [
+    'Op lijnen die twee keer door dezelfde straat rijden, volgt de bus op de kaart beter de juiste rijrichting.',
+    'Auf Linien, die zweimal durch dieselbe Straße führen, folgt der Bus auf der Karte besser der richtigen Fahrtrichtung.',
+  ],
+  'Quand tu reprends le guidage, la carte se centre sur ton trajet, même si tu es monté en cours de ligne.':
+    [
+      'Als je de begeleiding hervat, toont de kaart je rit, ook als je onderweg bent ingestapt.',
+      'Wenn du die Begleitung fortsetzt, zeigt die Karte deine Fahrt, auch wenn du erst unterwegs eingestiegen bist.',
+    ],
+  'À Charleroi, la rame avance plus régulièrement entre deux arrêts.': [
+    'In Charleroi rijdt de metro op de kaart vlotter tussen twee haltes.',
+    'In Charleroi bewegt sich die Bahn auf der Karte zwischen den Haltestellen gleichmäßiger.',
+  ],
   'Ta carte, à ta façon': ['Jouw kaart, jouw stijl', 'Deine Karte, dein Stil'],
   'Dans les paramètres, choisis le thème clair, le thème sombre ou celui de ton téléphone.': [
     'Kies in de instellingen het lichte of donkere thema, of volg je telefoon.',

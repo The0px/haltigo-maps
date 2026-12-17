@@ -1,13 +1,16 @@
+import { metroPin } from '../metroPlatforms'
 import { match } from '../../shared/railSurvey'
 import type { RouteShape } from '../../shared/routeShape'
+import { placeStops } from './shapeStops'
 import { alignBusLanes } from './stationWays'
 import { trainGeometry } from './railway'
 import type { Coord } from '../../shared/types'
-import { distance, track } from '../../shared/geo'
+import { bearing, distance, projectVehicle, track, turnAngle, type Track } from '../../shared/geo'
 import { courseOf, type Call, type VehiclePoint } from '../../shared/transit'
 import { arr, dep, scheduled, type Pattern, type Run } from './network'
 import { point, pointKey } from './brussels'
 import { confirmedSegment } from '../live'
+import type { SegmentFix } from './realtime'
 
 const platforms = new WeakMap<Pattern, string[]>()
 
@@ -64,7 +67,7 @@ function localTrack(p: Pattern, g: Geometry): Geometry {
   const { lengths } = track(g.path)
   const survey = match(
     p.route.line.name,
-    p.nodes.map((n) => n.stop),
+    p.nodes.map((n, i) => metroPin(p.agency.book.platforms[p.stops[i]], n.stop)),
     g.offsets.map((i) => lengths[i]),
   )
   if (!survey) return g
@@ -99,32 +102,117 @@ function assemble(p: Pattern, platforms = p.stops): Geometry {
   }
   if (path.length < 2) return fallback
   if (p.route.line.mode === 'bus') alignBusLanes(path)
-  // Stop anchors are inserted into the provider polyline. Limit each search
-  // to the remaining stretch so a return loop never flips the vehicle around.
-  const offsets: number[] = []
-  const line = track(path)
-  const near: Coord[] = []
-  let last = 0,
-    start = 0
-  for (let i = 0; i < stops.length; i++) {
-    const stop = stops[i]
-    let hit = line.project(stop, last)
-    if (i === 0 && distance(stop, path[0]) < 50) hit = { ...hit, offset: 0, point: path[0] }
-    if (i === stops.length - 1 && distance(stop, path.at(-1)!) < 60)
-      hit = { ...hit, offset: line.total, point: path.at(-1)! }
-    if (hit.distance > 300 || (i > 0 && hit.offset === last && distance(stop, stops[i - 1]) > 120))
-      return fallback
-    while (start < path.length && line.lengths[start] < hit.offset) {
-      if (i > 0 && line.lengths[start] > last && distance(near.at(-1)!, path[start]) > 3)
-        near.push(path[start])
-      start++
-    }
-    offsets.push(near.length)
-    near.push(hit.point)
-    last = hit.offset
-  }
-  return { path: near, offsets, schematic: false }
+  return placeStops(path, stops) ?? fallback
 }
+type Projection = ReturnType<Track['project']>
+
+// When the measured heading agrees with displacement, the nearest point
+// can still be on the wrong side of a crossing or a short hairpin. Only
+// use an alternative that is close, aligned and unique within this range.
+function directedFix(
+  path: Track,
+  coord: Coord,
+  lo: number,
+  hi: number,
+  tolerance: number,
+  heading?: number,
+) {
+  const nearest = path.project(coord, lo, hi)
+  if (
+    heading == null ||
+    nearest.distance > tolerance ||
+    Math.abs(turnAngle(heading, path.bearingAt(nearest.offset, 8))) < 80
+  )
+    return nearest
+  const candidates: Projection[] = []
+  if (nearest.offset - lo > 50) candidates.push(path.project(coord, lo, nearest.offset - 50))
+  if (hi - nearest.offset > 50) candidates.push(path.project(coord, nearest.offset + 50, hi))
+  const aligned = candidates.filter(
+    (hit) =>
+      hit.distance <= tolerance &&
+      hit.distance <= nearest.distance + 10 &&
+      Math.abs(turnAngle(heading, path.bearingAt(hit.offset, 8))) <= 40,
+  )
+  return aligned.length === 1 ? aligned[0] : nearest
+}
+
+// A vehicle may report the next platform while it is still approaching
+// the previous one. On streets used twice this can pick the return trip.
+// Use two recent observations only to break a near tie on the same road.
+function approach(
+  p: Pattern,
+  g: Geometry,
+  gps: VehiclePoint,
+  prior: SegmentFix | undefined,
+  end?: number,
+) {
+  if (!prior || !end || g.schematic || gps.stopped) return
+  const old = matchedSegment(p, prior.sequence, prior.stopId)
+  if (old !== end - 1 && old !== end) return
+  const path = courseOf(g.path)
+  const lo = path.lengths[g.offsets[Math.max(0, end - 2)]]
+  const hi = path.lengths[g.offsets[end]]
+  const tolerance = p.route.line.mode === 'bus' ? 17 : 32
+  const heading =
+    gps.bearing != null && gps.bearing >= 0 && gps.bearing < 360 && (gps.speed ?? 0) >= 0.6
+      ? gps.bearing
+      : undefined
+  const courseHeading =
+    heading != null &&
+    distance(prior.coord, gps.coord) >= 12 &&
+    Math.abs(turnAngle(heading, bearing(prior.coord, gps.coord))) < 45
+      ? heading
+      : undefined
+  const before = directedFix(path, prior.coord, lo, hi, tolerance, courseHeading)
+  if (before.distance > tolerance) return
+  const reach = before.offset + 36 * (gps.time - prior.time) + 15
+  const current = directedFix(
+    path,
+    gps.coord,
+    before.offset,
+    Math.min(hi, reach),
+    tolerance,
+    courseHeading,
+  )
+  if (current.distance > tolerance || current.offset >= reach || current.offset - before.offset < 6)
+    return
+  const segment = current.offset < path.lengths[g.offsets[end - 1]] ? end - 1 : end
+  if (current.offset >= path.lengths[g.offsets[segment]] - 4) return
+  if (heading != null && Math.abs(turnAngle(heading, path.bearingAt(current.offset, 8))) > 70) return
+  const stops = g.offsets.map((i) => path.lengths[i])
+  const primary = projectVehicle(path, stops, gps.coord, end)
+  const difference = Math.abs(primary.offset - current.offset)
+  if (difference < 50 || current.distance > primary.distance + 10) return
+  const directed =
+    courseHeading != null &&
+    Math.abs(turnAngle(courseHeading, path.bearingAt(primary.offset, 8))) >= 80 &&
+    Math.abs(turnAngle(courseHeading, path.bearingAt(current.offset, 8))) <= 40
+  if (!directed) {
+    if (difference < 150) return
+    // At a bend, the new bearing may point straight down a different road
+    // next to the *previous* fix. Preserve a consistent pair of projections
+    // on the reported segments before considering a move to the other pass.
+    const previous = projectVehicle(path, stops, prior.coord, old)
+    const advance = primary.offset - previous.offset
+    if (
+      previous.distance <= tolerance &&
+      primary.distance <= tolerance &&
+      advance >= -5 &&
+      advance <= 36 * (gps.time - prior.time) + 15
+    )
+      return
+  }
+  const other = segment === end ? primary : projectVehicle(path, stops, gps.coord, segment)
+  if (Math.abs(other.offset - current.offset) < 1) return { segment }
+  // Some services double back between the same two stops. Only a
+  // contradictory measured heading can disambiguate these two branches.
+  if (
+    directed ||
+    (heading != null && Math.abs(turnAngle(heading, path.bearingAt(primary.offset, 8))) > 110)
+  )
+    return { segment, position: current }
+}
+
 export function reported(
   run: Run,
   ref: string,
@@ -151,23 +239,42 @@ export function reported(
       unchangedSince,
     } = gps
     const point = { coord, time, day, source, bearing, speed, unchangedSince }
-    const segmentEnd = matchedSegment(p, sequence, stopId)
+    const verified = matchedSegment(p, sequence, stopId)
+    const placement = approach(p, g, gps, gps.previous, verified)
+    const segmentEnd = placement?.segment ?? verified
     const leftPlatform =
       segmentEnd != null &&
+      segmentEnd === verified &&
       previousStop &&
       distance(previousStop, g.path[g.offsets[segmentEnd - 1]]) < (p.route.line.mode === 'bus' ? 16 : 25)
-    return {
+    const fix: VehiclePoint = {
       ...point,
       segmentEnd,
       ...(stopped ? { stopped: true } : {}),
       ...(leftPlatform ? { leftPlatform: true } : {}),
     }
+    if (placement?.position) fix.alignedOffset = placement.position.offset
+    return fix
   }
-  if (calls[0].departure > now + 90 || calls.at(-1)!.arrival < now - 60) return
   const time = rt.fresh('positions')
   if (!time || g.schematic || p.agency.id !== 'stib') return
   if (time > now + 15 || now - time >= 90) return
   const path = courseOf(g.path)
+  const reading = rt.motion.get(run) ?? locateBrussels(run, g, calls, time, now)
+  if (!reading) return
+  return {
+    time,
+    source: 'network',
+    coord: path.at(reading.offset),
+    speed: reading.speed,
+    segmentEnd: reading.index + 1,
+  }
+}
+
+function locateBrussels(run: Run, g: Geometry, calls: Call[], time: number, now: number) {
+  const p = run.pattern,
+    rt = p.agency.rt
+  if (!rt || calls[0].departure > now + 90 || calls.at(-1)!.arrival < now - 60) return
   let best: Link | undefined
   for (let i = 0; i < calls.length - 1; i++) {
     if (calls[i].departure > time + 120 || calls[i + 1].arrival < time - 120) continue
@@ -186,14 +293,8 @@ export function reported(
     best = match
   }
   if (!best) return
-  const offset = path.lengths[g.offsets[best.index]] + best.distance
-  return {
-    time,
-    source: 'network',
-    coord: path.at(offset),
-    speed: rt.motion.speed(run, best.index, offset, best.distance),
-    segmentEnd: best.index + 1,
-  }
+  const offset = courseOf(g.path).lengths[g.offsets[best.index]] + best.distance
+  return rt.motion.record(run, best.index, offset, best.distance)
 }
 
 type Relative = { distance: number; toward: string }
@@ -212,7 +313,7 @@ const links = new WeakMap<Relative, { issued?: number; match?: Link }>()
 // clock is off. One point cannot be displayed on two different runs.
 function networkMatch(position: Relative, p: Pattern, i: number, time: number, issued?: number) {
   const cached = links.get(position)
-  if (cached && cached.issued === issued) return cached.match
+  if (cached && (cached.match || cached.issued === issued)) return cached.match
   const key = pointKey(p, i)
   const days = p.agency.window(time - 900, time + 360)
   let best: Link | undefined,
@@ -242,6 +343,8 @@ function networkMatch(position: Relative, p: Pattern, i: number, time: number, i
         const to = forecast?.calls[index + 1]?.arrival ?? arr(run, index + 1)
         const error = Math.abs(time - from - (to - from) * (position.distance / length))
         if (to < from || error > 120) continue
+        const offset = path.lengths[geo.offsets[index]] + position.distance
+        if (!q.agency.rt?.motion.accepts(run, index, offset)) continue
         if (!best || error < best.error) {
           runnerUp = best?.error ?? Infinity
           best = { pattern: q, index, row, day: day.date, error, distance: position.distance }

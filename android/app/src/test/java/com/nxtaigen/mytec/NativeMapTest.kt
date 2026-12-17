@@ -259,6 +259,14 @@ class NativeMapTest {
     }
 
     @Test
+    fun badgeClearsBothHalvesOfABendingMetro() {
+        val model = FleetModel(2, 12.0, 25.0, 3.5, 0, 15)
+        val halves = floatArrayOf(-6f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f, 6f, 0f, 1f)
+        assertEquals(24.0, model.clearance(halves, 2.0, 0.0), 0.01)
+        assertEquals(7.0, model.clearance(halves, 2.0, Math.PI / 2), 0.01)
+    }
+
+    @Test
     fun cameraRaysMatchAtAllTiltsAndZoomLevels() {
         val cx = 540
         val cy = 887

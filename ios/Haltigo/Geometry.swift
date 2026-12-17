@@ -139,6 +139,10 @@ struct Motion: Decodable {
     func offset(_ seconds: Double) -> Double {
         guard motion.count >= 2, motion.count.isMultiple(of: 2) else { return 0 }
         if let coast { return motion[1] + coast.travel(seconds) }
+        return Self.timedOffset(motion, seconds)
+    }
+    static func timedOffset(_ motion: [Double], _ seconds: Double) -> Double {
+        guard motion.count >= 2, motion.count.isMultiple(of: 2) else { return 0 }
         for i in stride(from: 2, to: motion.count, by: 2) where seconds <= motion[i] {
             let t = min(1, max(0, (seconds - motion[i - 2]) / max(0.00001, motion[i] - motion[i - 2])))
             return motion[i - 1] + (motion[i + 1] - motion[i - 1]) * t

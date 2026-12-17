@@ -54,17 +54,28 @@ class MotionFilter {
     }
 }
 
-data class TrainPoint(val offset: Double, val time: Long, val stoppedAt: Int?)
+data class TrainPoint(val offset: Double, val time: Long, val stoppedAt: Int?,
+    val validUntil: Long = time + 35, val rolling: Boolean = false)
 
 fun Ride.locate(vehicle: Vehicle): TrainPoint? {
-    val hit = pattern.path.projectVehicle(vehicle.point, stops, vehicle.segmentEnd?.takeIf {
+    var hit = pattern.path.projectVehicle(vehicle.point, stops, vehicle.segmentEnd?.takeIf {
         !vehicle.stopped && vehicle.platform != null && stops.getOrNull(it)?.platform == vehicle.platform
     })
+    // A validated pair of reports can tell the two passes on a return
+    // loop apart. Recheck that the offset still belongs to this shape.
+    val d = vehicle.alignedOffset
+    val end = vehicle.segmentEnd
+    if (end != null && end in 1..stops.lastIndex && d != null &&
+        d in stops[end - 1].offset..stops[end].offset) {
+        val gap = vehicle.point.distance(pattern.path.at(d))
+        if (gap <= hit.distance + 10) hit = Projection(d, gap)
+    }
     if (hit.distance > 85) return null
     val platform = stops.indexOfFirst { it.platform == vehicle.platform }
     if (vehicle.stopped && platform >= 0 && abs(stops[platform].offset - hit.offset) > 160) return null
     val stop = platform.takeIf { vehicle.stopped && it >= 0 }
-    return TrainPoint(if (stop == null) hit.offset else stops[stop].offset, vehicle.time, stop)
+    return TrainPoint(if (stop == null) hit.offset else stops[stop].offset, vehicle.time, stop,
+        vehicle.validUntil, vehicle.rolling)
 }
 
 class Boarding(private val ride: Ride) {

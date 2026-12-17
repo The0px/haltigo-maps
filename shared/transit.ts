@@ -165,6 +165,8 @@ export interface VehiclePoint {
   speed?: number
   bearing?: number
   segmentEnd?: number
+  /** Metres on this segment when two recent GPS fixes resolve a double-back. */
+  alignedOffset?: number
   stopped?: boolean
   leftPlatform?: boolean
   /** Start of a repeated coordinate without confirmation at a stop. */
@@ -386,7 +388,24 @@ export function locateObservation(
   if (!fix || !course.total || stops.length !== trip.calls.length) return
   const end =
     fix.segmentEnd && fix.segmentEnd < stops.length && fix.segmentEnd > 0 ? fix.segmentEnd : undefined
-  const hit = projectVehicle(course, stops, fix.coord, end ?? window.index)
+  let hit = projectVehicle(course, stops, fix.coord, end ?? window.index)
+  // Two directions can share the same vertices. A coordinate alone loses
+  // which pass the server resolved. Discard a hint if the shape changed.
+  const offset = fix.alignedOffset
+  if (
+    fix.source === 'gps' &&
+    end != null &&
+    offset != null &&
+    Number.isFinite(offset) &&
+    offset >= stops[end - 1] &&
+    offset <= stops[end]
+  ) {
+    const point = course.at(offset)
+    const gap = distance(fix.coord, point)
+    if (gap <= hit.distance + 10) {
+      hit = { point, offset, distance: gap, index: Math.max(1, course.lowerBound(offset)) }
+    }
+  }
   // A detour can cross a different part of a loop. A distant observation
   // has no reliable position on the published path, even while stationary.
   if (hit.distance > (trip.line.mode === 'bus' ? 17 : 32)) return
@@ -514,9 +533,67 @@ export function serviceProgress(trip: TripResult, now: number) {
   }
 }
 
+const stepSeconds = 5
+type RouteProgress = NonNullable<ReturnType<typeof serviceProgress>>
+
+// The fleet and the on-board clock use identical stops, dwell times and
+// distances. The latter only needs seconds and metres, never a vehicle fix.
+function addScheduledMotion(
+  trip: TripResult,
+  now: number,
+  pos: RouteProgress,
+  knots: number[],
+  end: number,
+  horizon: number,
+) {
+  const course = courseOf(trip.path)
+  const times = new Set<number>()
+  for (let i = 1; i * stepSeconds <= horizon; i++) times.add(Math.min(now + i * stepSeconds, end))
+  // Keep the exact start and end of every halt in the compact map trace,
+  // even if neither falls on a five-second sampling boundary.
+  const origin = trip.calls.findIndex(served)
+  let from = pos.atStop ? pos.index : neighbour(trip.calls, pos.index, -1, served)
+  while (from >= 0) {
+    const to = neighbour(trip.calls, from, 1, served)
+    if (to < 0) break
+    const { leave, reach } = legTimes(trip.calls, origin, from, to, served)
+    if (leave > now + horizon) break
+    for (const t of [leave, reach]) if (t > now && t <= now + horizon) times.add(t)
+    if (reach > now + horizon) break
+    from = to
+  }
+  for (const t of [...times].sort((a, b) => a - b)) {
+    if (t <= now) continue
+    // The sampled trace only needs metres. Use the cumulative distances
+    // already built for this route instead of projecting its coordinates
+    // to and from the track for every five-second sample.
+    const window = trainWindow(trip, t)
+    if (!window || window.done) break
+    const from = course.lengths[trip.offsets[window.prior]]
+    const to = course.lengths[trip.offsets[window.index]]
+    const position = from + (to - from) * window.t
+    if (!Number.isFinite(position)) break
+    knots.push(t - now, Math.max(knots.at(-1)!, position))
+  }
+}
+
+export function rideClock(trip: TripResult, now: number, pos: RouteProgress, horizon: 40 | 150) {
+  if (
+    pos.done ||
+    pos.waiting ||
+    pos.pendingDeparture ||
+    pos.routeOffset == null ||
+    (pos.source !== 'planned' && pos.source !== 'updated')
+  )
+    return
+  const knots = [0, pos.routeOffset]
+  addScheduledMotion(trip, now, pos, knots, trip.calls.findLast(served)!.departure, horizon)
+  for (let i = 1; i < knots.length; i += 2) knots[i] = Math.round(knots[i] * 10) / 10
+  return knots
+}
+
 // Keep the raw coordinate and timestamp intact. Only the display trace can
 // advance a short distance when a moving vehicle has a credible speed.
-const stepSeconds = 5
 export function movingService(
   trip: TripResult,
   now: number,
@@ -587,34 +664,7 @@ export function movingService(
       line.operator === 'sncb' && line.mode === 'train' && trip.calls.at(-1)?.platform
         ? Math.max(end, trip.calls.at(-1)!.arrival + 90)
         : end
-    const times = new Set<number>()
-    for (let i = 1; i <= 8; i++) times.add(Math.min(now + i * stepSeconds, end))
-    // Keep the exact start and end of every halt in the compact map trace,
-    // even if neither falls on a five-second sampling boundary.
-    const origin = trip.calls.findIndex(served)
-    let from = pos.atStop ? pos.index : neighbour(trip.calls, pos.index, -1, served)
-    while (from >= 0) {
-      const to = neighbour(trip.calls, from, 1, served)
-      if (to < 0) break
-      const { leave, reach } = legTimes(trip.calls, origin, from, to, served)
-      if (leave > now + 40) break
-      for (const t of [leave, reach]) if (t > now && t <= now + 40) times.add(t)
-      if (reach > now + 40) break
-      from = to
-    }
-    for (const t of [...times].sort((a, b) => a - b)) {
-      if (t <= now) continue
-      // The sampled trace only needs metres. Use the cumulative distances
-      // already built for this route instead of projecting its coordinates
-      // to and from the track for every five-second sample.
-      const window = trainWindow(trip, t)
-      if (!window || window.done) break
-      const from = course.lengths[trip.offsets[window.prior]]
-      const to = course.lengths[trip.offsets[window.index]]
-      const position = from + (to - from) * window.t
-      if (!Number.isFinite(position)) break
-      knots.push(t - now, Math.max(knots.at(-1)!, position))
-    }
+    addScheduledMotion(trip, now, pos, knots, end, 40)
   }
   if (course.total > 0) {
     const start = Math.max(0, initial - 330)

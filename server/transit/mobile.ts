@@ -4,6 +4,7 @@ import { match, alignSpans, type Span } from '../../shared/railSurvey'
 import { tunnelProfile } from '../../shared/tunnelProfile'
 import {
   mapVehicle,
+  rideClock,
   movingService,
   serviceProgress,
   traceOf,
@@ -76,7 +77,11 @@ function sections(trip: TripResult) {
 // Neither a playback nor a rider contribution can enter this public response.
 export function nativeDisplay(trip: TripResult, at: number, full: boolean) {
   const progress = serviceProgress(trip, at)
-  const motion = mapVehicle(movingService(trip, at, progress))
+  const privateClock =
+    trip.line.operator === 'tec' &&
+    progress &&
+    (progress.source === 'planned' || progress.source === 'updated')
+  const motion = privateClock ? undefined : mapVehicle(movingService(trip, at, progress))
   return {
     at,
     family: fleetFor(trip.line),
@@ -87,6 +92,11 @@ export function nativeDisplay(trip: TripResult, at: number, full: boolean) {
     pending: progress?.pendingDeparture,
     offset: progress?.routeOffset,
     motion: motion ? nativeVehicle(motion) : undefined,
+    // Optional on-board time samples. These contain no observation and
+    // must not be used by the public map, sharing, or arrival alerts.
+    rideClock: privateClock
+      ? rideClock(trip, at, progress, trip.line.mode === 'metro' ? 150 : 40)
+      : undefined,
     tunnels: full ? sections(trip) : undefined,
   }
 }

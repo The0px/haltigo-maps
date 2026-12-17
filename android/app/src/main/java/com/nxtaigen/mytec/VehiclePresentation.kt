@@ -244,6 +244,143 @@ internal class VehiclePresentation {
     }
 }
 
+// Interpolate distances on the actual polyline, never across a bend or a
+// transfer. This is purely visual. The tracker and its alerts own the clock.
+internal class RidePresentation {
+    private var ride: Ride? = null
+    private var start = 0L
+    private var duration = 0L
+    private var from = 0.0
+    private var target = 0.0
+
+    fun reset() {
+        ride = null
+        duration = 0L
+    }
+
+    private fun offset(ms: Long): Double {
+        if (duration == 0L) return target
+        val t = ((ms - start).toDouble() / duration).coerceIn(0.0, 1.0)
+        return from + (target - from) * t
+    }
+
+    fun moving(ms: Long) = ms < start + duration && duration > 0
+
+    fun pose(frame: Frame?, ms: Long, animate: Boolean, now: Double? = null): MapPose? {
+        val active = frame?.ride
+        val base = targetOffset(frame)
+        if (active == null || base == null) {
+            reset()
+            return null
+        }
+        val sample =
+            if (animate && now != null && frame.source == Source.CLOCK)
+                frame.displayEstimate?.sample(active, now)
+            else null
+        val next = sample ?: base
+        if (ride !== active || !animate) {
+            ride = active
+            target = next
+            start = ms
+            duration = 0L
+        } else if (target != next) {
+            from = offset(ms)
+            val delta = abs(next - from)
+            duration =
+                when {
+                    frame.source == Source.USER ||
+                        delta < 0.2 ||
+                        (sample != null && delta < 1.5) ||
+                        delta > 350 ||
+                        ms - start > 10000 -> 0L
+                    frame.tracking?.stop != null -> 320L
+                    frame.source == Source.CLOCK && frame.displayEstimate == null ->
+                        (ms - start).coerceIn(200L, 2500L)
+                    else -> (ms - start).coerceIn(200L, 950L)
+                }
+            start = ms
+            target = next
+        }
+        val path = active.pattern.path
+        val shown = offset(ms)
+        return MapPose(path.at(shown), path, shown)
+    }
+
+    companion object {
+        private val rideStages = setOf(Stage.RIDE, Stage.ALIGHT)
+
+        fun targetOffset(frame: Frame?): Double? {
+            val active = frame?.ride ?: return null
+            val snap = frame.tracking ?: return null
+            if (
+                frame.stage !in rideStages ||
+                    snap.away ||
+                    frame.away ||
+                    frame.source == Source.STALE ||
+                    frame.source == Source.WAIT ||
+                    !snap.offset.isFinite()
+            )
+                return null
+            val point =
+                if (
+                    frame.source == Source.PEERS &&
+                        frame.assistedStep != null &&
+                        frame.assistedAt != null
+                )
+                    RideSignal(frame.assistedStep, frame.assistedAt).offset(active) ?: snap.offset
+                else if (frame.source == Source.CLOCK) frame.displayEstimate?.offset ?: snap.offset
+                else snap.offset
+            return point.coerceIn(active.first.offset, active.last.offset)
+        }
+
+        // Keep the normal animated trace only for the precise observation
+        // accepted by guidance, never for a different service or phone fix.
+        fun followsReport(frame: Frame?, item: MapVehicle, now: Double): Boolean {
+            val ride = frame?.ride ?: return false
+            val progress = frame.tracking ?: return false
+            return frame.stage in rideStages &&
+                frame.source == Source.TEC &&
+                !frame.away &&
+                !progress.away &&
+                progress.stop == null &&
+                item.source == "gps" &&
+                item.key.ref == ride.trip.id &&
+                item.key.operator == ride.trip.operator &&
+                item.key.day == ride.date.toString() &&
+                item.time == progress.measuredAt &&
+                item.fresh(now) &&
+                item.point.distance(ride.pattern.path.at(progress.offset)) <= 32
+        }
+
+        // A resumed ride may have neither a fresh phone location nor a
+        // network response. Start at its boarding stop rather than the depot.
+        fun initialPose(plan: Plan, frame: Frame?): MapPose? {
+            if (frame?.stage == Stage.WALK || frame?.stage == Stage.DONE) return null
+            val ride =
+                frame?.ride
+                    ?: plan.rides.firstOrNull()?.takeIf { plan.before == null }
+                    ?: return null
+            if (plan.rides.none { it === ride }) return null
+            val offset = targetOffset(frame) ?: ride.first.offset
+            val path = ride.pattern.path
+            return MapPose(path.at(offset), path, offset)
+        }
+
+        fun symbol(frame: Frame?, plan: Plan?, selected: RunKey?): RideModel? {
+            val current = frame?.ride ?: return null
+            val icon = plan?.rideModel ?: return null
+            return icon.takeIf {
+                frame.stage in rideStages &&
+                    current === plan.rides.singleOrNull() &&
+                    icon.key == selected &&
+                    icon.key.ref == current.trip.id &&
+                    icon.key.operator == current.trip.operator &&
+                    icon.key.day == current.date.toString()
+            }
+        }
+    }
+}
+
 // The SDK can still return the previous frame. Integrate from the last
 // requested centre. A normal frame follows the displayed vehicle exactly.
 // A discontinuity (e.g. a signal returning after a tunnel) gets one rejoin.

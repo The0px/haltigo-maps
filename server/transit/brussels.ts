@@ -94,7 +94,7 @@ function pairPassages(slots: Slot[], times: Waiting[]) {
   return result
 }
 
-type PassagePoint = { index: number; offset: number }
+type PassagePoint = { index: number; offset: number; speed?: number }
 
 // Distances start over at every platform. Compare only readings assigned
 // to the same dated service in two consecutive position bulletins. A new
@@ -105,19 +105,46 @@ export class BrusselsMotion {
   private elapsed = 0
 
   advance(seconds: number) {
-    // Beyond a normal 30 s cycle, the two readings can span a long
-    // halt. That average speed is no longer a useful basis for coasting.
-    this.previous = seconds >= 2 && seconds <= 35 ? this.current : undefined
+    // One missed bulletin still helps disambiguate a following vehicle.
+    this.previous = seconds > 0 && seconds <= 65 ? this.current : undefined
     this.current = new Map()
     this.elapsed = seconds
   }
-  speed(run: Run, index: number, offset: number, fromStop: number) {
+  get(run: Run) {
+    return this.current.get(serviceId(run))
+  }
+  accepts(run: Run, index: number, offset: number) {
     const key = serviceId(run)
-    this.current.set(key, { index, offset })
+    const same = this.current.get(key)
+    // An updated waiting time is not a new position.
+    if (same) return same.index === index && same.offset === offset
     const prior = this.previous?.get(key)
-    if (!prior || fromStop <= 0.5 || index < prior.index || index > prior.index + 1) return
-    const speed = (offset - prior.offset) / this.elapsed
-    if (speed >= 0.6 && speed <= 26) return speed
+    if (!prior) return true
+    // Use along-route metres so a curve, a reversal or resetting the
+    // platform counter does not look like a different vehicle. Allow for
+    // a small disagreement between the stop marker and the track.
+    const delta = offset - prior.offset
+    const ceiling = run.pattern.route.line.mode === 'metro' ? 30 : 26
+    return delta >= -25 && delta <= ceiling * this.elapsed + 25
+  }
+  record(run: Run, index: number, offset: number, fromStop: number) {
+    const key = serviceId(run)
+    const reading: PassagePoint = { index, offset }
+    const prior = this.previous?.get(key)
+    // Beyond a normal 30 s cycle the readings can span a long halt.
+    if (
+      prior &&
+      this.elapsed >= 2 &&
+      this.elapsed <= 35 &&
+      fromStop > 0.5 &&
+      index >= prior.index &&
+      index <= prior.index + 1
+    ) {
+      const speed = (offset - prior.offset) / this.elapsed
+      if (speed >= 0.6 && speed <= 26) reading.speed = speed
+    }
+    this.current.set(key, reading)
+    return reading
   }
 }
 
