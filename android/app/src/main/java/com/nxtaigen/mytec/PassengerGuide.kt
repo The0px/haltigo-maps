@@ -28,6 +28,8 @@ internal class RiderGuide(data: JSONObject) {
 
     data class Edition(val id: String, val title: String, val lines: List<String>)
 
+    val greeting = data.optJSONObject("greeting")?.let(::Greeting)
+    val information = data.list("info").associate { it.getString("lang") to RiderInformation(it) }
     val steps =
         data.list("steps").map {
             Step(it.getString("kind"), it.getString("title"), it.getString("body"))

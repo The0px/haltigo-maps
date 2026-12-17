@@ -25,6 +25,21 @@ export const riderGuide = {
   ],
   notes: [
     {
+      id: 'smoother-rides',
+      title: 'La carte suit ton rythme',
+      ios: [
+        'Sur ton iPhone, tu peux maintenant activer ou désactiver « Capteurs du téléphone » dans les paramètres. Les mesures restent sur ton iPhone.',
+      ],
+      android: [
+        'Tu peux désactiver les capteurs du téléphone dans les paramètres. Les mesures restent sur ton téléphone.',
+      ],
+      lines: [
+        'Quand une nouvelle position arrive, ton bus ou ton métro se déplace plus doucement le long de la ligne.',
+        'Après « Je suis à bord », la carte utilise ta vitesse et les mouvements de ton téléphone pour mieux suivre le trajet.',
+        'Tu peux utiliser Haltigo en anglais et nous écrire depuis les paramètres.',
+      ],
+    },
+    {
       id: 'on-board-in-tunnels',
       title: 'Garde ta rame en vue',
       ios: ['À Charleroi, la rame avance plus régulièrement entre deux arrêts.'],
@@ -135,9 +150,9 @@ export function guideFor(platform: 'ios' | 'android') {
   }
 }
 
-export function releaseText(catalog: Record<string, readonly [string, string]>) {
+export function releaseText(catalog: Record<string, readonly [string, string, string]>) {
   return (
-    ['Français', 'Nederlands', 'Deutsch']
+    ['Français', 'Nederlands', 'Deutsch', 'English']
       .map((locale, i) => {
         const translate = (s: string) => (i === 0 ? s : catalog[s][i - 1])
         return [

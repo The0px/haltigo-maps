@@ -667,9 +667,23 @@ export function movingService(
     addScheduledMotion(trip, now, pos, knots, end, 40)
   }
   if (course.total > 0) {
-    const start = Math.max(0, initial - 330)
-    const stop = Math.min(course.total, knots.at(-1)! + 330)
-    const clip = course.slice(start, stop)
+    // A previous observation may be several blocks behind the current
+    // fix. Keep enough of the actual route to rejoin it around corners.
+    const history = !observed
+      ? 330
+      : line.mode === 'train'
+        ? 2000
+        : pos.source === 'network'
+          ? 1500
+          : 960
+    let start = Math.max(0, initial - history)
+    let stop = Math.min(course.total, knots.at(-1)! + (observed ? 640 : 330))
+    let clip = course.slice(start, stop)
+    if (observed && clip.length > 512) {
+      start = Math.max(0, initial - 330)
+      stop = Math.min(course.total, knots.at(-1)! + 330)
+      clip = course.slice(start, stop)
+    }
     const points: number[] = []
     for (let i = 0; i < clip.length; i++) {
       const c = clip[i]

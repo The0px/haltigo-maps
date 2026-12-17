@@ -7,7 +7,24 @@ final class HaltigoTests: XCTestCase {
     let b = Geo(4.443, 50.405)
     let c = Geo(4.455, 50.408)
 
+    func testGreetingDocumentsAndMailAreAvailableBeforeLocationAccess() throws {
+        let guide = Handbook.current
+        let greeting = try XCTUnwrap(guide.greeting)
+        XCTAssertEqual(greeting.words.map(\.code), Language.allCases)
+        for word in greeting.words {
+            XCTAssertEqual(word.prompt, word.code.text("Choisis ta langue"))
+            let info = try XCTUnwrap(guide.information(word.code))
+            XCTAssertEqual(info.privacy.title, word.code.text("Politique de confidentialité"))
+            XCTAssertEqual(info.legal.title, word.code.text("Mentions légales"))
+            XCTAssertEqual(info.links.contact.path, "contact@haltigo.app")
+            XCTAssertEqual(info.links.support.path, "support@haltigo.app")
+            XCTAssertEqual(info.links.rights.scheme, "mailto")
+            XCTAssertEqual(info.links.coffee.host, "buymeacoffee.com")
+        }
+    }
+
     func testLongJourneysUseHoursAndRoundOnlyOnce() {
+        XCTAssertEqual(Language.en.text("Prochain arrêt · {0}", "Palais"), "Next stop · Palais")
         XCTAssertEqual(Language.fr.journeyDuration(45), "1 min")
         XCTAssertEqual(Language.fr.journeyDuration(3540), "59 min")
         XCTAssertEqual(Language.fr.journeyDuration(3541), "1 h 00")
@@ -42,6 +59,17 @@ final class HaltigoTests: XCTestCase {
         XCTAssertFalse(FollowMotion.draggedAway(metres: 18, zoomDelta: -0.5))
         XCTAssertFalse(FollowMotion.draggedAway(metres: 0.4, zoomDelta: 0))
         XCTAssertTrue(FollowMotion.draggedAway(metres: 33, zoomDelta: 0.005))
+    }
+
+    func testMissedRouteFramesDoNotStartASecondCameraAnimation() {
+        var pan = FollowMotion()
+        _ = pan.sample(current: a, target: a, time: 0, animate: true, onRoute: true)
+        let corner = a.mix(b, 0.06)
+        XCTAssertGreaterThan(a.distance(corner), 9)
+        XCTAssertEqual(pan.sample(current: c, target: corner, time: 0.3, animate: true, onRoute: true), corner)
+        XCTAssertFalse(pan.moving)
+        XCTAssertEqual(pan.sample(current: a, target: c, time: 0.316, animate: true, onRoute: true), corner)
+        XCTAssertTrue(pan.moving)
     }
 
     func testFollowRejoinsOnceDespiteLaggingCameraAndResetsAfterDrag() {
@@ -113,7 +141,7 @@ final class HaltigoTests: XCTestCase {
     func testTabsMatchServicesInEveryLanguage() {
         let tabs = DockSlot.entries
         XCTAssertEqual(tabs.map(\.id), [.home, .search, .favorites, .filters])
-        for language in [Language.fr, .nl, .de] {
+        for language in [Language.fr, .nl, .de, .en] {
             XCTAssertEqual(Set(tabs.map { $0.caption(in: language) }).count, tabs.count)
         }
     }
@@ -194,6 +222,103 @@ final class HaltigoTests: XCTestCase {
                               done: false, offset: Course(path).length, motion: nil, tunnels: [[10, 90]])
         return Trip(line: line, ref: "train", day: "2026-12-15", destination: "C", number: "4181",
                     platformKey: "10", path: path, offsets: [0,1,2], schematic: false, gaps: nil, calls: calls, alerts: [], display: display)
+    }
+
+    func testLargeFleetCorrectionsStayContinuousEvenIfInterrupted() throws {
+        let line = Line(id: "tec:A1", name: "A1", title: "Airport", color: "#ffcb00", operator: "tec", mode: .bus)
+        func bus(_ micro: Double, _ time: Int) -> Vehicle {
+            let p = Geo(a.lon + micro * 1e-6, a.lat)
+            let trace = Motion(points: [-micro, 0, 16000 - micro, 0], motion: [0, a.distance(p)], coast: nil, origin: 0)
+            return Vehicle(line: line, ref: "bus", day: "2026-12-17", destination: "Airport", source: "gps",
+                           next: "Airport", number: nil, coord: p, index: 1, time: time, until: nil,
+                           samples: nil, trace: trace, family: "tecBus", turns: nil)
+        }
+        let first = VehicleTrack(bus(500, 1000))
+        var second = VehicleTrack(bus(7500, 1020), previous: first, now: 1020)
+        var previous = first.item.coord
+        for i in 0...840 {
+            let at = 1020 + Double(i) / 60
+            if i == 180 { second = VehicleTrack(second.item, previous: second, now: at) }
+            let point = try XCTUnwrap(second.position(at)).coord
+            XCTAssertLessThan(point.distance(previous), 1.1)
+            previous = point
+        }
+        XCTAssertLessThan(previous.distance(second.item.coord), 0.1)
+        let third = VehicleTrack(bus(4400, 1034), previous: second, now: 1034)
+        XCTAssertLessThan(try XCTUnwrap(third.position(1034)).coord.distance(previous), 0.1)
+        let during = try XCTUnwrap(third.position(1038)).coord
+        XCTAssertGreaterThan(during.lon, third.item.coord.lon)
+        XCTAssertLessThan(during.lon, second.item.coord.lon)
+        let fourth = VehicleTrack(bus(5000, 1038), previous: third, now: 1038)
+        XCTAssertLessThan(try XCTUnwrap(fourth.position(1038)).coord.distance(during), 0.1)
+        XCTAssertNil(fourth.position(1074))
+        let shift = RouteCorrection(from: 15, target: 18, start: 120, duration: 2, speed: 14)
+        XCTAssertEqual(shift.offset(32, at: 121), 30.5, accuracy: 0.001)
+    }
+
+    func testMotionRejectsRotationsCrossTrackShakesAndStaleSamples() throws {
+        var filter = RideAcceleration()
+        for i in 0...15 {
+            filter.sample(clock: Double(i) / 20, x: 1.05, y: 0, up: 0.1, rotation: 0.03)
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(filter.along(0.75, bearing: 90)), 0.9)
+        XCTAssertLessThan(try XCTUnwrap(filter.along(0.75, bearing: 270)), -0.9)
+        XCTAssertNil(filter.along(0.75, bearing: 0))
+        XCTAssertNil(filter.along(1.05, bearing: 90))
+        filter.sample(clock: 0.8, x: 1.25, y: 0, up: 0, rotation: 1.6)
+        filter.sample(clock: 0.85, x: 1.25, y: 0, up: 0, rotation: 0)
+        XCTAssertNil(filter.along(0.85, bearing: 90))
+        for i in 20...40 {
+            filter.sample(clock: Double(i) / 20, x: 1.5, y: 0, up: 4, rotation: 0)
+        }
+        XCTAssertNil(filter.along(2, bearing: 90))
+        func run(_ acceleration: Double?, stopped: Bool = false, hz: Int = 60) -> Double {
+            var motion = RidePace()
+            var shown = 0.0
+            for i in 0...(hz * 5) {
+                let t = Double(i) / Double(hz)
+                let raw = 200 + (stopped ? 0 : 10 * t)
+                shown = motion.position(raw, clock: t, source: .clock, report: 80, dynamic: true,
+                                        stopped: stopped, acceleration: acceleration, floor: 120, ceiling: 270, rate: 25)
+                XCTAssertLessThanOrEqual(abs(shown - raw), 3.00001)
+            }
+            return shown
+        }
+        XCTAssertEqual(run(nil), 250, accuracy: 0.001)
+        XCTAssertGreaterThan(run(0.95), 250.5)
+        XCTAssertLessThan(run(-0.95), 249.5)
+        XCTAssertEqual(run(0.95, hz: 30), run(0.95, hz: 90), accuracy: 0.07)
+        XCTAssertEqual(run(1, stopped: true), 200, accuracy: 0.001)
+    }
+
+    func testOnlyAcceptedPhoneSpeedDrivesTheRideAndItCannotOverrideAPlatform() throws {
+        var t = trip()
+        let ride = try XCTUnwrap(RideRoute(t, from: 0, to: 2))
+        let fix = Reading(point: ride.course.point(120), time: 1060.25, accuracy: 4, speed: 12, bearing: -1)
+        let reading = try XCTUnwrap(ride.progress(t, now: 1061, fix: fix, stepping: false, prior: nil, hint: nil))
+        var view = RideMotion()
+        func show(_ p: ProgressReading, _ at: Double) throws -> Double {
+            try XCTUnwrap(view.pose(ride, trip: t, reading: p, clock: at, animate: true, now: at)).offset
+        }
+        XCTAssertEqual(try show(reading, 1060.25), 120, accuracy: 0.01)
+        XCTAssertEqual(try show(reading, 1060.75), 126, accuracy: 0.01)
+        XCTAssertEqual(try show(reading, 1061.25), 132, accuracy: 0.01)
+        XCTAssertEqual(reading.offset, 120, accuracy: 0.01)
+        XCTAssertNil(ride.progress(t, now: 1061, fix: fix, stepping: true, prior: nil, hint: nil)?.pace)
+        let report = Vehicle(line: t.line, ref: t.ref, day: t.day, destination: t.destination, source: "gps",
+                             next: "Quai", number: nil, coord: ride.course.point(230), index: 1, time: 1061, until: nil,
+                             samples: nil, trace: nil, family: "desiro", turns: nil)
+        t.display = Display(at: 1061, family: "desiro", index: 1, stopped: false, waiting: false, pending: false,
+                            done: false, offset: 230, motion: report)
+        let updated = try XCTUnwrap(ride.progress(t, now: 1061, fix: nil, stepping: false, prior: reading, hint: nil))
+        XCTAssertEqual(updated.source, .network)
+        XCTAssertEqual(try show(updated, 1061.25), 132, accuracy: 0.01)
+        XCTAssertLessThan(try show(updated, 1061.45), 145)
+        XCTAssertEqual(try show(updated, 1064), 230, accuracy: 0.01)
+        let near = Reading(point: ride.course.point(ride.offsets[1] - 14), time: 1068, accuracy: 6, speed: 14, bearing: -1)
+        let arrival = try XCTUnwrap(ride.progress(t, now: 1068, fix: near, stepping: false, prior: nil, hint: nil))
+        XCTAssertEqual(try show(arrival, 1070), ride.offsets[1], accuracy: 0.01)
+        XCTAssertFalse(arrival.stopped)
     }
 
     func testBoardedMetroKeepsItsOwnMarkerThroughAnUndergroundGap() throws {

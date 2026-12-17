@@ -50,7 +50,7 @@ targets:
         CFBundleDisplayName: Haltigo Maps
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleLocalizations: [fr, nl, de]
+        CFBundleLocalizations: [fr, nl, de, en]
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIApplicationSceneManifest:

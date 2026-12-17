@@ -6,6 +6,7 @@ import { fresh, headsign, type Timetable } from '../../shared/metro'
 import { concerns } from '../../shared/alerts'
 import type { Line } from '../../shared/types'
 import { Badge, Header, Lines } from './Common'
+import { NoticeLinks } from './RiderLinks'
 import { CitySources } from '../city/Credits'
 
 type InfoProps = { tt: Timetable; now: number; back: () => void; offline: boolean }
@@ -131,6 +132,7 @@ export function About({ tt, now, back, offline }: InfoProps) {
   return (
     <>
       <Header title={tr('Données et confidentialité')} onBack={back} />
+      <NoticeLinks />
       <div className="content-scroll about">
         <h3>{tr('Métro de Charleroi')}</h3>
         <p>

@@ -7,6 +7,7 @@ import {
   Clock3,
   LocateFixed,
   MapPin,
+  Pause,
   Play,
   Route,
   Smartphone,
@@ -17,7 +18,8 @@ import { android, isAndroid, useAndroid } from '../android'
 import { chooseLanguage, useLanguage } from '../language'
 import { locate, notificationPermission } from '../location'
 import { cities, cityIds, cityName, homeFor, regions, regionName, type HomeCity } from '../regions'
-import belgium from '../../shared/belgium.svg?inline'
+import { greeting } from '../../shared/greeting'
+import { NoticeLinks } from './RiderLinks'
 import './welcome.css'
 
 type Access = 'locate' | 'notify' | 'motion'
@@ -203,9 +205,76 @@ export function QuickGuide() {
   )
 }
 
+function Greeting({ selected }: { selected: boolean }) {
+  const { language } = useLanguage()
+  const [offset, advance] = useState(0)
+  const [paused, pause] = useState(false)
+  const [resumed, resume] = useState(false)
+  const still = paused || (selected && !resumed)
+  const index = (languages.indexOf(language) + (selected && !resumed ? 0 : offset)) % languages.length
+  const word = greeting.words[index]
+  const line = word.strokes[word.strokes.length - 1]
+  return (
+    <div className="welcome-writing" data-still={still || undefined}>
+      <div
+        key={word.code}
+        lang={word.code}
+        aria-hidden="true"
+        className="welcome-word"
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget && !still) advance((n) => (n + 1) % languages.length)
+        }}
+        style={{ animationDuration: greeting.cycle + 'ms' }}
+      >
+        <svg viewBox="0 0 340 138" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          {word.strokes.map(({ points: p, start, end }, i) => (
+            <path
+              key={i}
+              d={'M' + p[0] + ' ' + p[1] + 'C' + p.slice(2).join(' ')}
+              stroke={i === word.strokes.length - 1 ? '#ffc51c' : 'currentColor'}
+              strokeWidth="6.3"
+              pathLength={1}
+              style={{ animationDuration: end - start + 'ms', animationDelay: start + 'ms' }}
+            />
+          ))}
+          <circle
+            cx={line.points.at(-2)}
+            cy={line.points.at(-1)}
+            r="6"
+            fill="white"
+            stroke="currentColor"
+            strokeWidth="4"
+            style={{ animationDelay: line.end + 'ms' }}
+          />
+        </svg>
+        <span>{word.prompt}</span>
+      </div>
+      <div className="welcome-prompts" aria-hidden="true">
+        {greeting.words.map((w) => (
+          <span lang={w.code} key={w.code}>
+            {w.prompt}
+          </span>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="welcome-pause"
+        aria-label={still ? tr('Relancer l’animation') : tr('Mettre l’animation en pause')}
+        onClick={() => {
+          pause(!still)
+          if (still) resume(true)
+        }}
+      >
+        {still ? <Play size={16} /> : <Pause size={16} />}
+      </button>
+    </div>
+  )
+}
+
 export function Welcome({ finish }: { finish: (city: HomeCity, notifications: boolean) => void }) {
   const { language } = useLanguage()
   const [step, go] = useState(0)
+  const [picked, pick] = useState(0)
   const [selected, selectCity] = useState<HomeCity>()
   const [notifications, enable] = useState(false)
   const city = selected ?? homeFor(language)
@@ -251,26 +320,36 @@ export function Welcome({ finish }: { finish: (city: HomeCity, notifications: bo
           </div>
         </header>
         <div className="welcome-step" key={step}>
-          {step === 0 && <img className="welcome-scene" src={belgium} alt="" width="408" height="156" />}
-          <h1 id="welcome-title" tabIndex={-1} ref={heading}>
+          <h1
+            className={step === 0 ? 'welcome-sr-title' : undefined}
+            id="welcome-title"
+            tabIndex={-1}
+            ref={heading}
+          >
             {title}
           </h1>
           {step === 0 && (
-            <div className="welcome-select">
-              {languages.map((lang) => (
-                <button
-                  type="button"
-                  lang={lang}
-                  key={lang}
-                  aria-pressed={lang === language}
-                  onClick={() => chooseLanguage(lang)}
-                >
-                  <span>{lang.toUpperCase()}</span>
-                  {languageNames[lang]}
-                  {language === lang && <Check size={21} />}
-                </button>
-              ))}
-            </div>
+            <>
+              <Greeting key={picked} selected={picked > 0} />
+              <div className="welcome-select">
+                {languages.map((lang) => (
+                  <button
+                    type="button"
+                    lang={lang}
+                    key={lang}
+                    aria-pressed={lang === language}
+                    onClick={() => {
+                      pick((n) => n + 1)
+                      chooseLanguage(lang)
+                    }}
+                  >
+                    <span>{lang.toUpperCase()}</span>
+                    {languageNames[lang]}
+                    {language === lang && <Check size={21} />}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
           {step === 1 && (
             <>
@@ -310,6 +389,7 @@ export function Welcome({ finish }: { finish: (city: HomeCity, notifications: bo
                   'Ces accès sont facultatifs. Sans eux, tu peux chercher un trajet et consulter les horaires.',
                 )}
               </p>
+              <NoticeLinks />
               <Permissions accept={() => enable(true)} />
             </>
           )}

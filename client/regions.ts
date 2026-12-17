@@ -4,8 +4,8 @@ import type { TransitFilter } from '../shared/transit'
 
 export const regions = ['wallonia', 'brussels', 'flanders'] as const
 export type Region = (typeof regions)[number]
-function center(region: Region, coord: Coord, fr: string, nl = fr, de = fr) {
-  return { region, coord, names: { fr, nl, de } }
+function center(region: Region, coord: Coord, fr: string, nl = fr, de = fr, en = fr) {
+  return { region, coord, names: { fr, nl, de, en } }
 }
 // Public interchanges, never coordinates from a phone. Keep the historic view in Charleroi.
 export const cities = {
@@ -18,15 +18,15 @@ export const cities = {
   arlon: center('wallonia', [5.80928, 49.68036], 'Arlon', 'Aarlen', 'Arel'),
   verviers: center('wallonia', [5.8535, 50.58702], 'Verviers'),
   eupen: center('wallonia', [6.03844, 50.63511], 'Eupen'),
-  brussels: center('brussels', [4.35678, 50.84542], 'Bruxelles', 'Brussel', 'Brüssel'),
-  antwerp: center('flanders', [4.4211, 51.21532], 'Anvers', 'Antwerpen', 'Antwerpen'),
-  gent: center('flanders', [3.71021, 51.03546], 'Gand', 'Gent', 'Gent'),
+  brussels: center('brussels', [4.35678, 50.84542], 'Bruxelles', 'Brussel', 'Brüssel', 'Brussels'),
+  antwerp: center('flanders', [4.4211, 51.21532], 'Anvers', 'Antwerpen', 'Antwerpen', 'Antwerp'),
+  gent: center('flanders', [3.71021, 51.03546], 'Gand', 'Gent', 'Gent', 'Ghent'),
   brugge: center('flanders', [3.21697, 51.19716], 'Bruges', 'Brugge', 'Brügge'),
-  leuven: center('flanders', [4.71605, 50.88165], 'Louvain', 'Leuven', 'Löwen'),
+  leuven: center('flanders', [4.71605, 50.88165], 'Louvain', 'Leuven', 'Löwen', 'Leuven'),
   hasselt: center('flanders', [5.32666, 50.93085], 'Hasselt'),
-  mechelen: center('flanders', [4.48375, 51.01786], 'Malines', 'Mechelen', 'Mechelen'),
-  oostende: center('flanders', [2.92675, 51.22758], 'Ostende', 'Oostende'),
-  kortrijk: center('flanders', [3.26375, 50.8242], 'Courtrai', 'Kortrijk', 'Kortrijk'),
+  mechelen: center('flanders', [4.48375, 51.01786], 'Malines', 'Mechelen', 'Mechelen', 'Mechelen'),
+  oostende: center('flanders', [2.92675, 51.22758], 'Ostende', 'Oostende', 'Ostende', 'Ostend'),
+  kortrijk: center('flanders', [3.26375, 50.8242], 'Courtrai', 'Kortrijk', 'Kortrijk', 'Kortrijk'),
 }
 export type HomeCity = keyof typeof cities
 export const isHomeCity = (value: unknown): value is HomeCity =>

@@ -16,6 +16,7 @@ enum Level { case small, middle, large }
 
 struct UserPrefs {
     var appearance: AppAppearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
+    var sensors: Bool { didSet { defaults.set(sensors, forKey: "sensors") } }
     var voice: Bool { didSet { defaults.set(voice, forKey: "voice") } }
     var alerts: Bool { didSet { defaults.set(alerts, forKey: "alerts") } }
     var pitch: Bool { didSet { defaults.set(pitch, forKey: "pitch") } }
@@ -26,6 +27,7 @@ struct UserPrefs {
     init(_ defaults: UserDefaults) {
         self.defaults = defaults
         appearance = AppAppearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
+        sensors = defaults.object(forKey: "sensors") as? Bool ?? true
         voice = defaults.bool(forKey: "voice")
         alerts = defaults.bool(forKey: "alerts")
         pitch = defaults.object(forKey: "pitch") as? Bool ?? true

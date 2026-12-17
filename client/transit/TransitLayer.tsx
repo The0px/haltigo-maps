@@ -1,3 +1,4 @@
+import { FleetMotion } from '../map/vehicleCorrection'
 import { followVehicle } from '../map/followVehicle'
 import type { GeoJSONSource, Map as GlMap, MapMouseEvent } from 'maplibre-gl'
 import type { FeatureCollection, LineString } from 'geojson'
@@ -12,7 +13,6 @@ import { fleetFor, fleetZoom, footprint } from '../../shared/fleet'
 import type { FleetLayer } from '../map/fleetLayer'
 import { intersects, markerObstacles } from '../map/markers'
 import {
-  displayedCoord,
   pinName,
   movingAt,
   type AreaTrack,
@@ -174,6 +174,7 @@ export function TransitLayer({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const current = useRef(view)
+  const [motion] = useState(() => new FleetMotion())
   const fleet = useRef<FleetLayer | undefined>(undefined)
   const prepareLayer = useRef<() => void>(() => {})
   const redraw = useRef<() => void>(() => {})
@@ -200,7 +201,7 @@ export function TransitLayer({
       try {
         const { FleetLayer } = await import('../map/fleetLayer')
         if (closed) return
-        layer = new FleetLayer(cameraTools(map).MercatorCoordinate, () => redraw.current())
+        layer = new FleetLayer(cameraTools(map).MercatorCoordinate, () => redraw.current(), motion)
         map.addLayer(layer)
         fleet.current = layer
         map.once('render', () => {
@@ -237,13 +238,16 @@ export function TransitLayer({
           /* Map already detached. */
         }
     }
-  }, [map])
+  }, [map, motion])
   useLayoutEffect(() => {
     fleet.current?.setSuspended(!!suspended)
     if (visible && !suspended && !fleet.current) prepareLayer.current()
   }, [visible, map, suspended])
 
   current.current = view
+  useLayoutEffect(() => {
+    motion.update(view.vehicles, view.at ?? Date.now() / 1000, !reduced && !view.at && !suspended)
+  }, [motion, view.vehicles, view.at, reduced, suspended])
   useLayoutEffect(() => {
     const host = ref.current
     if (!host || !view.following || suspended || !standardOf(map)) return
@@ -280,11 +284,11 @@ export function TransitLayer({
         const run = state.vehicles[0]
         if (!run || !state.following || paused.current) return
         const when = state.at ?? time
-        return fleet.current?.position(run, when) ?? displayedCoord(run, when)
+        return motion.position(run, when)
       },
       !!reduced,
     )
-  }, [map, view.following, suspended, reduced])
+  }, [map, view.following, suspended, reduced, motion])
   useLayoutEffect(() => {
     const changed = () => {
       if (paused.current || guiding(map) || current.current.following) return
@@ -406,7 +410,7 @@ export function TransitLayer({
           const text = options ? '+' + (options.length - 1) : ''
           if (count.textContent !== text) count.textContent = text
         }
-        const point = v ? (shape ?? displayedCoord(v, time)) : coord
+        const point = v ? (shape ?? motion.position(v, time)) : coord
         const p = point && map.project(point)
         const box = { x: p?.x ?? 0, y: p?.y ?? 0, w: width + 6, h: height + 5 }
         const lift =
@@ -455,7 +459,7 @@ export function TransitLayer({
           const projected = !!v.trace?.coast && time > v.time
           if (el.hasAttribute('data-projected') !== projected)
             el.toggleAttribute('data-projected', projected)
-          const animate = !shape && move && movingAt(v, time)
+          const animate = !shape && move && motion.until <= time && movingAt(v, time)
           if (el.hasAttribute('data-moving') !== animate) el.toggleAttribute('data-moving', animate)
         }
         const transform =
@@ -488,9 +492,11 @@ export function TransitLayer({
         !document.hidden &&
         fleet.current?.usable() &&
         view.vehicles.some((v) => movingAt(v, now))
-      timer = window.setTimeout(tick, reduced ? 5000 : moving ? 180 : 1000)
+      const correcting = !document.hidden && !paused.current && motion.until > now
+      timer = window.setTimeout(tick, reduced ? 5000 : correcting ? 50 : moving ? 180 : 1000)
     }
-    if (hasMotion && !view.at) timer = window.setTimeout(tick, 250)
+    if (hasMotion && !view.at)
+      timer = window.setTimeout(tick, motion.until > Date.now() / 1000 ? 50 : 250)
     measure()
     return () => {
       map.off('move', drag)
@@ -501,6 +507,7 @@ export function TransitLayer({
     }
   }, [
     map,
+    motion,
     view.vehicles,
     view.stops,
     view.anchors,

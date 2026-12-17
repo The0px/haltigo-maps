@@ -57,6 +57,7 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
     private var stepCount = 0
     private var visible = false
     private var guiding = false
+    private var sensors = true
     private var moving = false
     private var headingEnabled = false
     var onNewFix: (() -> Void)?
@@ -110,9 +111,10 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
         sync()
     }
 
-    func guide(_ active: Bool) {
-        guard guiding != active else { return }
+    func guide(_ active: Bool, sensors enabled: Bool = true) {
+        guard guiding != active || sensors != enabled else { return }
         guiding = active
+        sensors = enabled
         sync()
     }
 
@@ -161,7 +163,7 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
             heading = nil
             byCourse = false
         }
-        let count = run && guiding && CMPedometer.isStepCountingAvailable()
+        let count = run && guiding && sensors && CMPedometer.isStepCountingAvailable()
         if count == moving { return }
         moving = count
         if count {
@@ -218,5 +220,50 @@ final class LocationFeed: NSObject, @preconcurrency CLLocationManagerDelegate {
         lastHeadingTime = next.timestamp
         let angle = next.trueHeading >= 0 ? next.trueHeading : next.magneticHeading
         if angle.isFinite { heading = angle }
+    }
+}
+
+// Use processed, gravity-free samples only while the ride map is visible.
+// Pulling the latest sample keeps sensor events out of SwiftUI updates.
+@MainActor
+final class RideInstruments {
+    private lazy var manager = CMMotionManager()
+    private var active = false
+    private var filter = RideAcceleration()
+
+    func listen(_ wanted: Bool) {
+        guard wanted != active else { return }
+        if wanted {
+            guard CMPedometer.authorizationStatus() == .authorized, manager.isDeviceMotionAvailable,
+                  CMMotionManager.availableAttitudeReferenceFrames().contains(.xMagneticNorthZVertical) else { return }
+            manager.showsDeviceMovementDisplay = false
+            manager.deviceMotionUpdateInterval = 0.05
+            manager.startDeviceMotionUpdates(using: .xMagneticNorthZVertical)
+        } else {
+            manager.stopDeviceMotionUpdates()
+            filter = RideAcceleration()
+        }
+        active = wanted
+    }
+
+    func reading(stepping: Bool, clock: Double) -> RideAcceleration? {
+        guard active else { return nil }
+        guard !stepping, let motion = manager.deviceMotion,
+              motion.magneticField.accuracy.rawValue >= CMMagneticFieldCalibrationAccuracy.medium.rawValue,
+              (-0.02...0.24).contains(clock - motion.timestamp) else {
+            filter = RideAcceleration()
+            return nil
+        }
+        let r = motion.attitude.rotationMatrix
+        let a = motion.userAcceleration
+        // Transpose the reference-to-device matrix. Core Motion uses
+        // north, west, up and reports acceleration in units of gravity.
+        let north = r.m11 * a.x + r.m21 * a.y + r.m31 * a.z
+        let west = r.m12 * a.x + r.m22 * a.y + r.m32 * a.z
+        let up = r.m13 * a.x + r.m23 * a.y + r.m33 * a.z
+        let w = motion.rotationRate
+        filter.sample(clock: motion.timestamp, x: -9.80665 * west, y: 9.80665 * north, up: 9.80665 * up,
+                      rotation: sqrt(w.x * w.x + w.y * w.y + w.z * w.z))
+        return filter
     }
 }

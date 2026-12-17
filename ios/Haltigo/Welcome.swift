@@ -65,6 +65,8 @@ private struct GuideColumns<Intro: View, Practice: View>: View {
 struct Welcome: View {
     @Environment(Dashboard.self) private var store
     @State private var step = 0
+    @State private var animateGreeting = true
+    @State private var choiceIndex = 0
     @State private var page = 0
     var replay: (() -> Void)?
 
@@ -85,8 +87,9 @@ struct Welcome: View {
                     Text(lang.text("Tes transports en Belgique")).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            Image(decorative: "Belgium")
-                .resizable().scaledToFit().clipShape(.rect(cornerRadius: 28))
+            if step > 0 || touring {
+                Image(decorative: "Belgium").resizable().scaledToFit().clipShape(.rect(cornerRadius: 28))
+            }
         }
     }
 
@@ -179,6 +182,7 @@ struct Welcome: View {
             let wide = geo.size.width >= 612 && type <= .xLarge
             ScrollView {
                 VStack(alignment: .leading, spacing: 15) {
+                    NoticeLinks(lang: lang)
                     if wide {
                         Grid(alignment: .topLeading, horizontalSpacing: 24, verticalSpacing: 12) {
                             GridRow { location; alerts }
@@ -224,9 +228,14 @@ struct Welcome: View {
                     identity
                 } practice: {
                     VStack(alignment: .leading, spacing: 9) {
-                        Text(lang.text("Choisis ta langue")).font(.headline)
+                        if let greeting = Handbook.current.greeting, !greeting.words.isEmpty {
+                            LanguageGreeting(art: greeting, language: lang, playing: $animateGreeting)
+                                .id(choiceIndex)
+                        } else {
+                            Text(lang.text("Choisis ta langue")).font(.headline)
+                        }
                         ForEach(Language.allCases) { choice in
-                            Button { store.selectLanguage(choice) } label: {
+                            Button { animateGreeting = false; choiceIndex += 1; store.selectLanguage(choice) } label: {
                                 HStack {
                                     Text(choice.name).font(.body.weight(.medium))
                                     Spacer()
@@ -279,6 +288,9 @@ struct Handbook: Decodable {
 
     let steps: [Step]
     let notes: [Note]
+    var greeting: Greeting?
+    var info: [RiderInformation]?
+    func information(_ lang: Language) -> RiderInformation? { info?.first { $0.lang == lang } }
     var edition: String? { notes.first?.id }
 
     static let current = bundleData("guide", as: Handbook.self) ?? Handbook(steps: [], notes: [])

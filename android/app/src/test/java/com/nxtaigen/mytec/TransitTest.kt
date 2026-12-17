@@ -170,6 +170,41 @@ class TransitTest {
         assertNull(RidePresentation.symbol(navigator.tick(now + 87), plan, key))
     }
 
+    @Test fun boardingPicksUpSpeedImmediatelyAndUsesOnlyAcceptedFixes() {
+        val req = TransitRequest.fromWeb(command("tec"), now)
+        val data = response("tec")
+        data.remove("vehicle")
+        val plan = req.plan(data, now + 75)
+        val path = plan.rides.single().pattern.path
+        val nav = Navigation(plan, now + 75)
+        nav.beginOnBoard(now + 75)
+        fun track(s: Int, metres: Double, speed: Double = 12.0, activity: Movement = Movement()): Frame =
+            nav.tick(now + 75 + s, Fix(path.at(metres), 4.0, speed, now + 75 + s, null, 1000L*s), activity, plan.snapshot!!)
+        val model = RidePresentation()
+        val first = track(1, 120.0)
+        assertEquals(Source.PHONE, first.source)
+        assertEquals(120.0, model.pose(first, 1000, true)!!.offset, 0.01)
+        assertEquals(126.0, model.pose(first, 1500, true)!!.offset, 0.01)
+        val next = track(2, 132.0)
+        assertEquals(132.0, model.pose(next, 2000, true)!!.offset, 0.01)
+        assertEquals(135.0, model.pose(next, 2250, true)!!.offset, 0.01)
+        assertEquals(132.0, next.tracking!!.offset, 0.01)
+        val correction = track(3, 191.0)
+        val last = model.pose(next, 3000, true)!!
+        assertEquals(last.offset, model.pose(correction, 3000, true)!!.offset, 0.01)
+        assertTrue(model.pose(correction, 3200, true)!!.offset < 160)
+        val steady = model.pose(correction, 7000, true)!!.offset
+        assertTrue(steady in 219.0..233.01)
+        assertEquals(233.0, model.pose(correction, 10000, true)!!.offset, 0.01)
+        assertNull(track(11, 240.0, activity = Movement(lastStep = now + 86)).tracking!!.pace)
+        assertNull(track(12, 249.0, 130.0).tracking!!.pace)
+        nav.correct(1, now + 88)
+        val corrected = track(14, 300.0)
+        assertEquals(Source.USER, corrected.source)
+        assertNull(corrected.tracking!!.pace)
+        assertEquals(corrected.tracking!!.offset, model.pose(corrected, 14000, true)!!.offset, 0.01)
+    }
+
     @Test fun displayTimesDoNotConfirmAnArrivalOrOverrideAStationCorrection() {
         val req = TransitRequest.fromWeb(command("tec"), now)
         val data = response("tec")

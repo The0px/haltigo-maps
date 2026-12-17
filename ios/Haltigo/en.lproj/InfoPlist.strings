@@ -1,0 +1,4 @@
+"NSLocationWhenInUseUsageDescription" = "Haltigo uses your location to show nearby stops and guide you on your chosen journey.";
+"NSMotionUsageDescription" = "Your steps and phone movements help recognise walking and follow your vehicle on the map.";
+"Navigation" = "Your precise location helps Haltigo find your stop and guide you on foot.";
+"NSBluetoothAlwaysUsageDescription" = "With traveller assistance enabled for a journey, nearby phones can share progress between stops, even without an internet connection.";

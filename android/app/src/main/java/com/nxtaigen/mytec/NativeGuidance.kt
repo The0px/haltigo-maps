@@ -662,11 +662,7 @@ internal fun SettingsSheet(model: NativeDashboard) {
     Column(verticalArrangement = gap) {
         ListRow(
             tr("Langue"),
-            when (model.language) {
-                "de" -> "Deutsch"
-                "nl" -> "Nederlands"
-                else -> "Français"
-            },
+            languageNames.getValue(model.language),
             R.drawable.ht_languages,
             shape = rowShape(0, 2),
             onClick = { selection = 1 },
@@ -762,13 +758,14 @@ internal fun SettingsSheet(model: NativeDashboard) {
     )
     NewsRow(model)
     UpdatePanel(model)
+    ContactPanel(model)
     Section(tr("Sources"))
     Caption(
         "SNCB / NMBS · TEC · STIB / MIVB · De Lijn\nBelgian Mobility Company · Google Maps\n© OpenStreetMap contributors · SPW",
     )
     ListRow(
-        tr("Données et confidentialité"),
-        icon = R.drawable.ht_shield_check,
+        tr("Informations et sources"),
+        icon = R.drawable.ht_layers,
         onClick = { selection = 4 },
     )
     if (selection != 0)
@@ -780,7 +777,7 @@ internal fun SettingsSheet(model: NativeDashboard) {
                         1 -> tr("Langue")
                         2 -> tr("Ville de départ")
                         3 -> tr("Autorisations")
-                        else -> tr("Confidentialité")
+                        else -> tr("Informations et sources")
                     },
                 )
             },

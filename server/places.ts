@@ -40,18 +40,30 @@ async function json<T>(url: string, timeout = 6000): Promise<T> {
   if (!res.ok) throw new Error('Service indisponible')
   return res.json() as Promise<T>
 }
-function cached<I, O>(fn: (input: I) => Promise<O>, size: number, ttl: number) {
-  const cache = new Map<string, { date: number; value: Promise<O> }>()
+export function cached<I, O>(fn: (input: I) => Promise<O>, size: number, ttl: number) {
+  type Entry = { date: number; value: Promise<O>; expiry: ReturnType<typeof setTimeout> }
+  const cache = new Map<string, Entry>()
+  function remove(key: string) {
+    const item = cache.get(key)
+    if (!item) return
+    clearTimeout(item.expiry)
+    cache.delete(key)
+  }
   return (input: I) => {
     const key = JSON.stringify(input)
     const existing = cache.get(key)
     if (existing && Date.now() - existing.date < ttl) return existing.value
-    if (cache.size >= size) cache.delete(cache.keys().next().value!)
+    if (existing) remove(key)
+    if (cache.size >= size) remove(cache.keys().next().value!)
     const value = fn(input).catch((e) => {
-      cache.delete(key)
+      if (cache.get(key)?.value === value) remove(key)
       throw e
     })
-    cache.set(key, { date: Date.now(), value })
+    // Evict searches and walking points even on a quiet server. No timer
+    // survives eviction, and a late failure cannot evict a newer lookup.
+    const expiry = setTimeout(() => cache.delete(key), ttl)
+    expiry.unref()
+    cache.set(key, { date: Date.now(), value, expiry })
     return value
   }
 }

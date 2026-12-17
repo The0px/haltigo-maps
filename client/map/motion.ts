@@ -322,8 +322,8 @@ export function sampleMotion(m: Motion, scale: number, lane: number) {
   const rail = m.to.rail
   const travel = m.to.offset - m.from.offset
   const steps =
-    rail && rail === m.from.rail && m.duration && travel > 0
-      ? Math.min(Math.ceil(m.duration * 0.06), Math.ceil(travel / clamp(scale * 0.7, 0.75, 3)))
+    rail && rail === m.from.rail && m.duration && travel !== 0
+      ? Math.min(Math.ceil(m.duration * 0.06), Math.ceil(Math.abs(travel) / clamp(scale * 0.7, 0.75, 3)))
       : 0
   const frames: Articulation[] = []
   for (let i = 0; i < steps; i++) {

@@ -1,6 +1,7 @@
 package com.nxtaigen.mytec
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -12,6 +13,7 @@ import android.hardware.SensorManager
 import android.os.SystemClock
 import android.view.Surface
 import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -95,6 +97,16 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                 .maxZoomPreference(21f),
         )
     private val cars = VehicleLayer(context)
+    // SDK markers and the 3D surface can be one camera frame apart. The
+    // single followed vehicle gets a badge in the same screen coordinates
+    // as its model. Keep normal map markers for groups and the flat view.
+    private val focusBadge =
+        ImageView(context).apply {
+            visibility = INVISIBLE
+            setOnClickListener { (tag as? Hit)?.let { model.chooseVehicle(it.services) } }
+        }
+    private var focusKey: String? = null
+    private var focusImage: Bitmap? = null
     private var map: GoogleMap? = null
     private var destroyed = false
     private var visible = false
@@ -124,6 +136,7 @@ private class NativeMapView(private val model: NativeDashboard, private val save
     private val nightStyle by lazy { style("night.json") }
     private val tunnelStyle by lazy { style("tunnel.json") }
     private val sensors by lazy { context.getSystemService(SensorManager::class.java) }
+    private val instruments by lazy { RideInstruments(sensors) }
     private var compass = false
     private var heading: Double? = null
     private var compassAt = 0L
@@ -226,6 +239,14 @@ private class NativeMapView(private val model: NativeDashboard, private val save
     init {
         addView(tiles, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(cars, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(
+            focusBadge,
+            LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.START,
+            ),
+        )
         tiles.onCreate(null)
         tiles.getMapAsync { g ->
             if (destroyed) return@getMapAsync
@@ -331,6 +352,7 @@ private class NativeMapView(private val model: NativeDashboard, private val save
 
     override fun onPause(owner: LifecycleOwner) {
         visible = false
+        rideMotion.reset()
         updateRoadLayer()
         activateCompass()
         tiles.onPause()
@@ -358,6 +380,9 @@ private class NativeMapView(private val model: NativeDashboard, private val save
             setOnMapLongClickListener(null)
         }
         map = null
+        focusBadge.setImageDrawable(null)
+        focusBadge.tag = null
+        focusImage = null
         styles.clear()
         labels.clear()
         stops.clear()
@@ -394,6 +419,13 @@ private class NativeMapView(private val model: NativeDashboard, private val save
     }
 
     private fun activateCompass() {
+        instruments.listen(
+            visible &&
+                active &&
+                model.sensors &&
+                model.frame?.stage == Stage.RIDE &&
+                android.animation.ValueAnimator.areAnimatorsEnabled(),
+        )
         val enable =
             visible &&
                 model.sensors &&
@@ -699,31 +731,57 @@ private class NativeMapView(private val model: NativeDashboard, private val save
     ): BitmapDescriptor {
         val key = "$name|$background|$dot|$rim|$rows"
         return styles.getOrPut(key) {
-            val paint = labelPaint
-            val label = shortLabel(name)
-            val h = ((if (dot > 0) dot.toFloat() else 28f) * dp).roundToInt().coerceAtLeast(1)
-            val w = if (dot > 0) h else labelWidth(label)
-            val image = createBitmap(w, h * rows)
-            val canvas = Canvas(image)
-            paint.color = rim
-            canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), h / 2f, h / 2f, paint)
-            if (background != rim) {
-                val pad = (if (rim == Color.WHITE) 2f else 1f) * dp
-                paint.color = background
-                canvas.drawRoundRect(pad, pad, w - pad, h - pad, h / 2f, h / 2f, paint)
-            }
-            if (dot == 0) {
-                paint.color =
-                    if (Color.luminance(background) > 0.34f) 0xff172232.toInt() else Color.WHITE
-                canvas.drawText(
-                    label,
-                    w / 2f,
-                    h / 2f - (paint.ascent() + paint.descent()) * 0.5f,
-                    paint,
-                )
-            }
-            BitmapDescriptorFactory.fromBitmap(image)
+            BitmapDescriptorFactory.fromBitmap(badgeImage(name, background, dot, rim, rows))
         }
+    }
+
+    private fun badgeImage(
+        name: String,
+        background: Int,
+        dot: Int = 0,
+        rim: Int = Color.WHITE,
+        rows: Int = 1,
+    ): Bitmap {
+        val paint = labelPaint
+        val label = shortLabel(name)
+        val h = ((if (dot > 0) dot.toFloat() else 28f) * dp).roundToInt().coerceAtLeast(1)
+        val w = if (dot > 0) h else labelWidth(label)
+        val image = createBitmap(w, h * rows)
+        val canvas = Canvas(image)
+        paint.color = rim
+        canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), h / 2f, h / 2f, paint)
+        if (background != rim) {
+            val pad = (if (rim == Color.WHITE) 2f else 1f) * dp
+            paint.color = background
+            canvas.drawRoundRect(pad, pad, w - pad, h - pad, h / 2f, h / 2f, paint)
+        }
+        if (dot == 0) {
+            paint.color =
+                if (Color.luminance(background) > 0.34f) 0xff172232.toInt() else Color.WHITE
+            canvas.drawText(
+                label,
+                w / 2f,
+                h / 2f - (paint.ascent() + paint.descent()) * 0.5f,
+                paint,
+            )
+        }
+        return image
+    }
+
+    private fun showFocusBadge(group: Group, body: DrawCar, title: String, hit: Hit) {
+        val key = group.text + "|" + group.item.service.line.color
+        val image =
+            focusImage?.takeIf { key == focusKey }
+                ?: badgeImage(group.text, tint(group.item.service.line.color)).also {
+                    focusKey = key
+                    focusImage = it
+                    focusBadge.setImageBitmap(it)
+                }
+        focusBadge.tag = hit
+        if (focusBadge.contentDescription != title) focusBadge.contentDescription = title
+        focusBadge.x = body.x - group.footprint.anchorX * image.width
+        focusBadge.y = body.y - group.lift * image.height
+        focusBadge.visibility = VISIBLE
     }
 
     private fun updateUser(fix: Fix?) {
@@ -1052,6 +1110,7 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                 aboardSymbol == null &&
                 model.follow == Follow.NONE &&
                 labels.isEmpty() &&
+                focusBadge.visibility != VISIBLE &&
                 !location.moving(SystemClock.elapsedRealtime()) &&
                 shownLocation == location.point(SystemClock.elapsedRealtime())
         )
@@ -1081,28 +1140,24 @@ private class NativeMapView(private val model: NativeDashboard, private val save
             val elapsed = SystemClock.elapsedRealtime()
             drawLocation(elapsed)
             val stamp = System.currentTimeMillis() / 1000.0
+            val selected =
+                if (focused) fleet.singleOrNull()?.takeIf { it.key == model.selected } else null
             val tracked =
                 rideMotion.pose(
                     if (active) model.frame else null,
                     elapsed,
                     android.animation.ValueAnimator.areAnimatorsEnabled(),
                     stamp,
+                    selected,
+                    if (active && model.sensors)
+                        instruments.reading(TripSession.active?.stepping(stamp.toLong()) == true)
+                    else null,
                 )
-            val selected =
-                if (focused) fleet.singleOrNull()?.takeIf { it.key == model.selected } else null
-            val reported =
-                selected
-                    ?.takeIf {
-                        tracked == null || RidePresentation.followsReport(model.frame, it, stamp)
-                    }
-                    ?.let { animation.pose(it, stamp) }
-            val shown = reported ?: tracked
+            // Aboard, both camera and mesh always use the same full-route
+            // pose, including when a fresh operator observation takes over.
+            val shown = tracked ?: selected?.let { animation.pose(it, stamp) }
             followTarget(shown)
-            drawVehicles(
-                stamp,
-                shown,
-                if (reported == null && tracked != null) aboardSymbol else null,
-            )
+            drawVehicles(stamp, shown, if (tracked != null) aboardSymbol else null)
             if (
                 pan.moving ||
                     rideMotion.moving(elapsed) ||
@@ -1179,7 +1234,15 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                 android.animation.ValueAnimator.areAnimatorsEnabled(),
             )
         val next =
-            pan.sample(from, pose.point, now, android.animation.ValueAnimator.areAnimatorsEnabled())
+            pan.sample(
+                from,
+                pose.point,
+                now,
+                android.animation.ValueAnimator.areAnimatorsEnabled(),
+                onRoute =
+                    pose.path != null &&
+                        (follow == Follow.VEHICLE || follow == Follow.GUIDE && !onFoot),
+            )
         if (from.distance(next) < 0.06 && abs(turnDelta(current, bearing)) < 0.045) return
         val position =
             CameraPosition.builder(camera)
@@ -1330,6 +1393,7 @@ private class NativeMapView(private val model: NativeDashboard, private val save
         resolveGroups(stamp)
         list.clear()
         previousLeads.clear()
+        var badgeShown = false
         for (group in placed) {
             group.body?.let(list::add)
             val item = group.item
@@ -1353,6 +1417,17 @@ private class NativeMapView(private val model: NativeDashboard, private val save
                 continue
             }
             hits.add(hit)
+            if (
+                focused &&
+                    group.body != null &&
+                    placed.size == 1 &&
+                    (model.follow == Follow.GUIDE || model.follow == Follow.VEHICLE)
+            ) {
+                labels.remove(id)?.marker?.remove()
+                showFocusBadge(group, group.body, title, hit)
+                badgeShown = true
+                continue
+            }
             val current = labels[id]
             val point = group.pose.point
             if (current == null) {
@@ -1398,6 +1473,10 @@ private class NativeMapView(private val model: NativeDashboard, private val save
             .remove(id)
             ?.marker
             ?.remove()
+        if (!badgeShown && focusBadge.visibility == VISIBLE) {
+            focusBadge.visibility = INVISIBLE
+            focusBadge.tag = null
+        }
         cars.display(list, view)
     }
 }

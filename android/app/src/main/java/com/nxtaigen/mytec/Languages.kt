@@ -9,7 +9,8 @@ import androidx.core.content.edit
 import org.json.JSONObject
 import java.util.Locale
 
-internal val supportedLanguages = setOf("fr", "nl", "de")
+internal val languageNames = linkedMapOf("fr" to "Français", "nl" to "Nederlands", "de" to "Deutsch", "en" to "English")
+internal val supportedLanguages = languageNames.keys
 
 internal fun preferredLanguage(tags: List<String>): String = tags.firstNotNullOfOrNull {
     it.substringBefore('-').substringBefore('_').lowercase(Locale.ROOT).takeIf(supportedLanguages::contains)
@@ -32,6 +33,7 @@ internal class RidePhrases(val language: String, private val phrases: Map<String
             val column = when (language) {
                 "nl" -> 0
                 "de" -> 1
+                "en" -> 2
                 else -> return RidePhrases("fr")
             }
             val dictionary = JSONObject(json)

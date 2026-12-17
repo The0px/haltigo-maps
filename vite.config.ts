@@ -1,3 +1,4 @@
+import { riderPages, publicPagePaths } from './server/publicPages'
 import { translator, languages, manifestPath } from './shared/i18n'
 import { offlineFiles } from './client/offlineFiles'
 import { defineConfig } from 'vite'
@@ -54,6 +55,8 @@ function offlineShell(): import('vite').Plugin {
       })
       const files = [
         '/haltigo.svg',
+        '/rider.css',
+        ...publicPagePaths,
         '/icon-192.png',
         '/icon-512.png',
         '/badge.png',
@@ -109,7 +112,7 @@ export default defineConfig({
   root: 'client',
   appType: 'mpa',
   publicDir: 'public',
-  plugins: [react(), offlineShell()],
+  plugins: [react(), riderPages(), offlineShell()],
   server: { fs: { allow: ['client', 'shared', 'node_modules'].map((p) => resolve(p)) } },
   build: {
     rolldownOptions: {

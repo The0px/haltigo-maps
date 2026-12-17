@@ -64,13 +64,14 @@ function parse<T>(v: string) {
   }
 }
 function name(t: Names, lang: Language) {
-  return t[lang] || t.fr || t.nl || t.de || ''
+  return t[lang] || t.fr || t.nl || t.de || t.en || ''
 }
 function text(t: NonNullable<Entity['alert']>['headerText']): Names {
   return {
     fr: translated(t, 'fr') || t?.translation?.[0]?.text,
     nl: translated(t, 'nl'),
     de: translated(t, 'de'),
+    en: translated(t, 'en'),
   }
 }
 // Missing predictions are not evidence of an on-time train. Bridge a gap

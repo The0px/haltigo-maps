@@ -12,6 +12,8 @@
 
 **Deutsch** · Öffentliche Beta für Web und Android, geschlossene Beta für iOS. Finde Bahnhöfe, Haltestellen und Linien in Belgien. Plane deine Fahrt mit Zug, Bus, Straßenbahn oder U-Bahn von SNCB, TEC, STIB und De Lijn. Die Sprache wählst du unter **Einstellungen → Reisen → Sprache**.
 
+**English** · Search for a stop, station or line in Belgium and plan a journey by train, bus, tram or metro. The web and Android betas are public. The iOS beta is private.
+
 Sur ton téléphone ou ton Mac, ouvre [Haltigo Maps](https://haltigo.app/) sans compte. Le site et les données de transport sont publics. L’[APK Android](https://github.com/The0px/haltigo-maps/releases) est disponible sans compte et les mises à jour se téléchargent dans Haltigo Maps. La [version pour iPhone et iPad](ios/README.md) est en bêta privée sur TestFlight.
 
 ## Première ouverture
@@ -28,7 +30,13 @@ Sur un téléphone pliable qui signale la position de sa charnière, ouvre l’�
 
 ### Choisir une langue
 
-Choisis **Français**, **Nederlands** ou **Deutsch** dans **Paramètres → Langue** sur Android et iPhone. Sur le site, ouvre **Paramètres → Trajets → Langue** pour choisir une langue ou suivre celle de l’appareil. Le choix s’applique immédiatement et reste enregistré sur l’appareil. Sur Android 13 ou plus récent, la langue est également modifiable dans les réglages système de l’application. Les noms des arrêts, les destinations et les perturbations sont affichés dans la langue choisie quand l’opérateur fournit cette version. Sinon, le libellé d’origine est conservé.
+Choisis **Français**, **Nederlands**, **Deutsch** ou **English** dans **Paramètres → Langue** sur Android et iPhone. Sur le site, ouvre **Paramètres → Trajets → Langue** pour choisir une langue ou suivre celle de l’appareil. Le choix s’applique immédiatement et reste enregistré sur l’appareil. Sur Android 13 ou plus récent, la langue est également modifiable dans les réglages système de l’application. Les noms des arrêts, les destinations et les perturbations sont affichés dans la langue choisie quand l’opérateur fournit cette version. Sinon, le libellé d’origine est conservé.
+
+### Contact et confidentialité
+
+Les [coordonnées de Haltigo](https://haltigo.app/contact.html), les [mentions légales](https://haltigo.app/legal.html) et la [politique de confidentialité](https://haltigo.app/privacy.html) sont accessibles depuis les paramètres. Les liens de contact ouvrent un brouillon modifiable dans ta messagerie. Aucun trajet ni relevé GPS n’est ajouté. Pour signaler un problème, le nom d’un arrêt public et la ligne suffisent généralement.
+
+Tu peux [offrir un café à Haltigo](https://buymeacoffee.com/scorpion7slayer). Ce soutien est facultatif et toutes les fonctions restent gratuites.
 
 ## Voyager en Belgique
 
@@ -308,7 +316,7 @@ Pour le VPS, définir `GOOGLE_MAPS_WEB_KEY` (Maps JavaScript et Places UI Kit, s
 - Les durées de marche sont estimées à partir des distances sur les voies piétonnes, avec une allure plus lente dans les escaliers. Les travaux, les accès fermés et les chemins privés peuvent être mal renseignés. Le détail de marche précise si le chemin commence ou se termine à plus de 30 m du point choisi. Si un tracé détaillé manque après le calcul des durées, les horaires et le reste du trajet restent visibles.
 - Les voies visibles utilisent les courbes d’OpenStreetMap lorsque le parcours correspond aux stations et au sens publiés par le TEC. Un trajet inconnu utilise la trace GTFS. Les rames sont agrandies selon le zoom et leur articulation est une simulation. Un relevé cohérent proche de la voie est replacé dessus pour le dessin. Une position incohérente ou trop éloignée est affichée telle quelle. Les mesures GPS utilisées pour le suivi des arrêts restent inchangées.
 - Les mesures de la boussole et les échantillons de mouvement sont analysés localement, sans historique enregistré ni transfert au VPS. Le calcul s’arrête quand la page est masquée, à la fermeture du guidage ou quand tu coupes les capteurs.
-- En néerlandais et en allemand, les annonces utilisent la synthèse vocale de l’appareil. Installe la voix correspondante pour l’utiliser hors ligne. En français, les annonces des 48 stations utilisent une seule piste française de 374 Kio. Elle est préparée à l’activation de la voix à bord ou lors d’un essai. Après chargement, la même page peut lire les annonces sans connexion. En cas d’échec ou de nouvelle station, la synthèse vocale de l’appareil privilégie une voix française locale. Selon les voix disponibles, le système peut utiliser une voix en ligne.
+- En néerlandais, en allemand et en anglais, les annonces utilisent la synthèse vocale de l’appareil. Installe la voix correspondante pour l’utiliser hors ligne. En français, les annonces des 48 stations utilisent une seule piste française de 374 Kio. Elle est préparée à l’activation de la voix à bord ou lors d’un essai. Après chargement, la même page peut lire les annonces sans connexion. En cas d’échec ou de nouvelle station, la synthèse vocale de l’appareil privilégie une voix française locale. Selon les voix disponibles, le système peut utiliser une voix en ligne.
 - Les coordonnées GPS du suivi à bord restent dans le navigateur. Les alertes à distance transmettent au serveur l’abonnement Web Push, la course, les indices des arrêts, le mode d’alerte et un identifiant aléatoire. Le téléphone peut confirmer un numéro d’arrêt pour éviter les doublons. Le service de notification du navigateur reçoit les messages chiffrés. Une notification peut révéler le nom de ta station sur l’écran verrouillé selon tes réglages Android.
 - Le serveur conserve la paire de clés VAPID dans `.cache/push.sqlite` sur le volume privé `mytec-data`. Il y conserve les abonnements actifs jusqu’à la fin du suivi ou son expiration, au plus trois heures après activation et au plus trente minutes après l’arrivée prévue lors de l’inscription. Un seul suivi est actif par abonnement. Une notification d’essai expire en une minute. La clé privée reste sur le serveur qui l’a générée. Le Mac et le VPS ont des clés distinctes.
 - [OpenFreeMap](https://openfreemap.org/) reçoit les requêtes des tuiles des zones consultées. Les indications de marche dépendent des chemins cartographiés et peuvent s’arrêter à proximité d’une entrée de station.

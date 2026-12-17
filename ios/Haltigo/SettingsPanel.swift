@@ -9,7 +9,7 @@ private struct PreferencePicker: ViewModifier {
     }
 }
 
-private struct PreferenceGroup<Content: View>: View {
+struct PreferenceGroup<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
     var body: some View {
@@ -77,7 +77,9 @@ struct SettingsPanel: View {
         Label(lang.text("Langue"), systemImage: "globe").font(.headline).accessibilityAddTraits(.isHeader)
         Picker(lang.text("Langue"), selection: Binding(get: { store.language }, set: { store.selectLanguage($0) })) {
             ForEach(Language.allCases) { choice in Text(choice.name).tag(choice) }
-        }.modifier(PreferencePicker(expanded: type.isAccessibilitySize))
+        }.pickerStyle(.menu)
+            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+            .accessibilityLabel(lang.text("Langue"))
         if !store.active {
             Row(icon: "map", title: lang.text("Ville de départ"), detail: store.city.name(lang)) { cities = true }
                 .sheet(isPresented: $cities) {
@@ -106,6 +108,12 @@ struct SettingsPanel: View {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }.panelButton().padding(.bottom, 8)
             }
+            Divider()
+            PreferenceToggle(title: lang.text("Capteurs du téléphone"), icon: "gyroscope",
+                             tint: .teal, enabled: $store.preferences.sensors)
+                .onChange(of: store.preferences.sensors) { _, enabled in
+                    if store.active { store.gps.guide(true, sensors: enabled) }
+                }
             Divider()
             PreferenceToggle(title: lang.text("Guidage vocal"), icon: "waveform",
                              tint: .purple, enabled: $store.preferences.voice)
@@ -140,6 +148,7 @@ struct SettingsPanel: View {
                 NewsButton(compact: false).padding(.horizontal, 14).padding(.vertical, 6)
             }
         }
+        if let info = Handbook.current.information(lang) { ContactPanel(info: info) }
         Text(lang.text("Haltigo Maps · Bêta")).font(.subheadline.bold()).foregroundStyle(.secondary)
         DisclosureGroup(lang.text("Sources")) {
             VStack(alignment: .leading, spacing: 10) {

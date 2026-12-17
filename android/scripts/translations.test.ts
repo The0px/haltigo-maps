@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { guideFor, releaseText, riderGuide } from '../../mobile/riderGuide'
 import { nativeMessages } from './translations'
 
-test('Android guidance and system messages are translated offline in both languages', () => {
+test('Android guidance and system messages are translated offline in all supported languages', () => {
   const sources = new URL('../app/src/main/java/com/nxtaigen/mytec/', import.meta.url)
   const used = new Set<string>()
   for (const file of readdirSync(sources).filter((f) => f.endsWith('.kt'))) {
@@ -13,7 +13,7 @@ test('Android guidance and system messages are translated offline in both langua
   expect(used.size).toBeGreaterThan(90)
   const tokens = (s: string) => s.match(/\{\d+\}/g)?.sort() ?? []
   for (const key of used) {
-    expect(nativeMessages[key], key).toHaveLength(2)
+    expect(nativeMessages[key], key).toHaveLength(3)
     for (const text of nativeMessages[key]) expect(tokens(text)).toEqual(tokens(key))
   }
 })
@@ -26,11 +26,11 @@ test('tutorials and rider release notes use the same offline catalogue', () => {
   ]
   expect(new Set(riderGuide.notes.map((n) => n.id)).size).toBe(riderGuide.notes.length)
   for (const key of keys) {
-    expect(nativeMessages[key], key).toHaveLength(2)
+    expect(nativeMessages[key], key).toHaveLength(3)
     for (const text of nativeMessages[key]) expect(text.trim().length).toBeGreaterThan(1)
   }
   const doc = releaseText(nativeMessages)
-  expect(doc.match(/^### /gm)).toHaveLength(3)
+  expect(doc.match(/^### /gm)).toHaveLength(4)
   for (const platform of ['ios', 'android'] as const) {
     const notes = guideFor(platform).notes
     for (const [i, edition] of riderGuide.notes.entries()) {

@@ -1,20 +1,18 @@
 import type { MercatorCoordinate } from 'maplibre-gl'
 import type { MovingService } from '../../shared/transit'
-import { movingAt, hasRun } from '../../shared/transit'
+import { movingAt } from '../../shared/transit'
 import { clamp } from '../../shared/geo'
-import { beginCorrection, correctedOffset, type Correction } from './vehicleCorrection'
-import { legAt } from '../../shared/trackLeg'
+import type { FleetMotion } from './vehicleCorrection'
 import { VehicleCanvas } from './vehicleCanvas'
 import { groupVehicles, mapScale, type Slot } from './spacing'
 import { fleetFor, fleetZoom, stock, modelCapacity } from '../../shared/fleet'
 import { proportions } from './dimensions'
 import { FleetModels } from './fleetModels'
-import { locateService, solveConsist, type Placement, type UnitPose } from './convoy'
+import { locateService, solveConsist, type UnitPose } from './convoy'
 import { bounds, includeTram } from './surface'
 
 type Item = {
   run: MovingService
-  previous?: Correction
   last?: { offset: number; scale: number; parts: UnitPose }
 }
 export class FleetLayer extends VehicleCanvas {
@@ -29,28 +27,13 @@ export class FleetLayer extends VehicleCanvas {
   constructor(
     coordinate: typeof MercatorCoordinate,
     private fallback: () => void,
+    private motion: FleetMotion,
   ) {
     super(coordinate, true)
     this.scene.add(this.assets.group)
   }
   usable() {
     return !this.failed && !this.paused && this.ready && this.map.getZoom() >= fleetZoom
-  }
-  private pose(item: Item, now: number): Placement | undefined {
-    const pose = locateService(item.run, now)
-    const prev = item.previous
-    if (prev && pose?.path && !this.reduced) {
-      if (now < prev.start + prev.duration) {
-        pose.offset = correctedOffset(prev, pose.offset, now)
-        pose.coord = pose.path.at(pose.offset)
-        pose.heading = legAt(pose.path, pose.offset).heading(pose.offset)
-      } else item.previous = undefined
-    }
-    return pose
-  }
-  position(run: MovingService, now: number) {
-    const item = this.items.find((i) => i.run === run)
-    return (item ? this.pose(item, now) : locateService(run, now))?.coord
   }
   private owners = new Map<string, string>()
   group(runs: MovingService[], focus: boolean, now: number) {
@@ -60,8 +43,7 @@ export class FleetLayer extends VehicleCanvas {
     const center = this.map.project(this.map.getCenter())
     const priority = new Map<MovingService, number>()
     for (const run of runs) {
-      const item = this.items.find((i) => i.run === run)
-      const pose = item ? this.pose(item, now) : locateService(run, now)
+      const pose = this.motion.pose(run, now)
       if (!pose) continue
       const { x, y } = this.map.project(pose.coord)
       const outside = Math.max(-x, -y, x - this.width, y - this.height)
@@ -92,28 +74,9 @@ export class FleetLayer extends VehicleCanvas {
       now - this.shownAt < (reduced ? 4 : 1)
     )
       return
-    const items = runs.slice(0, modelCapacity).map((run): Item => {
-      const old = this.items.find((i) => hasRun(i.run, run))
-      if (old?.run === run) return old
-      if (!reduced && old && old.run.source === run.source) {
-        if (
-          run.time === old.run.time &&
-          run.coord[0] === old.run.coord[0] &&
-          run.coord[1] === old.run.coord[1] &&
-          run.trace?.origin === old.run.trace?.origin
-        )
-          return { run, previous: old.previous }
-        if (run.time > old.run.time && run.time - old.run.time < 46) {
-          const earlier = this.pose(old, now - 0.1)
-          const from = this.pose(old, now)
-          const speed = earlier && from ? (from.offset - earlier.offset) * 10 : 0
-          const previous = beginCorrection(old.run, run, from, locateService(run, now), speed, now)
-          return { run, previous }
-        }
-      }
-      return { run }
-    })
-    this.items = items
+    this.items = runs
+      .slice(0, modelCapacity)
+      .map((run) => this.items.find((i) => i.run === run) ?? { run })
     this.reduced = reduced
     this.focus = focus
     this.shownAt = now
@@ -132,7 +95,7 @@ export class FleetLayer extends VehicleCanvas {
       let speed = 0
       if (zoom >= fleetZoom)
         for (const item of this.items) {
-          const pose = this.pose(item, now)
+          const pose = this.motion.pose(item.run, now)
           if (!pose) continue
           const name = fleetFor(item.run.line),
             v = stock[name]
@@ -156,7 +119,7 @@ export class FleetLayer extends VehicleCanvas {
           )
             continue
           if (!this.reduced) {
-            if (item.previous) speed = Infinity
+            if (this.motion.correcting(item.run, now)) speed = Infinity
             else if (movingAt(item.run, now)) {
               const later = locateService(item.run, now + 0.25)
               if (later) speed = Math.max(speed, (Math.abs(later.offset - pose.offset) * 4) / px)

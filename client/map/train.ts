@@ -1,5 +1,6 @@
 import type { MercatorCoordinate } from 'maplibre-gl'
 import { VehicleCanvas } from './vehicleCanvas'
+import { correctionSeconds } from '../../shared/vehicleMotion'
 import { clamp, move } from '../../shared/geo'
 import { bounds, includeTram } from './surface'
 import { TramModels } from './tramModel'
@@ -79,11 +80,16 @@ export class Trams extends VehicleCanvas {
       }
       const from = poseAt(m, time)
       const delta = to.offset - from.offset
-      const smooth = animate && from.rail && from.rail === to.rail && delta > 0 && delta < 1000
+      const smooth =
+        animate && from.rail && from.rail === to.rail && Math.abs(delta) > 0 && Math.abs(delta) < 1600
       m.from = from
       m.to = to
       m.time = time
-      m.duration = smooth ? (fix && !pause && delta > 40 ? 2000 : interval) : 0
+      m.duration = smooth
+        ? fix && !pause && Math.abs(delta) > 40
+          ? Math.max(interval, correctionSeconds(delta, 25) * 1000)
+          : interval
+        : 0
       m.samples = undefined
     }
     for (const [key, model] of this.models)
@@ -144,7 +150,7 @@ export class Trams extends VehicleCanvas {
         // The entire remaining arc fits in a box around its destination
         // padded by its length. Cull before solving any bogies or folds.
         const end = this.coordinate.fromLngLat(m.to.coord)
-        const travel = time < m.time + m.duration ? m.to.offset - m.from.offset : 0
+        const travel = time < m.time + m.duration ? Math.abs(m.to.offset - m.from.offset) : 0
         const shown = includeTram(
           view,
           this.cameraMatrix,
@@ -176,7 +182,10 @@ export class Trams extends VehicleCanvas {
         ? sampleAt(m.samples, time)
         : articulation(poseAt(m, time), scale, laneScale)
       if (time < m.time + m.duration)
-        speed = Math.max(speed, (1000 * (m.to.offset - m.from.offset)) / (m.duration * metersPerPx))
+        speed = Math.max(
+          speed,
+          (1000 * Math.abs(m.to.offset - m.from.offset)) / (m.duration * metersPerPx),
+        )
       if (pose === m.pose) continue
       m.pose = pose
       redraw = true

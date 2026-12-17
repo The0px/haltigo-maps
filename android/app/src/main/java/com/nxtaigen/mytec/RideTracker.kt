@@ -14,7 +14,7 @@ enum class Source(private val text: () -> String, val estimated: Boolean = false
 data class Tracking(
     val offset: Double, val source: Source, val stop: Int?, val previous: Int, val next: Int,
     val eta: Long, val nextTime: Long, val tunnel: Boolean, val away: Boolean,
-    val anchor: Double, val measuredAt: Long, val offRoute: Boolean
+    val anchor: Double, val measuredAt: Long, val offRoute: Boolean, val pace: RideSpeed? = null
 )
 
 class RideTracker(val ride: Ride, started: Long) {
@@ -26,6 +26,7 @@ class RideTracker(val ride: Ride, started: Long) {
     private var lastSettled = 0L
     private var farSince = 0L
     private var lastMeasurement = 0L
+    private var pace: RideSpeed? = null
     private var trainValidUntil = 0L
     private val stops = ride.stops
 
@@ -104,6 +105,14 @@ class RideTracker(val ride: Ride, started: Long) {
                 gap < 28 && (preferTrain || (fresh?.speed ?: 0.0) < 3.2 || gap < 12) -> nearest
                 else -> null
             }
+            pace = if (preferTrain || stopped != null || fresh == null || motion.stepping(at) ||
+                fresh.accuracy > 28 || fresh.measuredAtMs == null || fresh.speed == null ||
+                fresh.speed !in 0.9..maxAdvance.toDouble()) null else {
+                val path = ride.pattern.path
+                val direction = path.at(distance - 6).bearing(path.at(distance + 6))
+                if (fresh.course != null && abs(turnDelta(direction, fresh.course)) > 65) null
+                else RideSpeed(fresh.measuredAtMs, fresh.speed)
+            }
             lastStop = stopped
             if (preferTrain) trainValidUntil = usableTrain!!.validUntil
             anchor = if (stopped != null) stops[stopped].offset else distance.coerceIn(ride.first.offset, ride.last.offset)
@@ -153,6 +162,6 @@ class RideTracker(val ride: Ride, started: Long) {
         val next = served.firstOrNull { it > previous } ?: served.last()
         val eta = timing.arrive(ride.to) + drift
         return Tracking(position, quality, current, previous, next, eta, schedule(timing, next) + drift,
-            ride.pattern.tunnels.any { position in it }, away, anchor, anchorTime, far)
+            ride.pattern.tunnels.any { position in it }, away, anchor, anchorTime, far, pace.takeIf { quality == Source.PHONE && !far && !motion.stepping(at) })
     }
 }

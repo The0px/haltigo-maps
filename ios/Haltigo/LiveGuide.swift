@@ -85,7 +85,7 @@ final class LiveGuide: NSObject, UNUserNotificationCenterDelegate, AVSpeechSynth
         try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         try? session.setActive(true)
         let utterance = AVSpeechUtterance(string: text)
-        let preferred = language == .de ? "de-DE" : language.rawValue + "-BE"
+        let preferred = language == .en ? "en-GB" : (language == .de ? "de-DE" : language.rawValue + "-BE")
         utterance.voice = AVSpeechSynthesisVoice(language: preferred) ?? AVSpeechSynthesisVoice(language: language.rawValue)
         synthesizer.speak(utterance)
     }

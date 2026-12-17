@@ -1,3 +1,5 @@
+import { createHmac, randomBytes } from 'node:crypto'
+
 type Environment = Record<string, string | undefined>
 
 export function accessPolicy(env: Environment, dev = false) {
@@ -80,6 +82,8 @@ const limits = new Map([
 export class RequestBudget {
   private buckets = new Map<string, number>()
   private minute = -1
+  private salt = randomBytes(32)
+  private expiry?: ReturnType<typeof setTimeout>
 
   allows(path: string, address: string, now = Date.now()) {
     const limit = limits.get(path)
@@ -88,8 +92,19 @@ export class RequestBudget {
     if (minute !== this.minute) {
       this.minute = minute
       this.buckets.clear()
+      this.salt = randomBytes(32)
+      clearTimeout(this.expiry)
+      this.expiry = setTimeout(
+        () => {
+          this.buckets.clear()
+        },
+        60000 - (now % 60000),
+      )
+      this.expiry.unref()
     }
-    const key = path + ':' + address
+    // The limit counts requests within one minute only. Never retain the
+    // remote address or provide a stable identifier across windows.
+    const key = path + ':' + createHmac('sha256', this.salt).update(address).digest('hex')
     const used = this.buckets.get(key) ?? 0
     if (used >= limit || (!used && this.buckets.size >= 4096)) return false
     this.buckets.set(key, used + 1)

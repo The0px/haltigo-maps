@@ -34,7 +34,7 @@ extension Dashboard {
             self.markedStop = self.tripStart - 1
             self.guidanceSince = unixTime()
             self.notice = nil
-            self.gps.guide(true)
+            self.gps.guide(true, sensors: self.preferences.sensors)
             self.show(.ride, .small)
             if self.shareNextRide {
                 self.shareNextRide = false
@@ -53,7 +53,7 @@ extension Dashboard {
             self.guidanceSince = unixTime()
             self.compass = true
             self.notice = nil
-            self.gps.guide(true)
+            self.gps.guide(true, sensors: self.preferences.sensors)
             self.level = .small
             self.move(.point(self.position ?? walk.course.point(0), 19), following: .pedestrian)
             self.navigate()

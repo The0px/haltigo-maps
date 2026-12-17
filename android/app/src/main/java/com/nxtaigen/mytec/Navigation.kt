@@ -119,6 +119,12 @@ class Navigation(plan: Plan, val started: Long) {
         return true
     }
 
+    // Confirming that we are on board is not a manual station correction.
+    // The first valid position can already be between two stops.
+    internal fun beginOnBoard(at: Long) {
+        if (tracker == null && (stage == Stage.WAIT || stage == Stage.WALK)) board(at, false)
+    }
+
     fun correct(index: Int, at: Long) {
         val r = ride ?: return
         if (index !in r.from..r.to) return

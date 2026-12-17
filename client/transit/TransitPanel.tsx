@@ -1,3 +1,4 @@
+import { NoticeLinks } from '../components/RiderLinks'
 import type { RailNetwork } from '../map/railNetwork'
 import { routeSegments } from '../../shared/routeShape'
 import type { Timetable } from '../../shared/metro'
@@ -146,6 +147,7 @@ type Props = {
 function Sources({ list }: { list: DataSource[] }) {
   return (
     <div className="be-sources">
+      <NoticeLinks />
       <p>
         {tr('Le point vert indique un signal récent. Entre deux relevés, le déplacement est estimé.')}
       </p>
@@ -157,7 +159,7 @@ function Sources({ list }: { list: DataSource[] }) {
       <h3>{tr('Vie privée')}</h3>
       <p>
         {tr(
-          'Lors d’une recherche, Haltigo Maps utilise les arrêts ou les points choisis pour calculer ton trajet. Ta position précise reste sur ton téléphone quand tu explores la carte.',
+          'Le calcul du trajet utilise les arrêts ou les points choisis. Le serveur reçoit les zones affichées et, si tu utilises « Ma position », les coordonnées nécessaires à ta demande.',
         )}
       </p>
       <h3>{tr('Réseaux')}</h3>

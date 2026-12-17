@@ -18,7 +18,7 @@ import { panels } from '../client/map/panels'
 import { gangwayGeometry, curveGangway } from '../client/map/gangway'
 import { maximumBend, proportions, seam } from '../client/map/dimensions'
 import { groupVehicles, type Slot } from '../client/map/spacing'
-import { beginCorrection, correctedOffset } from '../client/map/vehicleCorrection'
+import { beginCorrection, correctedOffset, FleetMotion } from '../client/map/vehicleCorrection'
 import { FleetModels } from '../client/map/fleetModels'
 
 const families = Object.keys(stock) as Fleet[]
@@ -29,6 +29,91 @@ const path = track([start, corner, end])
 const pose = { path, coord: corner, heading: 45, offset: path.lengths[1] }
 
 describe('Véhicules belges', () => {
+  test('une correction suit les virages, même au-delà de 310 m ou en revenant au quai', () => {
+    const road = track([start, corner, move(corner, 90, 800)])
+    function observation(time: number, offset: number, speed = 0): MovingService {
+      const coord = road.at(offset)
+      return {
+        ref: 'a1',
+        day: '2026-12-15',
+        line: {
+          id: 'tec:A1',
+          operator: 'tec',
+          mode: 'bus',
+          name: 'A1',
+          title: 'Airport',
+          color: '#ffca00',
+        },
+        destination: 'Airport',
+        index: 0,
+        coord,
+        time,
+        source: 'gps',
+        when: 1080,
+        next: 'Airport',
+        trace: {
+          origin: 0,
+          points: [start, corner, road.at(road.total)].flatMap((p) =>
+            p.map((c, i) => Math.round((c - coord[i]) * 1e6)),
+          ),
+          motion: [0, offset],
+          coast: speed ? { speed, limit: 300 } : undefined,
+        },
+      }
+    }
+    const motion = new FleetMotion()
+    const first = observation(1000, 30)
+    const second = observation(1020, 525)
+    motion.update([first], 1000, true)
+    motion.update([second], 1020, true)
+    expect(motion.pose(second, 1020)?.offset).toBeCloseTo(30)
+    const until = motion.until
+    let prior = 30
+    for (let i = 1; i <= 840; i++) {
+      const at = 1020 + i / 60
+      const pose = motion.pose(second, at)!
+      expect(pose.offset).toBeGreaterThanOrEqual(prior - 1e-8)
+      expect(pose.offset - prior).toBeLessThan(1)
+      expect(distance(motion.position(second, at)!, road.at(pose.offset))).toBeLessThan(0.3)
+      prior = pose.offset
+      if (i === 180) motion.update([second], at, true)
+    }
+    expect(motion.until).toBe(until)
+    expect(prior).toBe(525)
+    const third = observation(1034, 330)
+    motion.update([third], 1034, true)
+    expect(motion.pose(third, 1034)?.offset).toBeCloseTo(525)
+    const interrupted = motion.pose(third, 1038)!.offset
+    expect(interrupted).toBeGreaterThan(330)
+    expect(interrupted).toBeLessThan(525)
+    const fourth = observation(1038, 390)
+    motion.update([fourth], 1038, true)
+    expect(motion.pose(fourth, 1038)?.offset).toBeCloseTo(interrupted)
+    expect(motion.pose(fourth, 1052)?.offset).toBe(390)
+    expect(motion.position(fourth, 1074)).toBeUndefined()
+    motion.update([observation(1054, 500)], 1054, false)
+    expect(motion.until).toBe(0)
+    // The correction does not change a measurement or its arrival clock.
+    expect(second.time).toBe(1020)
+    expect(second.trace!.motion).toEqual([0, 525])
+    const moving = observation(1080, 60, 10)
+    const faster = observation(1084, 90, 10)
+    motion.update([], 1079, true)
+    motion.update([moving], 1080, true)
+    motion.update([faster], 1084, true)
+    let last = 100
+    for (let i = 1; i <= 150; i++) {
+      const value = motion.pose(faster, 1084 + i / 60)!.offset
+      expect(value).toBeGreaterThanOrEqual(last - 1e-6)
+      last = value
+    }
+    expect(last).toBeCloseTo(115)
+  })
+  test('la correction résorbe uniquement l’écart quand les deux mesures avancent à la même vitesse', () => {
+    const correction = { from: 15, target: 18, duration: 2, start: 120, speed: 14, catchUp: false }
+    expect(correctedOffset(correction, 32, 121)).toBeCloseTo(30.5)
+    expect(correctedOffset(correction, 46, 122)).toBeCloseTo(46)
+  })
   test('une nouvelle mesure garde la continuité sur la bonne branche du parcours', () => {
     const trip: MovingService = {
       ref: 'city',
@@ -193,6 +278,32 @@ const run: TripResult = {
   schematic: false,
 }
 describe('Progression sur une voie', () => {
+  test('un relevé en retrait de 578 m conserve le tracé affiché le temps du raccord', () => {
+    const path = [start, move(start, 0, 1000), move(start, 0, 2050)]
+    const service = {
+      ...run,
+      line: { ...run.line, mode: 'bus' as const },
+      path,
+      calls: run.calls.map((call, i) => ({ ...call, stop: { ...call.stop, coord: path[i] } })),
+    }
+    const observation = (time: number, metres: number) =>
+      movingService(
+        {
+          ...service,
+          vehicle: { day: run.day, coord: move(start, 0, metres), source: 'gps', time, speed: 0 },
+        },
+        time,
+      )!
+    const old = observation(104, 708)
+    const next = observation(120, 130)
+    const motion = new FleetMotion()
+    motion.update([old], 104, true)
+    motion.update([next], 120, true)
+    expect(distance(motion.position(next, 120)!, old.coord)).toBeLessThan(0.3)
+    expect(distance(motion.position(next, 127)!, next.coord)).toBeGreaterThan(1)
+    expect(distance(motion.position(next, 134)!, next.coord)).toBeLessThan(0.3)
+    expect(next.time).toBe(120)
+  })
   test('un bus en mouvement avance jusqu’au prochain quai, sans modifier la mesure pour le suivi', () => {
     const coord = move(start, 0, 85)
     const trip: TripResult = {

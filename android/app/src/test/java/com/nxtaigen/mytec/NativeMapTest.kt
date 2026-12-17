@@ -472,6 +472,19 @@ class NativeMapTest {
     }
 
     @Test
+    fun missedRouteFramesDoNotStartASecondCameraAnimation() {
+        val pan = FollowMotion()
+        pan.sample(a, a, 0, true, true)
+        val corner = a.mix(b, 0.06)
+        assertTrue(a.distance(corner) > 9)
+        assertEquals(corner, pan.sample(c, corner, 300, true, true))
+        assertFalse(pan.moving)
+        // A genuine discontinuity must still ease in, even on a tracked run.
+        assertEquals(corner, pan.sample(a, c, 316, true, true))
+        assertTrue(pan.moving)
+    }
+
+    @Test
     fun busDoesNotLurchOnReturnOfSignalOrLaggingCameraReadback() {
         val pan = FollowMotion()
         assertEquals(a, pan.sample(a, a, 0, true))
@@ -544,6 +557,51 @@ class NativeMapTest {
         assertEquals(middle, animator.pose(q, 2010.5)!!.point)
         assertEquals(q.pose(2013.0), animator.pose(q, 2013.0))
         assertNull(animator.pose(q, 2046.0))
+    }
+
+    @Test
+    fun largerCorrectionsJoinTheVisibleVehicleInBothDirections() {
+        fun bus(micro: Int, time: Long): MapVehicle {
+            val p = Point(a.lon + micro * 1e-6, a.lat)
+            return MapVehicle(
+                service()
+                    .put("line", Line("tec:A1", "tec", "bus", "A1", "Airport", "#ffcb00").json())
+                    .put("coord", p.json())
+                    .put("source", "gps")
+                    .put("time", time)
+                    .put(
+                        "trace",
+                        JSONObject()
+                            .put("points", JSONArray().put(-micro).put(0).put(16000 - micro).put(0))
+                            .put("origin", 0)
+                            .put("motion", JSONArray().put(0).put(a.distance(p))),
+                    ),
+            )
+        }
+        val animation = VehiclePresentation()
+        val p = bus(500, 1000)
+        val q = bus(7500, 1020)
+        val r = bus(4400, 1034)
+        animation.update(listOf(p), 1000.0, true)
+        animation.update(listOf(q), 1020.0, true)
+        var here = animation.pose(q, 1020.0)!!.point
+        assertTrue(here.distance(p.point) < 0.1)
+        for (i in 1..840) {
+            val point = animation.pose(q, 1020 + i / 60.0)!!.point
+            assertTrue(point.distance(here) < 1.1)
+            here = point
+        }
+        assertTrue(here.distance(q.point) < 0.1)
+        animation.update(listOf(r), 1034.0, true)
+        assertTrue(animation.pose(r, 1034.0)!!.point.distance(q.point) < 0.1)
+        val during = animation.pose(r, 1038.0)!!.point
+        assertTrue(during.lon > r.point.lon && during.lon < q.point.lon)
+        val other = bus(5000, 1038)
+        animation.update(listOf(other), 1038.0, true)
+        assertTrue(animation.pose(other, 1038.0)!!.point.distance(during) < 0.1)
+        animation.update(listOf(r), 1038.1, false)
+        assertEquals(r.pose(1038.1), animation.pose(r, 1038.1))
+        assertEquals(30.5, RouteCorrection(15.0, 18.0, 120.0, 2.0, 14.0).offset(32.0, 121.0), 0.001)
     }
 
     @Test

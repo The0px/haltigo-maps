@@ -295,7 +295,7 @@ export function createDecoder(network: Network) {
           end: numberValue(p.end),
         })),
       }
-      for (const code of ['nl', 'de'] as const) {
+      for (const code of ['nl', 'de', 'en'] as const) {
         const title = translated(a.headerText, code)
         const detail = translated(a.descriptionText, code)
         if (title || detail) (item.translations ??= {})[code] = { title, detail }

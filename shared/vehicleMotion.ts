@@ -1,7 +1,12 @@
-import { distance } from './geo'
+import { clamp, distance } from './geo'
 import type { Coord } from './types'
 
 export const gpsLifetime = 36
+
+export function correctionSeconds(metres: number, rate: number) {
+  const ordinary = 0.35 + Math.abs(metres) / rate
+  return clamp(ordinary - Math.max(0, ordinary - 5.2) * 0.55, 0.6, 14)
+}
 
 export function validObservation(
   source: 'gps' | 'network',

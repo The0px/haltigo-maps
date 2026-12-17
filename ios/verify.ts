@@ -74,7 +74,7 @@ check(
   statSync(join(bundle, 'GoogleMaps_GoogleMapsTarget.bundle')).isDirectory(),
   'Missing Google Maps resources',
 )
-for (const lang of ['fr', 'nl', 'de']) {
+for (const lang of ['fr', 'nl', 'de', 'en']) {
   const usage = propertyList(join(bundle, lang + '.lproj/InfoPlist.strings'))
   check(
     Boolean(
@@ -137,4 +137,6 @@ if (unsigned || bundle.includes('Release-')) {
     'Test controls in production',
   )
 }
-console.log('Verified Haltigo for iOS, map configuration, Live Activity and resources in fr, nl and de.')
+console.log(
+  'Verified Haltigo for iOS, map configuration, Live Activity and resources in fr, nl, de and en.',
+)

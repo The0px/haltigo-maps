@@ -122,6 +122,7 @@ class NavigationService : Service() {
         }
     }
     val fix get() = if (::sensors.isInitialized) sensors.fix else null
+    internal fun stepping(at: Long) = ::sensors.isInitialized && sensors.movement.stepping(at)
 
     private val timer = object : Runnable {
         override fun run() {
@@ -145,7 +146,7 @@ class NavigationService : Service() {
             navigation = Navigation(plan, now())
             serviceLive = plan.snapshot
             nextRequest = SystemClock.elapsedRealtime() + 5000L
-            if (TripSession.boarding) plan.rides.firstOrNull()?.let { navigation.correct(it.from, now()) }
+            if (TripSession.boarding) navigation.beginOnBoard(now())
             TripSession.boarding = false
             notifications = TripNotifications(this, session)
             val first = navigation.tick(now(), live = currentLive)

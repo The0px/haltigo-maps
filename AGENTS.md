@@ -1,6 +1,6 @@
 # Working on Haltigo Maps
 
-Haltigo Maps serves Belgian public transport on the public web, Android and iOS. The national map covers SNCB/NMBS, TEC, STIB/MIVB and De Lijn. The Charleroi light rail view retains the detailed walking, metro and station views. Keep rider-facing text, voice guidance and notifications available in Belgian French, Dutch and German. Use `shared/messages.ts` for the shared labels and `android/scripts/translations.ts` for additional native labels. Use an operator's official translation when provided. Keep counters, diagnostics and implementation details out of passenger screens. Write Git commit messages and pull requests in English without assistant attribution.
+Haltigo Maps serves Belgian public transport on the public web, Android and iOS. The national map covers SNCB/NMBS, TEC, STIB/MIVB and De Lijn. The Charleroi light rail view retains the detailed walking, metro and station views. Keep rider-facing text, voice guidance and notifications available in Belgian French, Dutch, German and English. Use `shared/messages.ts` for the shared labels and `android/scripts/translations.ts` for additional native labels. Use an operator's official translation when provided. Keep counters, diagnostics and implementation details out of passenger screens. Write Git commit messages and pull requests in English without assistant attribution.
 
 ## Run and verify
 
@@ -56,9 +56,9 @@ Keep shared calculations in `shared/` and reusable UI in `client/components/`. K
 
 Test the national network using public stops. On a new local install `HALTIGO_REFRESH=1 bun start` downloads all four feeds and spends provider quota. Reuse existing indexes in `.cache/gtfs/` when available. `bun test tests/transit.test.ts tests/encoding.test.ts` uses temporary fixtures without the network.
 
-- Try a train from Charleroi-Central to Bruxelles-Midi, a bus to Charleroi Airport, a tram at Gent Sint-Pietersstation and a metro at Arts-Loi. Check French, Dutch and German, including alerts with missing translations.
+- Try a train from Charleroi-Central to Bruxelles-Midi, a bus to Charleroi Airport, a tram at Gent Sint-Pietersstation and a metro at Arts-Loi. Check French, Dutch, German and English, including alerts with missing translations.
 - For a weekday arrival, try Waterloo in Charleroi to Arts-Loi via train. Check every transfer and the final walk. Star a departure stop, disconnect and verify that only published times are offered. Check a cancelled service and an outdated estimate.
-- On first launch, try French, Dutch and German, choose a region, skip permissions, and verify that the map reopens in the selected city. Keep the introduction out of a resumed Android ride.
+- On first launch, try French, Dutch, German and English, choose a region, skip permissions, and verify that the map reopens in the selected city. Keep the introduction out of a resumed Android ride.
 - In **Transports**, select **TEC → Métro → M2**. Verify that both endpoints and the arrival deadline survive the switch. Return with **Tout afficher** on the home screen.
 - Keep the map and all on-board tracking on the same dwell and stop sequence in `shared/passage.ts`. Preserve the original operator timestamps. Check Sambre at the same scheduled minute as Gare Centrale, an underground STIB stop, De Lijn tram 8 in Antwerp and a Brussels train. Only matched portions of a route can trigger tunnel mode. Check a reversal and a cross-border trip with `bun test tests/railApproach.test.ts tests/serviceCab.test.ts tests/passage.test.ts`. Local and national favorites must agree.
 - Run `bun test tests/fleet.test.ts` when changing the models. Check a curve, a stop and both termini. `shared/railSurvey.ts` supplies both Charleroi views. `client/map/fleetLayer.ts` uses one cropped renderer for the national map. Keep fleet geometry lazy. Preview time must stay distinct from live tracking and never start notifications.

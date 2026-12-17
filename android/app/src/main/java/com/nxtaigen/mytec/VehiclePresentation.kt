@@ -153,31 +153,51 @@ internal class LocationPresentation {
     }
 }
 
+internal fun correctionSeconds(metres: Double, rate: Double): Double {
+    val ordinary = 0.35 + abs(metres) / rate
+    return (ordinary - max(0.0, ordinary - 5.2) * 0.55).coerceIn(0.6, 14.0)
+}
+
+// Match vehicleCorrection.ts. Ease the error, not the distance the vehicle
+// travels during catch-up. Equal incoming and outgoing speeds stay linear.
+internal data class RouteCorrection(
+    val from: Double,
+    val target: Double,
+    val start: Double,
+    val duration: Double,
+    val speed: Double,
+    val catchUp: Boolean = false,
+) {
+    fun offset(current: Double, now: Double): Double {
+        val t = ((now - start) / duration).coerceIn(0.0, 1.0)
+        if (t >= 1) return current
+        val blend = t * t * (3 - 2 * t)
+        val travel = (current - target) * t * (2 - t)
+        val inertia = speed * duration * t * (1 - t) * (1 - t)
+        val shown = from + (target - from) * blend + travel + inertia
+        return if (catchUp) max(from, shown)
+        else shown.coerceIn(min(from, current), max(from, current))
+    }
+}
+
 // One short correction per new observation, always along its actual path.
 // Camera frames, fetch retries and unchanged reports never restart the clock.
 internal class VehiclePresentation {
-    private data class Correction(
-        val from: Double,
-        val start: Double,
-        val duration: Double,
-        val speed: Double,
-    )
-
-    private var corrections = mutableMapOf<RunKey, Correction>()
+    private var corrections = mutableMapOf<RunKey, RouteCorrection>()
     var correctingUntil = 0.0
         private set
 
     private var known = emptyMap<RunKey, MapVehicle>()
 
     fun update(fleet: List<MapVehicle>, now: Double, animate: Boolean) {
-        val next = mutableMapOf<RunKey, Correction>()
+        val next = mutableMapOf<RunKey, RouteCorrection>()
         if (animate)
             for (vehicle in fleet) {
                 val old = known[vehicle.key] ?: continue
                 if (
                     old.source != vehicle.source ||
                         old.time > vehicle.time ||
-                        vehicle.time - old.time >= 46
+                        vehicle.time - old.time >= (if (vehicle.source == "network") 90 else 46)
                 )
                     continue
                 if (
@@ -202,8 +222,7 @@ internal class VehiclePresentation {
                 val delta = target.offset - start
                 if (
                     start !in 0.0..path.total ||
-                        delta !in -45.0..310.0 ||
-                        abs(delta) < 0.6 ||
+                        abs(delta) < 0.2 ||
                         path.at(start).distance(from.point) > 3 ||
                         target.point.distance(path.at(target.offset)) > 2
                 )
@@ -214,13 +233,28 @@ internal class VehiclePresentation {
                         "bus" -> 19.0
                         else -> 25.0
                     }
-                val duration = (0.35 + abs(delta) / rate).coerceIn(0.6, 5.2)
+                val duration = correctionSeconds(delta, rate)
+                val forward =
+                    if (delta < 0) vehicle.advance(now + 1) - vehicle.advance(now) else 0.0
+                val wait =
+                    if (forward > 0) max(duration, -1.7 * delta / forward).coerceAtMost(14.0)
+                    else duration
+                val catchUp =
+                    forward > 0 && vehicle.advance(now + wait) - vehicle.advance(now) >= -delta
                 val speed =
                     ((from.offset - (earlier?.offset ?: from.offset)) * 10).coerceIn(
                         0.0,
-                        max(0.0, delta / duration) * 2,
+                        rate * 1.5,
                     )
-                next[vehicle.key] = Correction(start, now, duration, speed)
+                next[vehicle.key] =
+                    RouteCorrection(
+                        start,
+                        target.offset,
+                        now,
+                        if (catchUp) wait else duration,
+                        speed,
+                        catchUp,
+                    )
             }
         corrections = next
         correctingUntil = next.values.maxOfOrNull { it.start + it.duration } ?: 0.0
@@ -231,15 +265,11 @@ internal class VehiclePresentation {
         val target = item.pose(now) ?: return null
         val shift = corrections[item.key] ?: return target
         val path = target.path ?: return target
-        val t = ((now - shift.start) / shift.duration).coerceIn(0.0, 1.0)
-        if (t >= 1) {
+        if (now >= shift.start + shift.duration) {
             corrections.remove(item.key)
             return target
         }
-        val s =
-            shift.from +
-                (target.offset - shift.from) * t * t * (3 - 2 * t) +
-                shift.speed * shift.duration * t * (1 - t) * (1 - t)
+        val s = shift.offset(target.offset, now)
         return target.copy(point = path.at(s), offset = s)
     }
 }
@@ -248,61 +278,92 @@ internal class VehiclePresentation {
 // transfer. This is purely visual. The tracker and its alerts own the clock.
 internal class RidePresentation {
     private var ride: Ride? = null
-    private var start = 0L
-    private var duration = 0L
-    private var from = 0.0
-    private var target = 0.0
+    private var pace = RidePace()
 
     fun reset() {
+        if (ride != null) pace = RidePace()
         ride = null
-        duration = 0L
     }
 
-    private fun offset(ms: Long): Double {
-        if (duration == 0L) return target
-        val t = ((ms - start).toDouble() / duration).coerceIn(0.0, 1.0)
-        return from + (target - from) * t
-    }
+    fun moving(ms: Long) = pace.moving(ms / 1000.0)
 
-    fun moving(ms: Long) = ms < start + duration && duration > 0
-
-    fun pose(frame: Frame?, ms: Long, animate: Boolean, now: Double? = null): MapPose? {
+    fun pose(
+        frame: Frame?,
+        ms: Long,
+        animate: Boolean,
+        now: Double? = null,
+        vehicle: MapVehicle? = null,
+        acceleration: RideAcceleration? = null,
+    ): MapPose? {
         val active = frame?.ride
         val base = targetOffset(frame)
-        if (active == null || base == null) {
+        val snap = frame?.tracking
+        if (active == null || base == null || snap == null) {
             reset()
             return null
         }
+        val path = active.pattern.path
+        if (!animate || frame.source == Source.USER) {
+            reset()
+            return MapPose(path.at(base), path, base)
+        }
+        if (ride !== active) {
+            reset()
+            ride = active
+        }
+        val train = active.trip.operator == "sncb"
+        val phone = snap.pace?.takeIf { frame.source == Source.PHONE && snap.stop == null }
         val sample =
-            if (animate && now != null && frame.source == Source.CLOCK)
+            if (now != null && frame.source == Source.CLOCK)
                 frame.displayEstimate?.sample(active, now)
             else null
-        val next = sample ?: base
-        if (ride !== active || !animate) {
-            ride = active
-            target = next
-            start = ms
-            duration = 0L
-        } else if (target != next) {
-            from = offset(ms)
-            val delta = abs(next - from)
-            duration =
-                when {
-                    frame.source == Source.USER ||
-                        delta < 0.2 ||
-                        (sample != null && delta < 1.5) ||
-                        delta > 350 ||
-                        ms - start > 10000 -> 0L
-                    frame.tracking?.stop != null -> 320L
-                    frame.source == Source.CLOCK && frame.displayEstimate == null ->
-                        (ms - start).coerceIn(200L, 2500L)
-                    else -> (ms - start).coerceIn(200L, 950L)
-                }
-            start = ms
-            target = next
-        }
-        val path = active.pattern.path
-        val shown = offset(ms)
+        val advance =
+            if (now != null && vehicle != null && followsReport(frame, vehicle, now))
+                vehicle.advance(now)
+            else null
+        val reference =
+            when {
+                phone != null -> phone.at / 1000.0
+                sample != null -> frame.displayEstimate!!.curve.issued.toDouble()
+                frame.source == Source.PEERS -> frame.assistedAt?.toDouble() ?: 0.0
+                else -> snap.measuredAt.toDouble()
+            }
+        val nextStop = active.stops.getOrNull(snap.next)?.offset ?: active.last.offset
+        val projected = phone?.travel(ms) ?: advance
+        val value =
+            when {
+                sample != null -> sample
+                projected != null -> base + min(projected, max(0.0, nextStop - base))
+                else -> base
+            }.coerceIn(active.first.offset, active.last.offset)
+        val clock = ms / 1000.0
+        val rolling = sample != null || projected != null
+        val stopped =
+            if (sample != null) frame.current != null && abs(sample - base) < 0.2
+            else
+                snap.stop != null ||
+                    value >= active.last.offset ||
+                    projected != null && value >= nextStop
+        val a =
+            if (rolling && !stopped && acceleration != null && !snap.offRoute)
+                acceleration.along(clock, path.at(value - 6).bearing(path.at(value + 6)))
+            else null
+        val ceiling =
+            if (rolling && value <= nextStop) min(active.last.offset, nextStop)
+            else active.last.offset
+        val shown =
+            pace.position(
+                value,
+                clock,
+                frame.source,
+                reference,
+                rolling,
+                stopped,
+                a,
+                active.first.offset,
+                ceiling,
+                if (train) 52.0 else 25.0,
+            )
         return MapPose(path.at(shown), path, shown)
     }
 
@@ -393,6 +454,7 @@ internal class FollowMotion {
 
     private var point: Point? = null
     private var lastTarget: Point? = null
+    private var lastFrame = 0L
     private var from: Point? = null
     private var started = 0L
     private var duration = 0.0
@@ -403,9 +465,23 @@ internal class FollowMotion {
         from = null
     }
 
-    fun sample(current: Point, target: Point, ms: Long, animate: Boolean): Point {
+    fun sample(
+        current: Point,
+        target: Point,
+        ms: Long,
+        animate: Boolean,
+        onRoute: Boolean = false,
+    ): Point {
         val start = point ?: current
-        val threshold = if (lastTarget == null) 0.3 else 9.0
+        // At a bend, a second straight-line pan cuts across the track. Allow
+        // the route animator its elapsed travel even when a frame is missed.
+        val threshold =
+            when {
+                lastTarget == null -> 0.3
+                onRoute -> max(9.0, (ms - lastFrame).coerceIn(0L, 1000L) * 0.095)
+                else -> 9.0
+            }
+        lastFrame = ms
         val jump = (lastTarget ?: current).distance(target)
         lastTarget = target
         if (!animate) from = null

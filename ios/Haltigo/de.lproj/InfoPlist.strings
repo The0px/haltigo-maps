@@ -1,4 +1,4 @@
 "NSLocationWhenInUseUsageDescription" = "Dein Standort zeigt Haltestellen in der Nähe und hilft dir während der gewählten Fahrt.";
-"NSMotionUsageDescription" = "Deine Schritte helfen, Fußwege während der Fahrt zu erkennen.";
+"NSMotionUsageDescription" = "Deine Schritte und die Bewegungen deines Telefons helfen, Fußwege zu erkennen und dein Fahrzeug auf der Karte zu verfolgen.";
 "Navigation" = "Mit deinem genauen Standort findet Haltigo deine Haltestelle und zeigt dir den Fußweg.";
 "NSBluetoothAlwaysUsageDescription" = "Wenn du die gegenseitige Hilfe aktivierst, können Handys in der Nähe während der Fahrt den Fortschritt zwischen Haltestellen teilen, auch ohne Internet.";

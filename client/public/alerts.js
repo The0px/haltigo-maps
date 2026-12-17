@@ -88,7 +88,7 @@ function language(preferred) {
   return (
     choices
       .map((tag) => tag?.split?.(/[-_]/)[0]?.toLowerCase())
-      .find((id) => ['fr', 'nl', 'de'].includes(id)) ?? 'fr'
+      .find((id) => ['fr', 'nl', 'de', 'en'].includes(id)) ?? 'fr'
   )
 }
 function disconnected() {

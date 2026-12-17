@@ -10,6 +10,7 @@ import { acceptsGzip, BundleCache, compressedJson, riderLive } from './encoding'
 import { PushService } from './push'
 import { AndroidRelease } from './androidRelease'
 import { createGoogleMaps } from './googleMaps'
+import { documents, documentHeaders } from './riderDocuments'
 import { googleMapPolicy } from '../shared/googlePolicy'
 import { Timetable } from '../shared/metro'
 import { nextTrams } from '../shared/plans'
@@ -282,6 +283,7 @@ export async function serve(port: number, dev = false) {
           'Content-Security-Policy':
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://tiles.openfreemap.org; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors " +
             (path === '/plans.html' ? "'self'" : "'none'"),
+          ...(documents.has(path) ? documentHeaders : {}),
           ...(path === '/google.html'
             ? {
                 'Content-Security-Policy': googleMapPolicy,

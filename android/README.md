@@ -28,7 +28,7 @@ The first visit includes a short interactive tour. Reopen it from Settings. Add 
 
 ## Languages
 
-In **Settings → Language**, choose French, Dutch or German. Android 13 and later also expose the setting in system preferences. `shared/messages.ts` and `android/scripts/translations.ts` are compiled into the offline catalogue. The foreground service uses the selected language. Station names stay as published. Speech synthesis depends on an installed voice in the selected language. After an upgrade, verify the default line, an existing favorite, in-app language switching and an offline relaunch.
+In **Settings → Language**, choose French, Dutch, German or English. Android 13 and later also expose the setting in system preferences. `shared/messages.ts` and `android/scripts/translations.ts` are compiled into the offline catalogue. The foreground service uses the selected language. Station names stay as published. Speech synthesis depends on an installed voice in the selected language. After an upgrade, verify the default line, an existing favorite, in-app language switching and an offline relaunch.
 
 ## Development
 

@@ -90,7 +90,7 @@ private fun DoubleArray.offsetAt(age: Double): Double {
 
 // A display-only time profile, separate from observations and the boarding
 // and notification clocks. A manual correction takes priority over this curve.
-class RideClock private constructor(private val issued: Long, private val samples: DoubleArray) {
+class RideClock private constructor(internal val issued: Long, private val samples: DoubleArray) {
     internal fun offset(ride: Ride, at: Double): Double? {
         val age = at - issued
         if (age !in 0.0..150.0 || age > samples[samples.size - 2]) return null
@@ -223,6 +223,14 @@ internal class MapVehicle(data: JSONObject) {
         }
     }
 
+    // Metres since the accepted observation, independent of the clipped
+    // path's origin. The owner checks freshness before using a projection.
+    fun advance(now: Double): Double {
+        val knots = motion ?: return 0.0
+        val age = max(0.0, now - time)
+        return coast?.travel(age) ?: (knots.offsetAt(age) - knots[1])
+    }
+
     fun pose(now: Double): MapPose? {
         if (!fresh(now)) return null
         val path = course ?: return MapPose(point, null, 0.0, measuredHeading = bearing)
@@ -235,7 +243,7 @@ internal class MapVehicle(data: JSONObject) {
             val s = path.metresAt(i) + (path.metresAt(i + 1) - path.metresAt(i)) * t
             return MapPose(path.at(s), path, s)
         }
-        val s = if (coast != null) a[1] + coast.travel(age) else a.offsetAt(age)
+        val s = a[1] + advance(now)
         val onTrack = path.at(s)
         val snap = if (service.line.mode == "bus") 17.0 else 32.0
         val raw = (age <= 0 || (a.size <= 2 && coast == null)) && onTrack.distance(point) > snap

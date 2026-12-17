@@ -2,13 +2,19 @@ import { mkdir, copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { mapLimits, mapDay, mapWindow } from '../shared/mapBudget'
 import { cities } from '../client/regions'
+import { riderInfo } from '../shared/riderInfo'
+import { languages } from '../shared/i18n'
+import { greeting } from '../shared/greeting'
 import { guideFor } from './riderGuide'
 import { fleetFiles } from './fleet'
 
 export async function nativeAssets(output: string, platform: 'android' | 'ios') {
   await mkdir(output, { recursive: true })
   await fleetFiles(output)
-  await Bun.write(join(output, 'guide.json'), JSON.stringify(guideFor(platform)))
+  await Bun.write(
+    join(output, 'guide.json'),
+    JSON.stringify({ ...guideFor(platform), greeting, info: languages.map(riderInfo) }),
+  )
   const [daily, maximum] = mapLimits.directions.device
   await Bun.write(
     join(output, 'directions.json'),

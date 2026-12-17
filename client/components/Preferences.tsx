@@ -1,4 +1,5 @@
 import { cities, cityIds, cityName, regionName, type HomeCity } from '../regions'
+import { HelpAndSupport } from './RiderLinks'
 import { QuickGuide } from './Welcome'
 import { operators, type Operator } from '../../shared/transit'
 import { operatorLabel } from '../transit/common'
@@ -566,6 +567,7 @@ export function PreferencesModal({
                 )}
               />
             </div>
+            <HelpAndSupport />
           </>
         )}
         {section === 'Carte' && (

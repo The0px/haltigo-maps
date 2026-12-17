@@ -23,7 +23,11 @@ export function guidanceVoice(voices: SpeechSynthesisVoice[], selected: Language
     const lang = v.lang.replace('_', '-').toLowerCase()
     return (
       (v.localService ? 4 : 0) +
-      (lang === selected + '-be' ? 3 : lang === selected + '-' + selected ? 2 : 1)
+      (lang === selected + '-be'
+        ? 3
+        : lang === (selected === 'en' ? 'en-gb' : selected + '-' + selected)
+          ? 2
+          : 1)
     )
   }
   return voices
@@ -109,7 +113,7 @@ export function voicePlayer(host: Host, update: (s: VoiceStatus) => void) {
       const voices = synth.getVoices().filter((v) => !previous || v.voiceURI !== previous.voiceURI)
       voice = guidanceVoice(voices, language())
       if (voice) utterance.voice = voice
-      utterance.lang = voice?.lang ?? locale()
+      utterance.lang = voice?.lang ?? (language() === 'en' ? 'en-GB' : locale())
       let start = performance.now()
       utterance.onend = () => {
         // Some engines report success immediately for a missing system voice.

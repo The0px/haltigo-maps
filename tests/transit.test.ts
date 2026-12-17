@@ -2427,9 +2427,10 @@ describe('Requêtes publiques', () => {
   test('vérifie la langue, les bornes, le filtre et les dates côté serveur', () => {
     const q = { action: 'plan', language: 'de', ...request }
     expect(parseQuery(q, now)).toMatchObject(request)
+    expect(parseQuery({ ...q, language: 'en' }, now)).toMatchObject({ ...request, language: 'en' })
     for (const invalid of [
       { operator: 'other' },
-      { language: 'en' },
+      { language: 'es' },
       { from: { coord: [-45, 80] } },
       { margin: -1 },
       { at: now + 400 * 86400 },

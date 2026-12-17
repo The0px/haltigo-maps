@@ -1,11 +1,11 @@
 import { messages } from './messages'
 
-export const languages = ['fr', 'nl', 'de'] as const
+export const languages = ['fr', 'nl', 'de', 'en'] as const
 export type Language = (typeof languages)[number]
 export type LanguageSetting = 'auto' | Language
 export type Phrase = keyof typeof messages
-export const languageNames = { fr: 'Français', nl: 'Nederlands', de: 'Deutsch' } as const
-export const isLanguage = (v: unknown): v is Language => v === 'fr' || v === 'nl' || v === 'de'
+export const languageNames = { fr: 'Français', nl: 'Nederlands', de: 'Deutsch', en: 'English' } as const
+export const isLanguage = (v: unknown): v is Language => languages.some((code) => code === v)
 export function detectLanguage(tags: readonly string[]): Language {
   for (const tag of tags) {
     const id = tag.toLowerCase().split(/[-_]/)[0]
@@ -13,9 +13,10 @@ export function detectLanguage(tags: readonly string[]): Language {
   }
   return 'fr'
 }
+const columns = { nl: 0, de: 1, en: 2 } as const
 export function translator(language: Language) {
   return (key: Phrase, ...args: (string | number)[]) => {
-    const message: string = language === 'fr' ? key : messages[key][language === 'nl' ? 0 : 1]
+    const message: string = language === 'fr' ? key : messages[key][columns[language]]
     return args.length
       ? message.replace(/\{(\d+)\}/g, (match, id) => String(args[+id] ?? match))
       : message

@@ -59,7 +59,7 @@ describe('transfert local vers Android', () => {
         walk.steps[1],
       ],
     }
-    for (const language of ['fr', 'nl', 'de'] as const) {
+    for (const language of ['fr', 'nl', 'de', 'en'] as const) {
       expect(nativeFoot(before, language)?.cues.map((step) => step.direction)).toEqual([
         'start',
         'left',

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -572,16 +573,19 @@ internal fun ServiceBadge(label: String, hex: String, mode: String? = null) {
     }
 }
 
-private val languages = listOf("fr" to "Français", "nl" to "Nederlands", "de" to "Deutsch")
+private val languages = languageNames.toList()
 
 @Composable
-internal fun LanguageList(model: NativeDashboard) {
+internal fun LanguageList(
+    model: NativeDashboard,
+    onPick: (String) -> Unit = model::chooseLanguage,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         languages.forEachIndexed { index, (code, label) ->
             ListRow(
                 label,
                 chosen = model.language == code,
-                onClick = { model.chooseLanguage(code) },
+                onClick = { onPick(code) },
                 shape = rowShape(index, languages.size),
             )
         }
@@ -619,6 +623,7 @@ internal fun Regions(model: NativeDashboard) {
 @Composable
 internal fun PermissionList(model: NativeDashboard) {
     val p = model.permissions
+    NoticeLinks(model)
     ListRow(
         tr("Ma position"),
         tr("Repère les arrêts proches et suis le trajet, même écran verrouillé."),
@@ -653,7 +658,7 @@ internal fun PermissionList(model: NativeDashboard) {
 }
 
 @Composable
-private fun WelcomeBrand() {
+private fun WelcomeBrand(showScene: Boolean = true) {
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -688,16 +693,24 @@ private fun WelcomeBrand() {
             Caption(tr("Tes transports en Belgique"))
         }
     }
-    Image(
-        painterResource(R.drawable.ht_belgium),
-        null,
-        Modifier.fillMaxWidth().aspectRatio(408f / 156f).clip(MaterialTheme.shapes.extraLarge),
-    )
+    if (showScene)
+        Image(
+            painterResource(R.drawable.ht_belgium),
+            null,
+            Modifier.fillMaxWidth().aspectRatio(408f / 156f).clip(MaterialTheme.shapes.extraLarge),
+        )
 }
 
 @Composable
 private fun Welcome(model: NativeDashboard) {
     val step = model.intro
+    var playing by rememberSaveable { mutableStateOf(true) }
+    var selection by rememberSaveable { mutableIntStateOf(0) }
+    val pickLanguage: (String) -> Unit = { code ->
+        playing = false
+        selection++
+        model.chooseLanguage(code)
+    }
     if (step >= 3) {
         GuideTour(model.guide, model::back, model::completeIntro)
         return
@@ -739,19 +752,19 @@ private fun Welcome(model: NativeDashboard) {
                         ),
                 ) {
                     if (index == 0) {
-                        if (!divided && !compact) WelcomeBrand()
+                        if (!divided && !compact) WelcomeBrand(showScene = false)
+                        key(selection) {
+                            LanguageGreeting(model, compact, playing) { playing = !playing }
+                        }
                         if (compact) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                if (!divided) Mark(32)
-                                Section(tr("Choisis ta langue"))
-                            }
-                            ChoiceStrip(languages, model.language, onPick = model::chooseLanguage)
+                            ChoiceStrip(
+                                languages,
+                                model.language,
+                                columns = 2,
+                                onPick = pickLanguage,
+                            )
                         } else {
-                            Section(tr("Choisis ta langue"))
-                            LanguageList(model)
+                            LanguageList(model, pickLanguage)
                         }
                     } else {
                         Text(

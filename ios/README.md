@@ -51,7 +51,7 @@ xcodebuild -project ios/Haltigo.xcodeproj -scheme Haltigo -configuration Debug \
   -jobs 1 CODE_SIGNING_ALLOWED=NO test
 ```
 
-Check the first launch, declining optional permissions, French, Dutch and German, Charleroi-Central to Bruxelles-Midi with an arrival deadline and M2 in Charleroi. Inspect the portrait and landscape attachments. Test the screen lock, background location, Live Activity, speech and notifications on a real device separately. A stopped service, a missed train, a tunnel and an unavailable GPS fix all need distinct visual states.
+Check the first launch, declining optional permissions, French, Dutch, German and English, Charleroi-Central to Bruxelles-Midi with an arrival deadline and M2 in Charleroi. Inspect the portrait and landscape attachments. Test the screen lock, background location, Live Activity, speech and notifications on a real device separately. A stopped service, a missed train, a tunnel and an unavailable GPS fix all need distinct visual states.
 
 ## Passenger data
 

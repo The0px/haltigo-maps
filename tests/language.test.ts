@@ -27,10 +27,10 @@ afterEach(() => setLanguage('fr'))
 
 describe('Haltigo Maps en Belgique', () => {
   test('choisit la première langue disponible et garde le français par défaut', () => {
-    expect(detectLanguage(['en-GB', 'NL_be', 'fr'])).toBe('nl')
+    expect(detectLanguage(['es', 'NL_be', 'fr'])).toBe('nl')
     expect(detectLanguage(['de-DE', 'fr-BE'])).toBe('de')
-    expect(detectLanguage(['en', 'fr-CA', 'nl'])).toBe('fr')
-    expect(detectLanguage(['en-GB'])).toBe('fr')
+    expect(detectLanguage(['it', 'fr-CA', 'nl'])).toBe('fr')
+    expect(detectLanguage(['en-GB', 'nl'])).toBe('en')
     expect(detectLanguage([])).toBe('fr')
     expect(detectLanguage(['constructor'])).toBe('fr')
   })
@@ -55,8 +55,8 @@ describe('Haltigo Maps en Belgique', () => {
       for (const [name, value] of Object.entries(surroundings))
         Object.defineProperty(globalThis, name, { value, configurable: true })
       dispose = startLanguage()
-      expect(doc.documentElement.lang).toBe('nl-BE')
-      expect(doc.title).toContain('Haltigo Maps · Bèta')
+      expect(doc.documentElement.lang).toBe('en-BE')
+      expect(doc.title).toContain('Haltigo Maps · Beta')
       chooseLanguage('de')
       surroundings.navigator.languages = ['fr']
       browser.dispatchEvent(new Event('languagechange'))
@@ -95,6 +95,7 @@ describe('Haltigo Maps en Belgique', () => {
         expect(placeholders(text)).toEqual(placeholders(source))
       }
     }
+    expect(translator('en')('{0} vers {1} · {2}', 'M2', 'Palais', 'TEC')).toBe('M2 towards Palais · TEC')
     const de = translator('de'),
       nl = translator('nl')
     expect(de('Station du {0}', 'M2')).toBe('Haltestelle der Linie M2')

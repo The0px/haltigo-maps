@@ -3,17 +3,17 @@ import Foundation
 typealias Seconds = Int
 
 enum Language: String, CaseIterable, Identifiable, Codable {
-    case fr, nl, de
+    case fr, nl, de, en
     var id: String { rawValue }
-    var name: String { switch self { case .fr: "Français"; case .nl: "Nederlands"; case .de: "Deutsch" } }
+    var name: String { switch self { case .fr: "Français"; case .nl: "Nederlands"; case .de: "Deutsch"; case .en: "English" } }
     var locale: Locale { Locale(identifier: rawValue + "_BE") }
-    static let system = Language(rawValue: String(Locale.preferredLanguages.first?.prefix(2) ?? "fr")) ?? .fr
+    static let system = Locale.preferredLanguages.lazy.compactMap { Language(rawValue: String($0.prefix(2)).lowercased()) }.first ?? .fr
     private static let words = bundleData("phrases", as: [String: [String]].self) ?? [:]
 
     func text(_ key: String, _ args: String...) -> String {
         var label = key
-        if self != .fr, let pair = Self.words[key], pair.count == 2 {
-            label = pair[self == .nl ? 0 : 1]
+        if self != .fr, let pair = Self.words[key], pair.count == 3 {
+            label = pair[self == .nl ? 0 : (self == .de ? 1 : 2)]
         }
         for (i, value) in args.enumerated() {
             label = label.replacingOccurrences(of: "{\(i)}", with: value)
@@ -62,7 +62,7 @@ struct City: Decodable, Identifiable, Hashable {
     static func home(_ lang: Language, id: String?) -> City {
         let start = id ?? (lang == .nl ? "antwerp" : lang == .de ? "eupen" : "charleroi")
         return all.first { $0.id == start } ?? City(id: "brussels", region: "brussels",
-            names: ["fr": "Bruxelles", "nl": "Brussel", "de": "Brüssel"], coord: Geo(4.35678, 50.84542))
+            names: ["fr": "Bruxelles", "nl": "Brussel", "de": "Brüssel", "en": "Brussels"], coord: Geo(4.35678, 50.84542))
     }
 }
 

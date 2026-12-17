@@ -141,6 +141,10 @@ struct Motion: Decodable {
         if let coast { return motion[1] + coast.travel(seconds) }
         return Self.timedOffset(motion, seconds)
     }
+    func advance(_ seconds: Double) -> Double {
+        guard motion.count >= 2 else { return 0 }
+        return offset(max(0, seconds)) - motion[1]
+    }
     static func timedOffset(_ motion: [Double], _ seconds: Double) -> Double {
         guard motion.count >= 2, motion.count.isMultiple(of: 2) else { return 0 }
         for i in stride(from: 2, to: motion.count, by: 2) where seconds <= motion[i] {
@@ -167,14 +171,33 @@ struct VehiclePosition {
     }
 }
 
+func correctionSeconds(_ metres: Double, rate: Double) -> Double {
+    let ordinary = 0.35 + abs(metres) / rate
+    return min(14, max(0.6, ordinary - max(0, ordinary - 5.2) * 0.55))
+}
+
+// Match vehicleCorrection.ts. Ease the residual, preserving the distance
+// travelled during catch-up and the velocity at both ends.
+struct RouteCorrection {
+    let from, target, start, duration, speed: Double
+    var catchUp = false
+
+    func offset(_ current: Double, at now: Double) -> Double {
+        let t = min(1, max(0, (now - start) / duration))
+        if t >= 1 { return current }
+        let blend = t * t * (3 - 2 * t)
+        let travel = (current - target) * t * (2 - t)
+        let inertia = speed * duration * t * (1 - t) * (1 - t)
+        let shown = from + (target - from) * blend + travel + inertia
+        return catchUp ? max(from, shown) : min(max(from, current), max(min(from, current), shown))
+    }
+}
+
 struct VehicleTrack {
     let item: Vehicle
     let course: Course?
     let family: String?
-    private struct Correction {
-        let start, from, duration, speed: Double
-    }
-    private var correction: Correction?
+    private var correction: RouteCorrection?
 
     init(_ item: Vehicle, family: String? = nil, previous: VehicleTrack? = nil, now: Double = 0) {
         self.item = item
@@ -183,7 +206,7 @@ struct VehicleTrack {
         else if let samples = item.samples { course = Course([item.coord] + samples) }
         else { course = nil }
         guard let old = previous, old.item.run == item.run, old.item.source == item.source,
-              item.time >= old.item.time, item.time - old.item.time < 46, let course else { return }
+              item.time >= old.item.time, item.time - old.item.time < (item.source == "network" ? 90 : 46), let course else { return }
         if item.time == old.item.time {
             if item.coord == old.item.coord, item.trace?.origin == old.item.trace?.origin {
                 correction = old.correction
@@ -200,11 +223,17 @@ struct VehicleTrack {
         } else { return }
         let delta = target.offset - start
         guard (0...course.length).contains(start), course.point(start).distance(from.coord) <= 3,
-              abs(delta) >= 0.6, (-45...310).contains(delta) else { return }
+              abs(delta) >= 0.2 else { return }
         let rate = item.line.mode == .train ? 52.0 : item.line.mode == .bus ? 19.0 : 25.0
-        let duration = min(5.2, max(0.6, 0.35 + abs(delta) / rate))
+        let duration = correctionSeconds(delta, rate: rate)
+        let age = now - Double(item.time)
+        let forward = delta < 0 ? (item.trace?.offset(age + 1) ?? target.offset) - target.offset : 0
+        let wait = forward > 0 ? min(14, max(duration, -1.7 * delta / forward)) : duration
+        let catchUp = forward > 0 && (item.trace?.offset(age + wait) ?? target.offset) >= start
         let speed = (from.offset - (old.position(now - 0.1)?.offset ?? from.offset)) * 10
-        correction = Correction(start: now, from: start, duration: duration, speed: max(0, min(delta / duration * 2, speed)))
+        correction = RouteCorrection(from: start, target: target.offset, start: now,
+                                     duration: catchUp ? wait : duration, speed: max(0, min(rate * 1.5, speed)),
+                                     catchUp: catchUp)
     }
 
     // Only the marker and camera see this visual transition. Guidance and
@@ -213,9 +242,7 @@ struct VehicleTrack {
         let target = rawPosition(now)
         guard let shift = correction, let pose = target, let path = pose.track,
               now < shift.start + shift.duration else { return target }
-        let t = max(0, (now - shift.start) / shift.duration)
-        let s = shift.from + (pose.offset - shift.from) * t * t * (3 - 2 * t)
-            + shift.speed * shift.duration * t * (1 - t) * (1 - t)
+        let s = shift.offset(pose.offset, at: now)
         return VehiclePosition(coord: path.point(s), track: path, offset: s, turns: pose.turns)
     }
 
@@ -257,12 +284,17 @@ struct FollowMotion {
     private var lastTarget: Geo?
     private var from: Geo?
     private var started = 0.0, duration = 0.0
+    private var lastFrame = 0.0
     var moving: Bool { from != nil }
     mutating func reset() { self = FollowMotion() }
 
-    mutating func sample(current: Geo, target: Geo, time: Double, animate: Bool) -> Geo {
+    mutating func sample(current: Geo, target: Geo, time: Double, animate: Bool, onRoute: Bool = false) -> Geo {
         let start = point ?? current
-        let threshold = lastTarget == nil ? 0.3 : 9.0
+        // The vehicle already follows the curve. A second linear pan after
+        // a missed display frame would leave the route at a bend.
+        let allowance = onRoute ? 95 * min(1, max(0, time - lastFrame)) : 0
+        let threshold = lastTarget == nil ? 0.3 : max(9, allowance)
+        lastFrame = time
         let jump = (lastTarget ?? current).distance(target)
         lastTarget = target
         if !animate { from = nil }

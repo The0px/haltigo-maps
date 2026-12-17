@@ -267,7 +267,7 @@ function open(event: MessageEvent<Start>) {
     !init ||
     !['map', 'search'].includes(init.kind) ||
     !/^AIza[\w-]{35}$/.test(init.key) ||
-    !['fr', 'nl', 'de'].includes(init.language)
+    !['fr', 'nl', 'de', 'en'].includes(init.language)
   )
     return
   window.removeEventListener('message', open)
